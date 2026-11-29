@@ -2,6 +2,7 @@
 <html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
+<script>(function(){try{var l=localStorage.getItem("fs-lang")||((navigator.language||"").toLowerCase().indexOf("ar")===0?"ar":"en"),t=localStorage.getItem("fs-theme2")||"light",d=document.documentElement;d.lang=l;d.dir=l==="ar"?"rtl":"ltr";d.dataset.theme=t}catch(e){}})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <meta name="description" content="Forsale: browse and reserve homes, villas and land from around the world, paid in Pi, with Marwan, your AI property advisor.">
@@ -12,14 +13,15 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23E55B00'/%3E%3Ctext x='32' y='46' font-size='40' font-family='Georgia%2Cserif' font-weight='700' text-anchor='middle' fill='%23fff'%3EF%3C/text%3E%3C/svg%3E">
 <title>Forsale — The world's homes, in Pi</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600&family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
-<script src="https://sdk.minepi.com/pi-sdk.js"></script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&amp;family=Inter:wght@400;500;600&amp;family=Cairo:wght@400;600;800&amp;display=swap" rel="stylesheet">
+<script src="https://sdk.minepi.com/pi-sdk.js" defer></script>
 <style>
-:root{--bg:#fff;--surf:#fff;--ink:#1d1409;--mut:#85532c;--line:#f5e4d3;--gold:#E55B00;--gold2:#FFB21A;--pi:#E55B00;--r:22px;
---btn:linear-gradient(135deg,#F2750A,#E55B00);--btnink:#fff;--acc:linear-gradient(135deg,#FFE8D3,#FFD3AD);--accink:#B84700;
+:root{--bg:#fff;--surf:#fff;--ink:#1d1409;--mut:#85532c;--line:#f5e4d3;--gold:#C94700;--gold2:#FFB21A;--pi:#C94700;--r:22px;
+--btn:linear-gradient(135deg,#CC4A00,#BF4300);--btnink:#fff;--acc:linear-gradient(135deg,#FFE8D3,#FFD3AD);--accink:#B84700;
 --sec:#fff8f1;--sect:#1d1409;--tbg:#1d1409;--glass:#ffffffee;--sh:0 16px 36px #e55b0026;
 --hov:linear-gradient(180deg,#ffffff00 55%,#fff);--ftr:#fff4e8;--ftrc:#85532c;--ts:none;
---htx:#1d1409;--hsub:#5f3b1e;--gl:#ffffffd0;--glb:#f5e4d3;--em:linear-gradient(90deg,#D94F00,#F2750A);--ey:#E55B00;
+--htx:#1d1409;--hsub:#5f3b1e;--gl:#ffffffd0;--glb:#f5e4d3;--em:linear-gradient(90deg,#C94700,#E55B00);--ey:#C94700;
 --fb:#f5e4d3;--fbg:#fff;--fp:#85532c;--glow:#ffd9b84d;--nvbg:#ffffffe8}
 [data-theme=dark]{--bg:#07171B;--surf:#0E2A30;--ink:#ecf9f7;--mut:#8fb9bb;--line:#16414a;--gold:#e8c987;--gold2:#e8c987;
 --btn:linear-gradient(135deg,#EFD296,#D9B466);--btnink:#06242a;--acc:linear-gradient(135deg,#ecd08e,#c1954a);--accink:#06242a;
@@ -80,7 +82,7 @@ section{padding:84px 0}
 .ph svg,.ph img{width:100%;height:100%;object-fit:cover;display:block;transition:.6s}
 .card:hover .ph svg,.card:hover .ph img{transform:scale(1.06)}
 .badge{position:absolute;top:14px;inset-inline-start:14px;background:var(--glass);color:var(--ink);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:600;display:flex;gap:6px;align-items:center}
-.badge:before{content:"✓";color:#fff;background:#0f9d6b;width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:10px}
+.badge:before{content:"✓";color:#fff;background:#0a7d54;width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:10px}
 .heart{position:absolute;top:12px;inset-inline-end:12px;width:38px;height:38px;border-radius:50%;background:var(--glass);font-size:18px;color:var(--mut)}
 .heart.on{color:#e11d48}
 .cb{padding:20px 22px 22px}
@@ -101,7 +103,7 @@ section{padding:84px 0}
 .ai h2{font-size:clamp(30px,4vw,48px);line-height:1.1;margin-bottom:14px}.ai p{color:var(--mut);line-height:1.7}
 .chat{background:var(--surf);border:1px solid var(--line);border-radius:28px;box-shadow:var(--sh);overflow:hidden}
 .ch{padding:16px 22px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;font-weight:600}
-.ch i{width:10px;height:10px;border-radius:50%;background:#0f9d6b}
+.ch i{width:10px;height:10px;border-radius:50%;background:#0a7d54}
 #log{height:250px;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:12px}
 .m{max-width:85%;padding:12px 16px;border-radius:18px;line-height:1.6;font-size:15px}
 .m.u{background:var(--btn);color:var(--btnink);align-self:flex-end;border-end-end-radius:4px}
@@ -113,7 +115,7 @@ section{padding:84px 0}
 /* modal */
 dialog{border:0;border-radius:28px;width:min(860px,94vw);padding:0;overflow:hidden;background:var(--surf);color:var(--ink);margin:auto}
 dialog::backdrop{background:#1d1409b3;backdrop-filter:blur(6px)}
-.dm{display:grid;grid-template-columns:1.2fr 1fr}.dm .ph{height:100%;min-height:420px}
+
 .dd{padding:34px}.dd h2{font-size:30px;margin:8px 0}.dd .price{font-size:36px;margin:14px 0}
 .sp{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
 .sp div{background:var(--sec);border-radius:14px;padding:12px;text-align:center}.sp b{display:block;font-size:20px}.sp small{color:var(--mut)}
@@ -121,7 +123,7 @@ dialog::backdrop{background:#1d1409b3;backdrop-filter:blur(6px)}
 .x{position:absolute;top:14px;inset-inline-end:14px;width:40px;height:40px;border-radius:50%;background:var(--surf);color:var(--ink);z-index:3;font-size:18px}
 footer{background:var(--ftr);color:var(--ftrc);padding:44px 0;font-size:14px}footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
 #toast{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--tbg);color:#fff;padding:14px 22px;border-radius:16px;display:none;z-index:99;font-weight:500;box-shadow:0 14px 34px #e55b0044}
-@media(max-width:900px){.links{display:none}.sbar{grid-template-columns:1fr}.sbar label{border:0;border-bottom:1px solid var(--line)}.go{padding:16px}.fg,.ai,.dm{grid-template-columns:1fr}.dm .ph{min-height:260px}.hero{min-height:760px}}
+@media(max-width:900px){.links{display:none}.sbar{grid-template-columns:1fr}.sbar label{border:0;border-bottom:1px solid var(--line)}.go{padding:16px}.fg,.ai{grid-template-columns:1fr}.hero{min-height:760px}}
 @media(max-width:900px){.hero{min-height:0}.hero .wrap{padding-top:96px;padding-bottom:44px}section{padding:52px 0}
 .stats{gap:22px;flex-wrap:nowrap;margin-top:28px}.stats b{font-size:26px}.stats span{font-size:12px}
 .pill{padding:8px 13px;font-size:13px}.logo{font-size:22px}.logo i{width:30px;height:30px}.nr{gap:6px}
@@ -181,78 +183,82 @@ section{scroll-margin-top:76px}.chat{scroll-margin-top:86px}
 .favbar{display:flex;gap:10px;align-items:center;color:var(--gold);font-weight:700}.favbar button{background:var(--sec);color:var(--ink);border-radius:999px;padding:6px 12px;font-weight:600;font-size:13px}
 .pc{position:absolute;bottom:12px;inset-inline-end:12px;background:#000b;color:#fff;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700}
 .ncb{margin-inline-start:auto;background:var(--sec);color:var(--ink);border-radius:999px;padding:7px 14px;font-size:13px;font-weight:700;border:1px solid var(--line)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px;border-radius:8px}
+.skip{position:absolute;inset-inline-start:-999px;top:8px;z-index:300;background:var(--surf);color:var(--ink);padding:10px 16px;border-radius:12px;font-weight:700}.skip:focus{inset-inline-start:12px}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
+<a class="skip" href="#browse" data-i="skip">Skip to content</a>
+<noscript><p style="padding:96px 20px;text-align:center;font:18px system-ui">Forsale needs JavaScript to run. · يحتاج Forsale إلى JavaScript ليعمل.</p></noscript>
 <nav><div class="wrap">
   <div class="logo"><i>F</i>Forsale</div>
-  <div class="links"><a href="#browse" data-i="n1"></a><a href="#why" data-i="n2"></a><a href="#" id="navSell" data-i="n4"></a><a href="#ai" data-i="n3"></a></div>
-  <div class="nr"><button class="pill glass" id="theme" title="Theme">🌙</button><button class="pill glass" id="lang"><span class="lf">العربية</span><span class="ls">ع</span></button><button class="pill pi" id="login" data-i="login"></button></div>
+  <div class="links"><a href="#browse" data-i="n1">Properties</a><a href="#why" data-i="n2">Why Forsale</a><a href="#" id="navSell" data-i="n4">Sell</a><a href="#ai" data-i="n3">Ask Marwan</a></div>
+  <div class="nr"><button class="pill glass" id="theme" title="Theme">🌙</button><button class="pill glass" id="lang"><span class="lf">العربية</span><span class="ls">ع</span></button><button class="pill pi" id="login" data-i="login">Connect Pi</button></div>
 </div></nav>
 
 <header class="hero">
   <svg class="bg" id="heroBg" preserveAspectRatio="xMidYMid slice"></svg>
   <div class="wrap">
-    <span class="eyebrow">● <span data-i="eyebrow"></span></span>
-    <h1 data-i="h1"></h1>
-    <p data-i="sub"></p>
+    <span class="eyebrow">● <span data-i="eyebrow">The global property marketplace</span></span>
+    <h1 data-i="h1">Find your place <em>anywhere</em> on Earth.</h1>
+    <p data-i="sub">Homes, villas and commercial spaces from around the world — reserve and pay in Pi.</p>
     <div class="sbar">
-      <label><small data-i="where"></small><input id="q" data-ph="wph"></label>
-      <label><small data-i="type"></small><select id="t"><option value="" data-i="any"></option><option value="apt" data-i="apt"></option><option value="villa" data-i="villa"></option><option value="com" data-i="com"></option><option value="land" data-i="land"></option></select></label>
-      <label><small data-i="budget"></small><select id="p"><option value="0" data-i="anyp"></option><option value="150">≤ 150 π</option><option value="300">≤ 300 π</option><option value="800">≤ 800 π</option></select></label>
-      <button class="go" id="go" data-i="search"></button>
+      <label><small data-i="where">Where</small><input type="text" id="q" data-ph="wph" placeholder="City or country"></label>
+      <label><small data-i="type">Type</small><select id="t"><option value="" data-i="any">Any type</option><option value="apt" data-i="apt">Apartment</option><option value="villa" data-i="villa">Villa</option><option value="com" data-i="com">Commercial</option><option value="land" data-i="land">Land</option></select></label>
+      <label><small data-i="budget">Budget</small><select id="p"><option value="0" data-i="anyp">Any price</option><option value="150">≤ 150 π</option><option value="300">≤ 300 π</option><option value="800">≤ 800 π</option></select></label>
+      <button class="go" id="go" data-i="search">Search</button>
     </div>
-    <div class="stats"><div><b>π</b><span data-i="s1"></span></div><div><b>AI</b><span data-i="s2"></span></div><div><b>EN · AR</b><span data-i="s3"></span></div></div>
+    <div class="stats"><div><b>π</b><span data-i="s1">Pay in Pi</span></div><div><b>AI</b><span data-i="s2">Property advisor</span></div><div><b>EN · AR</b><span data-i="s3">Two languages</span></div></div>
   </div>
 </header>
 
 <section id="browse"><div class="wrap">
-  <div class="head"><div><h2 data-i="feat"></h2><p data-i="featp"></p></div>
+  <div class="head"><div><h2 data-i="feat">Featured properties</h2><p data-i="featp">Sample listings — verified real properties are coming soon.</p></div>
   <div class="chips" id="chips"></div></div>
-  <div class="bar2"><span id="count"></span><div id="favbar" class="favbar"></div><label class="sortl"><span data-i="sort"></span> <select id="sort" aria-label="Sort"><option value="feat" data-i="sortF"></option><option value="pa" data-i="sortA"></option><option value="pd" data-i="sortD"></option><option value="ar" data-i="sortM"></option></select></label></div>
+  <div class="bar2"><span id="count"></span><div id="favbar" class="favbar"></div><label class="sortl"><span data-i="sort">Sort</span> <select id="sort" aria-label="Sort"><option value="feat" data-i="sortF">Featured</option><option value="pa" data-i="sortA">Price: low to high</option><option value="pd" data-i="sortD">Price: high to low</option><option value="ar" data-i="sortM">Largest area</option></select></label></div>
   <div class="grid" id="grid"></div>
 </div></section>
 
 <section class="dark" id="why"><div class="wrap">
-  <div class="head"><div><h2 data-i="why"></h2></div></div>
+  <div class="head"><div><h2 data-i="why">Built for a borderless market</h2></div></div>
   <div class="fg">
-    <div class="f"><div class="ic">π</div><h3 data-i="f1t"></h3><p data-i="f1"></p></div>
-    <div class="f"><div class="ic">✦</div><h3 data-i="f2t"></h3><p data-i="f2"></p></div>
-    <div class="f"><div class="ic">✓</div><h3 data-i="f3t"></h3><p data-i="f3"></p></div>
+    <div class="f"><div class="ic">π</div><h3 data-i="f1t">Pay in Pi</h3><p data-i="f1">Settle purchases and listing fees in Pi — fast, borderless, no banks in the middle.</p></div>
+    <div class="f"><div class="ic">✦</div><h3 data-i="f2t">Marwan, your AI advisor</h3><p data-i="f2">Describe your dream home in any language and get matched instantly.</p></div>
+    <div class="f"><div class="ic">✓</div><h3 data-i="f3t">Verified listings</h3><p data-i="f3">Every owner and agent will be identity-checked before a listing goes live.</p></div>
   </div>
 </div></section>
 
 <section id="ai"><div class="wrap ai">
-  <div><span class="eyebrow" style="color:var(--gold)" data-i="aiE"></span><h2 data-i="aiH"></h2><p data-i="aiP"></p></div>
-  <div class="chat" id="chat"><div class="ch"><i></i>Marwan <span style="font-weight:500;color:var(--mut)">· Forsale AI</span><button class="ncb" id="chatNew" data-i="newchat"></button></div><div id="log"></div>
+  <div><span class="eyebrow" style="color:var(--gold)" data-i="aiE">Meet Marwan</span><h2 data-i="aiH">Tell Marwan what you dream of. He’ll find it.</h2><p data-i="aiP">Ask in plain language — budget, city, style. Our advisor compares listings and explains the trade-offs.</p></div>
+  <div class="chat" id="chat"><div class="ch"><i></i>Marwan <span style="font-weight:500;color:var(--mut)">· Forsale AI</span><button class="ncb" id="chatNew" data-i="newchat">New chat</button></div><div id="log" role="log" aria-live="polite"></div>
     <div class="sug" id="sug"></div>
-    <div class="in"><input id="aq" data-ph="aiph"><button id="send" data-i="send"></button></div></div>
+    <div class="in"><input type="text" id="aq" data-ph="aiph" placeholder="Describe your dream home"><button id="send" data-i="send">Send</button></div></div>
 </div></section>
 
-<footer><div class="wrap"><div class="logo" style="font-size:20px"><i style="width:28px;height:28px;font-size:15px">F</i>Forsale</div><div>© 2026 Forsale · Built on Pi Network · <a href="/privacy" data-i="privacy" style="text-decoration:underline"></a> · <a href="/terms" data-i="terms" style="text-decoration:underline"></a></div></div></footer>
+<footer><div class="wrap"><div class="logo" style="font-size:20px"><i style="width:28px;height:28px;font-size:15px">F</i>Forsale</div><div>© 2026 Forsale · Built on Pi Network · <a href="/privacy" data-i="privacy" style="text-decoration:underline">Privacy</a> · <a href="/terms" data-i="terms" style="text-decoration:underline">Terms</a></div></div></footer>
 
 <div class="tabs" id="tabs">
- <button data-go="home"><i>🏠</i><span data-i="t1"></span></button>
- <button data-go="explore"><i>🔍</i><span data-i="t2"></span></button>
- <button data-go="ai"><i>✦</i><span data-i="t3"></span></button>
- <button data-go="saved"><i>♥</i><span data-i="t4"></span></button>
- <button data-go="acct"><i>👤</i><span data-i="t5"></span></button>
+ <button data-go="home"><i>🏠</i><span data-i="t1">Home</span></button>
+ <button data-go="explore"><i>🔍</i><span data-i="t2">Explore</span></button>
+ <button data-go="ai"><i>✦</i><span data-i="t3">Marwan</span></button>
+ <button data-go="saved"><i>♥</i><span data-i="t4">Saved</span></button>
+ <button data-go="acct"><i>👤</i><span data-i="t5">Account</span></button>
 </div>
-<div id="pg"></div><div id="lb"><button class="ib" id="lbx" style="top:16px;inset-inline-end:16px">✕</button><button class="ib" id="lbp" style="top:50%;inset-inline-start:12px">‹</button><button class="ib" id="lbn" style="top:50%;inset-inline-end:12px">›</button><div id="lbi"></div><div id="lbc"></div></div>
-<dialog id="askd" style="width:min(480px,94vw)"><button class="x" onclick="$('askd').close()">✕</button><div style="padding:24px 20px 8px"><div class="mwh"><span class="mwa">✦</span><div><b>Marwan</b><small id="askT"></small></div><button class="ncb" id="askNew" data-i="newchat" style="margin-inline-end:40px"></button></div><div id="askLog"></div><div class="qs" id="askSug"></div></div><div class="in"><input id="askQ" maxlength="300"><button id="askSend" data-i="send"></button></div><div class="note" style="padding:0 20px 14px" id="askD"></div></dialog>
-<dialog id="acc" style="width:min(440px,94vw)"><button class="x" onclick="acc.close()">✕</button><div id="accb" style="padding:28px 24px"></div></dialog>
-<dialog id="selld" style="width:min(460px,94vw)"><button class="x" onclick="selld.close()">✕</button><div style="padding:28px 24px"><h2 style="font-size:26px;margin-bottom:6px" data-i="sell"></h2><p class="loc" style="margin-bottom:16px;line-height:1.6" data-i="sellp"></p>
-<div class="fm"><input id="sT" data-ph="sT" maxlength="80"><input id="sC" data-ph="sC" maxlength="80"><select id="sTy"><option value="apt" data-i="apt"></option><option value="villa" data-i="villa"></option><option value="com" data-i="com"></option><option value="land" data-i="land"></option></select><input id="sP" type="number" inputmode="numeric" min="1" data-ph="sP">
-<div class="two"><input id="sB" type="number" min="0" data-ph="sB"><input id="sBa" type="number" min="0" data-ph="sBa"><input id="sA" type="number" min="0" data-ph="sA"></div>
-<button class="btn" style="background:var(--btn);color:var(--btnink)" id="sGo" data-i="sGo"></button></div></div></dialog>
-<dialog id="dlg"><button class="x" onclick="dlg.close()">✕</button><div class="dm" id="dm"></div></dialog>
-<div id="toast"></div>
+<div id="pg" role="dialog" aria-modal="true" aria-label="Property details"></div><div id="lb" role="dialog" aria-modal="true" aria-label="Photo viewer"><button class="ib" id="lbx" style="top:16px;inset-inline-end:16px">✕</button><button class="ib" id="lbp" style="top:50%;inset-inline-start:12px">‹</button><button class="ib" id="lbn" style="top:50%;inset-inline-end:12px">›</button><div id="lbi"></div><div id="lbc"></div></div>
+<dialog id="askd" style="width:min(480px,94vw)"><button class="x" aria-label="Close" onclick="this.closest('dialog').close()">✕</button><div style="padding:24px 20px 8px"><div class="mwh"><span class="mwa">✦</span><div><b>Marwan</b><small id="askT"></small></div><button class="ncb" id="askNew" data-i="newchat" style="margin-inline-end:40px">New chat</button></div><div id="askLog" role="log" aria-live="polite"></div><div class="qs" id="askSug"></div></div><div class="in"><input type="text" id="askQ" maxlength="300"><button id="askSend" data-i="send">Send</button></div><div class="note" style="padding:0 20px 14px" id="askD"></div></dialog>
+<dialog id="acc" style="width:min(440px,94vw)"><button class="x" aria-label="Close" onclick="this.closest('dialog').close()">✕</button><div id="accb" style="padding:28px 24px"></div></dialog>
+<dialog id="selld" style="width:min(460px,94vw)"><button class="x" aria-label="Close" onclick="this.closest('dialog').close()">✕</button><div style="padding:28px 24px"><h2 style="font-size:26px;margin-bottom:6px" data-i="sell">Sell your property</h2><p class="loc" style="margin-bottom:16px;line-height:1.6" data-i="sellp">Pay a 1 π listing fee to publish. Demo: your listing stays until you refresh the page.</p>
+<div class="fm"><input type="text" id="sT" data-ph="sT" placeholder="Title" maxlength="80"><input type="text" id="sC" data-ph="sC" placeholder="City, country" maxlength="80"><select id="sTy"><option value="apt" data-i="apt">Apartment</option><option value="villa" data-i="villa">Villa</option><option value="com" data-i="com">Commercial</option><option value="land" data-i="land">Land</option></select><input id="sP" type="number" inputmode="numeric" min="1" data-ph="sP" placeholder="Price in π">
+<div class="two"><input id="sB" type="number" min="0" data-ph="sB" placeholder="Beds"><input id="sBa" type="number" min="0" data-ph="sBa" placeholder="Baths"><input id="sA" type="number" min="0" data-ph="sA" placeholder="Area m²"></div>
+<button class="btn" style="background:var(--btn);color:var(--btnink)" id="sGo" data-i="sGo">Pay 1 π &amp; publish</button></div></div></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script>
 const $=id=>document.getElementById(id);
 const I={
-en:{n1:'Properties',n2:'Why Forsale',n3:'Ask Marwan',login:'Connect Pi',eyebrow:'The global property marketplace',h1:'Find your place <em>anywhere</em> on Earth.',sub:'Homes, villas and commercial spaces from around the world — reserve and pay in Pi.',where:'Where',wph:'City or country',type:'Type',any:'Any type',apt:'Apartment',villa:'Villa',com:'Commercial',land:'Land',budget:'Budget',anyp:'Any price',search:'Search',s1:'Pay in Pi',s2:'Property advisor',s3:'Two languages',feat:'Featured properties',featp:'Sample listings — verified real properties are coming soon.',all:'All',why:'Built for a borderless market',f1t:'Pay in Pi',f1:'Settle purchases and listing fees in Pi — fast, borderless, no banks in the middle.',f2t:'Marwan, your AI advisor',f2:'Describe your dream home in any language and get matched instantly.',f3t:'Verified listings',f3:'Every owner and agent will be identity-checked before a listing goes live.',aiE:'Meet Marwan',aiH:'Tell Marwan what you dream of. He’ll find it.',aiP:'Ask in plain language — budget, city, style. Our advisor compares listings and explains the trade-offs.',aiph:'Describe your dream home',send:'Send',t1:'Home',n4:'Sell',newchat:'New chat',newok:'New conversation started',props:'properties',prop1:'property',showAll:'Show all',sort:'Sort',sortF:'Featured',sortA:'Price: low to high',sortD:'Price: high to low',sortM:'Largest area',signout:'Sign out',signedout:'Signed out',privacy:'Privacy',terms:'Terms',refRate:'reference rate',resFee:'Reservation fee:',resNote:'paid in Pi · the final price is agreed with the seller',slow:'Marwan is taking too long. Please try again.',askm:'Ask Marwan',askph:'Ask about this property',askhi:'Hi, I’m Marwan. Ask me anything about this property.',takeIntro:'Get a quick, balanced take from Marwan on this property.',takeBtn:'Get Marwan’s take',thinking:'Marwan is thinking…',advisor:'AI advisor',disc:'AI can make mistakes. Sample data.',q1:'Who is this property best for?',q2:'What are the pros and cons?',q3:'Compare it with the other listings',about:'About this property',feats:'Features',locn:'Location',mapsoon:'Interactive map coming soon',seller:'Listed by',sowner:'Sample owner',vsoon:'Verification coming soon',similar:'Similar properties',share:'Share',copied:'Link copied',contact:'Contact owner',ppm:'Price per m²',ptype:'Type',ph_ext:'Exterior',ph_liv:'Living room',ph_kit:'Kitchen',ph_bed:'Bedroom',ph_bat:'Bathroom',ph_view:'View',ph_lobby:'Lobby',ph_aer:'Aerial',illus:'Illustrative images — real photos coming soon',noteS:'Sample listing: photos and details are illustrative.',back:'Back',guest:'Guest',conn:'Connected with Pi',notconn:'Not connected',saved:'Saved homes',sell:'Sell your property',lang:'Language',theme:'Theme',signin:'Connect Pi',close:'Close',sellp:'Pay a 1 π listing fee to publish. Demo: your listing stays until you refresh the page.',sT:'Title',sC:'City, country',sP:'Price in π',sB:'Beds',sBa:'Baths',sA:'Area m²',sGo:'Pay 1 π & publish',errF:'Please enter a title, city and a price.',pub:'Listing published ✔',soon:'Offers are coming soon.',demoBuy:'This is a demo listing — reservation is disabled.',t2:'Explore',t3:'Marwan',t4:'Saved',t5:'Account',nosaved:'No saved homes yet — tap ♥ on a listing.',hi:'Hi! I\'m Marwan, your Forsale advisor. What kind of place are you looking for?',s_1:'Villa by the sea',s_2:'Best value per m²',s_3:'Cheapest apartment',beds:'Beds',baths:'Baths',area:'m²',buy:'Reserve with Pi',offer:'Make an offer',list:'List your property',none:'No properties match.',login1:'Connect Pi first (open in Pi Browser)',ok:'Done ✔',cancel:'Cancelled',err:'Something went wrong',offerOk:'Offer sent to the owner',verified:'Sample'},
-ar:{n1:'العقارات',n2:'لماذا Forsale',n3:'اسأل مروان',login:'اتصل بـ Pi',eyebrow:'سوق العقارات العالمي',h1:'اعثر على مكانك في <em>أي مكان</em> بالعالم.',sub:'منازل وفلل ومساحات تجارية من حول العالم، احجز وادفع بعملة Pi.',where:'الموقع',wph:'مدينة أو دولة',type:'النوع',any:'كل الأنواع',apt:'شقة',villa:'فيلا',com:'تجاري',land:'أرض',budget:'الميزانية',anyp:'أي سعر',search:'بحث',s1:'ادفع بـ Pi',s2:'مستشار عقاري',s3:'لغتان',feat:'عقارات مميزة',featp:'عقارات تجريبية، والعقارات الحقيقية الموثّقة قريبًا.',all:'الكل',why:'مصمم لسوق بلا حدود',f1t:'ادفع بعملة Pi',f1:'سدّد المشتريات ورسوم الإدراج بـ Pi، بسرعة وبدون حدود أو وسطاء بنكيين.',f2t:'مروان، مستشارك الذكي',f2:'صف منزل أحلامك بأي لغة واحصل على الترشيحات فورًا.',f3t:'إعلانات موثّقة',f3:'سيتم التحقق من هوية كل مالك ووسيط قبل نشر أي إعلان.',aiE:'تعرّف على مروان',aiH:'قل لمروان ما تحلم به، وهو يجده لك.',aiP:'اسأل بلغتك: الميزانية، المدينة، الطراز. المستشار يقارن العقارات ويشرح لك الفروقات.',aiph:'صف منزل أحلامك',send:'إرسال',t1:'الرئيسية',n4:'بيع',newchat:'محادثة جديدة',newok:'بدأنا محادثة جديدة',props:'عقار',prop1:'عقار',showAll:'عرض الكل',sort:'ترتيب',sortF:'المميّزة',sortA:'السعر: الأقل أولًا',sortD:'السعر: الأعلى أولًا',sortM:'الأكبر مساحة',signout:'تسجيل الخروج',signedout:'تم تسجيل الخروج',privacy:'الخصوصية',terms:'الشروط',refRate:'بسعر مرجعي',resFee:'رسم الحجز:',resNote:'يُدفع بـ Pi · والسعر النهائي يُتفق عليه مع البائع',slow:'مروان يستغرق وقتًا طويلًا. حاول مرة أخرى.',askm:'اسأل مروان',askph:'اسأل عن هذا العقار',askhi:'أهلًا، أنا مروان. اسألني عن هذا العقار.',takeIntro:'احصل على رأي مروان السريع والمتوازن في هذا العقار.',takeBtn:'اعرف رأي مروان',thinking:'مروان يفكّر…',advisor:'مستشار ذكي',disc:'قد يخطئ الذكاء الاصطناعي. بيانات تجريبية.',q1:'لمن يناسب هذا العقار؟',q2:'ما الإيجابيات والسلبيات؟',q3:'قارنه بالعقارات الأخرى',about:'عن العقار',feats:'المميزات',locn:'الموقع',mapsoon:'الخريطة التفاعلية قريبًا',seller:'المُعلِن',sowner:'مالك تجريبي',vsoon:'التحقق قريبًا',similar:'عقارات مشابهة',share:'مشاركة',copied:'تم نسخ الرابط',contact:'تواصل مع المالك',ppm:'سعر المتر',ptype:'النوع',ph_ext:'الواجهة',ph_liv:'غرفة المعيشة',ph_kit:'المطبخ',ph_bed:'غرفة النوم',ph_bat:'الحمام',ph_view:'الإطلالة',ph_lobby:'المدخل',ph_aer:'منظر علوي',illus:'صور توضيحية — الصور الحقيقية قريبًا',noteS:'إعلان تجريبي: الصور والتفاصيل توضيحية.',back:'رجوع',guest:'زائر',conn:'متصل بـ Pi',notconn:'غير متصل',saved:'العقارات المحفوظة',sell:'بِع عقارك',lang:'اللغة',theme:'المظهر',signin:'اتصل بـ Pi',close:'إغلاق',sellp:'ادفع رسوم إدراج 1 π للنشر. تجريبي: يظهر إعلانك حتى تحدّث الصفحة.',sT:'العنوان',sC:'المدينة، الدولة',sP:'السعر بـ π',sB:'غرف',sBa:'حمامات',sA:'المساحة م²',sGo:'ادفع 1 π وانشر',errF:'اكتب العنوان والمدينة والسعر.',pub:'تم نشر الإعلان ✔',soon:'العروض قريبًا.',demoBuy:'إعلان تجريبي — الحجز غير متاح.',t2:'استكشف',t3:'مروان',t4:'المفضلة',t5:'حسابي',nosaved:'لا توجد عقارات محفوظة — اضغط ♥ على أي عقار.',hi:'أهلًا! أنا مروان، مستشارك في Forsale. ما نوع المكان الذي تبحث عنه؟',s_1:'فيلا على البحر',s_2:'أفضل سعر للمتر',s_3:'أرخص شقة',beds:'غرف',baths:'حمامات',area:'م²',buy:'احجز بـ Pi',offer:'قدّم عرضًا',list:'أضف عقارك',none:'لا توجد نتائج.',login1:'اتصل بـ Pi أولًا (افتح من متصفح Pi)',ok:'تمت العملية ✔',cancel:'أُلغيت العملية',err:'حدث خطأ',offerOk:'تم إرسال عرضك للمالك',verified:'تجريبي'}};
+en:{n1:'Properties',n2:'Why Forsale',n3:'Ask Marwan',login:'Connect Pi',eyebrow:'The global property marketplace',h1:'Find your place <em>anywhere</em> on Earth.',sub:'Homes, villas and commercial spaces from around the world — reserve and pay in Pi.',where:'Where',wph:'City or country',type:'Type',any:'Any type',apt:'Apartment',villa:'Villa',com:'Commercial',land:'Land',budget:'Budget',anyp:'Any price',search:'Search',s1:'Pay in Pi',s2:'Property advisor',s3:'Two languages',feat:'Featured properties',featp:'Sample listings — verified real properties are coming soon.',all:'All',why:'Built for a borderless market',f1t:'Pay in Pi',f1:'Settle purchases and listing fees in Pi — fast, borderless, no banks in the middle.',f2t:'Marwan, your AI advisor',f2:'Describe your dream home in any language and get matched instantly.',f3t:'Verified listings',f3:'Every owner and agent will be identity-checked before a listing goes live.',aiE:'Meet Marwan',aiH:'Tell Marwan what you dream of. He’ll find it.',aiP:'Ask in plain language — budget, city, style. Our advisor compares listings and explains the trade-offs.',aiph:'Describe your dream home',send:'Send',t1:'Home',n4:'Sell',skip:'Skip to content',newchat:'New chat',newok:'New conversation started',showAll:'Show all',sort:'Sort',sortF:'Featured',sortA:'Price: low to high',sortD:'Price: high to low',sortM:'Largest area',signout:'Sign out',signedout:'Signed out',privacy:'Privacy',terms:'Terms',resFee:'Reservation fee:',resNote:'paid in Pi · the final price is agreed with the seller',slow:'Marwan is taking too long. Please try again.',askm:'Ask Marwan',askph:'Ask about this property',askhi:'Hi, I’m Marwan. Ask me anything about this property.',takeIntro:'Get a quick, balanced take from Marwan on this property.',takeBtn:'Get Marwan’s take',thinking:'Marwan is thinking…',advisor:'AI advisor',disc:'AI can make mistakes. Sample data.',q1:'Who is this property best for?',q2:'What are the pros and cons?',q3:'Compare it with the other listings',about:'About this property',feats:'Features',locn:'Location',mapsoon:'Interactive map coming soon',seller:'Listed by',sowner:'Sample owner',vsoon:'Verification coming soon',similar:'Similar properties',share:'Share',copied:'Link copied',contact:'Contact owner',ph_ext:'Exterior',ph_liv:'Living room',ph_kit:'Kitchen',ph_bed:'Bedroom',ph_bat:'Bathroom',ph_view:'View',ph_lobby:'Lobby',ph_aer:'Aerial',illus:'Illustrative images — real photos coming soon',noteS:'Sample listing: photos and details are illustrative.',back:'Back',guest:'Guest',conn:'Connected with Pi',notconn:'Not connected',saved:'Saved homes',sell:'Sell your property',lang:'Language',theme:'Theme',signin:'Connect Pi',close:'Close',sellp:'Pay a 1 π listing fee to publish. Demo: your listing stays until you refresh the page.',sT:'Title',sC:'City, country',sP:'Price in π',sB:'Beds',sBa:'Baths',sA:'Area m²',sGo:'Pay 1 π & publish',errF:'Please enter a title, city and a price.',pub:'Listing published ✔',soon:'Offers are coming soon.',demoBuy:'This is a demo listing — reservation is disabled.',t2:'Explore',t3:'Marwan',t4:'Saved',t5:'Account',nosaved:'No saved homes yet — tap ♥ on a listing.',hi:'Hi! I\'m Marwan, your Forsale advisor. What kind of place are you looking for?',s_1:'Villa by the sea',s_2:'Best value per m²',s_3:'Cheapest apartment',beds:'Beds',baths:'Baths',area:'m²',buy:'Reserve with Pi',offer:'Make an offer',none:'No properties match.',login1:'Connect Pi first (open in Pi Browser)',ok:'Done ✔',cancel:'Cancelled',err:'Something went wrong',verified:'Sample'},
+ar:{n1:'العقارات',n2:'لماذا Forsale',n3:'اسأل مروان',login:'اتصل بـ Pi',eyebrow:'سوق العقارات العالمي',h1:'اعثر على مكانك في <em>أي مكان</em> بالعالم.',sub:'منازل وفلل ومساحات تجارية من حول العالم، احجز وادفع بعملة Pi.',where:'الموقع',wph:'مدينة أو دولة',type:'النوع',any:'كل الأنواع',apt:'شقة',villa:'فيلا',com:'تجاري',land:'أرض',budget:'الميزانية',anyp:'أي سعر',search:'بحث',s1:'ادفع بـ Pi',s2:'مستشار عقاري',s3:'لغتان',feat:'عقارات مميزة',featp:'عقارات تجريبية، والعقارات الحقيقية الموثّقة قريبًا.',all:'الكل',why:'مصمم لسوق بلا حدود',f1t:'ادفع بعملة Pi',f1:'سدّد المشتريات ورسوم الإدراج بـ Pi، بسرعة وبدون حدود أو وسطاء بنكيين.',f2t:'مروان، مستشارك الذكي',f2:'صف منزل أحلامك بأي لغة واحصل على الترشيحات فورًا.',f3t:'إعلانات موثّقة',f3:'سيتم التحقق من هوية كل مالك ووسيط قبل نشر أي إعلان.',aiE:'تعرّف على مروان',aiH:'قل لمروان ما تحلم به، وهو يجده لك.',aiP:'اسأل بلغتك: الميزانية، المدينة، الطراز. المستشار يقارن العقارات ويشرح لك الفروقات.',aiph:'صف منزل أحلامك',send:'إرسال',t1:'الرئيسية',n4:'بيع',skip:'تخطَّ إلى المحتوى',newchat:'محادثة جديدة',newok:'بدأنا محادثة جديدة',showAll:'عرض الكل',sort:'ترتيب',sortF:'المميّزة',sortA:'السعر: الأقل أولًا',sortD:'السعر: الأعلى أولًا',sortM:'الأكبر مساحة',signout:'تسجيل الخروج',signedout:'تم تسجيل الخروج',privacy:'الخصوصية',terms:'الشروط',resFee:'رسم الحجز:',resNote:'يُدفع بـ Pi · والسعر النهائي يُتفق عليه مع البائع',slow:'مروان يستغرق وقتًا طويلًا. حاول مرة أخرى.',askm:'اسأل مروان',askph:'اسأل عن هذا العقار',askhi:'أهلًا، أنا مروان. اسألني عن هذا العقار.',takeIntro:'احصل على رأي مروان السريع والمتوازن في هذا العقار.',takeBtn:'اعرف رأي مروان',thinking:'مروان يفكّر…',advisor:'مستشار ذكي',disc:'قد يخطئ الذكاء الاصطناعي. بيانات تجريبية.',q1:'لمن يناسب هذا العقار؟',q2:'ما الإيجابيات والسلبيات؟',q3:'قارنه بالعقارات الأخرى',about:'عن العقار',feats:'المميزات',locn:'الموقع',mapsoon:'الخريطة التفاعلية قريبًا',seller:'المُعلِن',sowner:'مالك تجريبي',vsoon:'التحقق قريبًا',similar:'عقارات مشابهة',share:'مشاركة',copied:'تم نسخ الرابط',contact:'تواصل مع المالك',ph_ext:'الواجهة',ph_liv:'غرفة المعيشة',ph_kit:'المطبخ',ph_bed:'غرفة النوم',ph_bat:'الحمام',ph_view:'الإطلالة',ph_lobby:'المدخل',ph_aer:'منظر علوي',illus:'صور توضيحية — الصور الحقيقية قريبًا',noteS:'إعلان تجريبي: الصور والتفاصيل توضيحية.',back:'رجوع',guest:'زائر',conn:'متصل بـ Pi',notconn:'غير متصل',saved:'العقارات المحفوظة',sell:'بِع عقارك',lang:'اللغة',theme:'المظهر',signin:'اتصل بـ Pi',close:'إغلاق',sellp:'ادفع رسوم إدراج 1 π للنشر. تجريبي: يظهر إعلانك حتى تحدّث الصفحة.',sT:'العنوان',sC:'المدينة، الدولة',sP:'السعر بـ π',sB:'غرف',sBa:'حمامات',sA:'المساحة م²',sGo:'ادفع 1 π وانشر',errF:'اكتب العنوان والمدينة والسعر.',pub:'تم نشر الإعلان ✔',soon:'العروض قريبًا.',demoBuy:'إعلان تجريبي — الحجز غير متاح.',t2:'استكشف',t3:'مروان',t4:'المفضلة',t5:'حسابي',nosaved:'لا توجد عقارات محفوظة — اضغط ♥ على أي عقار.',hi:'أهلًا! أنا مروان، مستشارك في Forsale. ما نوع المكان الذي تبحث عنه؟',s_1:'فيلا على البحر',s_2:'أفضل سعر للمتر',s_3:'أرخص شقة',beds:'غرف',baths:'حمامات',area:'م²',buy:'احجز بـ Pi',offer:'قدّم عرضًا',none:'لا توجد نتائج.',login1:'اتصل بـ Pi أولًا (افتح من متصفح Pi)',ok:'تمت العملية ✔',cancel:'أُلغيت العملية',err:'حدث خطأ',verified:'تجريبي'}};
 const ST={get(k,d){try{const v=localStorage.getItem(k);return v===null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 let lang=ST.get('fs-lang',(navigator.language||'').toLowerCase().startsWith('ar')?'ar':'en'),cat='',user=null,onlyFav=false,sortBy='feat';
 const chat={main:[],ask:[]}; // conversation memory sent to Marwan (kept in memory only, never stored)
@@ -312,19 +318,24 @@ function applyLang(){
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtAI=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/(^|\n)\s*[-*•]\s+/g,'$1• ').replace(/\n/g,'<br>');
 const CFG={reserve:5,fee:1};
-fetch('/api/config').then(r=>r.json()).then(c=>{CFG.reserve=c.reserve_pi||CFG.reserve;if(c.prices)L.forEach(x=>{if(c.prices[x.id]!=null)x.p=c.prices[x.id]});CFG.fee=c.listing_fee_pi||CFG.fee;render();if(window.curPg)showPg(window.curPg)}).catch(()=>{});
+const piReady=(async()=>{let c={};try{c=await (await fetch('/api/config')).json()}catch(e){}
+ for(let i=0;i<100&&!window.Pi;i++)await new Promise(r=>setTimeout(r,50)); // the Pi SDK loads with defer
+ try{if(window.Pi)Pi.init({version:'2.0',sandbox:c.sandbox!==false})}catch(e){} // mainnet: set PI_SANDBOX=false in Vercel
+ return c})();
+piReady.then(c=>{CFG.reserve=c.reserve_pi||CFG.reserve;CFG.fee=c.listing_fee_pi||CFG.fee;if(c.prices)L.forEach(x=>{if(c.prices[x.id]!=null)x.p=c.prices[x.id]});render();if(window.curPg)showPg(window.curPg)});
 const fmt2=n=>n.toLocaleString(lang==='ar'?'ar-EG':'en-US',{maximumFractionDigits:2});
 const fmt=n=>n.toLocaleString(lang==='ar'?'ar-EG':'en-US');
 const priceTag=x=>`${fmt(x.p)} <span>π</span>`;
+const propLabel=n=>lang==='ar'?(n===1?'عقار':n===2?'عقاران':n<=10?'عقارات':'عقارًا'):(n===1?'property':'properties');
 function photoCount(x){return x.photos&&x.photos.length?x.photos.length:x.ty==='land'?3:x.ty==='com'?4:6}
 function render(){
  const q=$('q').value.trim().toLowerCase(),t=$('t').value||cat,p=+$('p').value;
  let r=L.filter(x=>(!q||(x.t.en+x.t.ar+x.c.en+x.c.ar).toLowerCase().includes(q))&&(!t||x.ty===t)&&(!p||x.p<=p)&&(!onlyFav||favs.has(x.id)));
  if(sortBy==='pa')r=[...r].sort((a,b)=>a.p-b.p);else if(sortBy==='pd')r=[...r].sort((a,b)=>b.p-a.p);else if(sortBy==='ar')r=[...r].sort((a,b)=>b.a-a.a);
- $('count').textContent=r.length+' '+T(r.length===1?'prop1':'props');
+ $('count').textContent=r.length+' '+propLabel(r.length);
  $('favbar').innerHTML=onlyFav?`<span>♥ ${T('saved')}</span><button id="favAll">${T('showAll')}</button>`:'';
  if($('favAll'))$('favAll').onclick=()=>{onlyFav=false;mark('home');render()};
- $('grid').innerHTML=r.map(x=>{const p0=(x.photos&&x.photos[0])||x.photo;return `<article class="card" data-id="${x.id}"><div class="ph">${p0?`<img src="${esc(p0)}" alt="${esc(x.t[lang])}" loading="lazy" onerror="this.outerHTML=window.scene(L.find(v=>v.id==${x.id}))">`:scene(x)}<span class="badge">${T('verified')}</span><span class="pc">📷 ${photoCount(x)}</span><button class="heart ${favs.has(x.id)?'on':''}" data-h="${x.id}" aria-label="${T('t4')}">♥</button></div>
+ $('grid').innerHTML=r.map(x=>{const p0=(x.photos&&x.photos[0])||x.photo;return `<article class="card" data-id="${x.id}" tabindex="0" aria-label="${esc(x.t[lang])}"><div class="ph">${p0?`<img src="${esc(p0)}" alt="${esc(x.t[lang])}" loading="lazy" onerror="this.outerHTML=window.scene(L.find(v=>v.id==${x.id}))">`:scene(x)}<span class="badge">${T('verified')}</span><span class="pc">📷 ${photoCount(x)}</span><button class="heart ${favs.has(x.id)?'on':''}" data-h="${x.id}" aria-label="${T('t4')}" aria-pressed="${favs.has(x.id)}">♥</button></div>
  <div class="cb"><div class="price">${priceTag(x)}</div><h3>${esc(x.t[lang])}</h3><div class="loc">📍 ${esc(x.c[lang])}</div>
  <div class="spec"><span>🛏 ${x.b} ${T('beds')}</span><span>🛁 ${x.ba}</span><span>📐 ${fmt(x.a)} ${T('area')}</span></div></div></article>`}).join('')||`<p>${T(onlyFav?'nosaved':'none')}</p>`;
 }
@@ -335,16 +346,17 @@ $('lang').onclick=()=>{lang=lang==='en'?'ar':'en';ST.set('fs-lang',lang);applyLa
 $('sort').onchange=e=>{sortBy=e.target.value;render()};
 $('go').onclick=()=>{render();$('browse').scrollIntoView()};
 $('chips').onclick=e=>{if(e.target.dataset.k!==undefined){cat=e.target.dataset.k;$('t').value='';applyLang()}};
+$('grid').onkeydown=e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('card')){e.preventDefault();window._fromCard=true;location.hash='p'+e.target.dataset.id}};
 $('grid').onclick=e=>{
  const h=e.target.closest('[data-h]');if(h){e.stopPropagation();const i=+h.dataset.h;favs.has(i)?favs.delete(i):favs.add(i);saveFavs();return render()}
  const c=e.target.closest('.card');if(c){window._fromCard=true;location.hash='p'+c.dataset.id}};
 
 
 /* Pi Network */
-try{Pi.init({version:'2.0',sandbox:true})}catch(e){} // set sandbox:false for production
 const J=b=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
-const onInc=p=>fetch('/api/pi/complete',J({paymentId:p.identifier,txid:p.transaction&&p.transaction.txid}));
-async function connect(silent){try{const a=await Pi.authenticate(['username','payments'],onInc);user=a.user;ST.set('fs-auth','1');$('login').textContent='@'+user.username;if(!silent)toast('@'+user.username)}catch(e){if(!silent)toast(T('login1'))}}
+// an unfinished payment blocks new ones: finish it if it reached the blockchain, otherwise cancel it
+const onInc=p=>{const txid=p.transaction&&p.transaction.txid;return fetch(txid?'/api/pi/complete':'/api/pi/cancel',J(txid?{paymentId:p.identifier,txid}:{paymentId:p.identifier}))};
+async function connect(silent){try{await piReady;const a=await Pi.authenticate(['username','payments'],onInc);user=a.user;ST.set('fs-auth','1');$('login').textContent='@'+user.username;if(!silent)toast('@'+user.username)}catch(e){if(!silent)toast(T('login1'))}}
 $('login').onclick=()=>user?openAcc():connect(false);
 function signOut(){user=null;ST.del('fs-auth');$('login').textContent=T('login');toast(T('signedout'));if(window.curPg)showPg(window.curPg)}
 if(ST.get('fs-auth','')==='1')connect(true); // returning user: restore the session quietly
@@ -354,12 +366,12 @@ function pay(amount,memo,meta,done){
   onReadyForServerApproval:pid=>fetch('/api/pi/approve',J({paymentId:pid})),
   onReadyForServerCompletion:(pid,txid)=>fetch('/api/pi/complete',J({paymentId:pid,txid})).then(()=>{toast(T('ok'));done&&done()}),
   onCancel:()=>toast(T('cancel')),onError:()=>toast(T('err'))})}catch(e){toast(T('login1'))}}
-window.buy=id=>{const x=L.find(v=>v.id===id);if(!x)return;if(x.mine)return toast(T('demoBuy'));pay(CFG.reserve,'Reservation: '+x.t.en,{type:'reserve',listingId:id},()=>dlg.close())};
-function openSell(){selld.showModal()}
+window.buy=id=>{const x=L.find(v=>v.id===id);if(!x)return;if(x.mine)return toast(T('demoBuy'));pay(CFG.reserve,'Reservation: '+x.t.en,{type:'reserve',listingId:id})};
+function openSell(){$('selld').showModal()}
 $('navSell').onclick=e=>{e.preventDefault();openSell()};
 $('sGo').onclick=()=>{const t=$('sT').value.trim(),c=$('sC').value.trim(),p=+$('sP').value;
  if(t.length<3||!c||!(p>0))return toast(T('errF'));
- pay(1,'Listing fee',{type:'listing'},()=>{L.unshift({id:Date.now(),pal:Math.floor(Math.random()*6),ty:$('sTy').value,t:{en:t,ar:t},c:{en:c,ar:c},p:Math.round(p),b:+$('sB').value||0,ba:+$('sBa').value||0,a:+$('sA').value||0,mine:true});onlyFav=false;render();selld.close();$('browse').scrollIntoView({behavior:'smooth'});toast(T('pub'))})};
+ pay(1,'Listing fee',{type:'listing'},()=>{L.unshift({id:Date.now(),pal:Math.floor(Math.random()*6),ty:$('sTy').value,t:{en:t,ar:t},c:{en:c,ar:c},p:Math.round(p),b:+$('sB').value||0,ba:+$('sBa').value||0,a:+$('sA').value||0,mine:true});onlyFav=false;render();$('selld').close();$('browse').scrollIntoView({behavior:'smooth'});toast(T('pub'))})};
 
 
 /* ===== Property details page ===== */
@@ -388,7 +400,7 @@ $('lbx').onclick=()=>$('lb').classList.remove('on');$('lbp').onclick=()=>lbShow(
 let tx=0;$('lb').addEventListener('touchstart',e=>{tx=e.touches[0].clientX},{passive:true});$('lb').addEventListener('touchend',e=>{const d=e.changedTouches[0].clientX-tx;if(Math.abs(d)>50)lbShow(lbI+(d<0?1:-1))});
 addEventListener('keydown',e=>{if($('lb').classList.contains('on')){if(e.key==='Escape')$('lb').classList.remove('on');if(e.key==='ArrowRight')lbShow(lbI+1);if(e.key==='ArrowLeft')lbShow(lbI-1)}});
 function showPg(id){const x=L.find(v=>v.id===id);if(!x){return hidePg()}
- window.curPg=id;const ph=photosOf(x,'p'+id+'_'),n=ph.length,fav=favs.has(id),am=x.am||AMS[x.id]||[],sim=L.filter(v=>v.id!==id).slice(0,3);lbList=photosOf(x,'q'+id+'_');
+ if(!window.curPg)window._lastFocus=document.activeElement;window.curPg=id;const ph=photosOf(x,'p'+id+'_'),n=ph.length,fav=favs.has(id),am=x.am||AMS[x.id]||[],sim=L.filter(v=>v.id!==id).slice(0,3);lbList=photosOf(x,'q'+id+'_');
  const ppm=x.a?fmt2(Math.round(x.p/x.a*100)/100)+' π':'—',own=x.mine?'@'+esc(user?user.username:'you'):T('sowner');
  const buy=`<button class="btn" style="background:var(--btn);color:var(--btnink)" onclick="buy(${id})">π ${T('buy')} · ${CFG.reserve} π</button>`;
  $('pg').innerHTML=`<div class="pgbar"><button class="ib" id="pgBack" aria-label="${T('back')}">${lang==='ar'?'→':'←'}</button><b>${esc(x.t[lang])}</b><button class="ib" id="pgShare" aria-label="${T('share')}">⤴</button><button class="ib ${fav?'on':''}" id="pgFav" aria-label="Save">♥</button></div>
@@ -403,7 +415,7 @@ function showPg(id){const x=L.find(v=>v.id===id);if(!x){return hidePg()}
  <h3>${T('locn')}</h3><div class="map"><svg viewBox="0 0 600 210" preserveAspectRatio="xMidYMid slice"><rect width="600" height="210" fill="#FFF4E6"/>${Array.from({length:10},(_,i)=>`<line x1="${i*70}" y1="0" x2="${i*70-60}" y2="210" stroke="#FFE2C4" stroke-width="10"/>`).join('')}<path d="M0 150 Q150 90 300 130 T600 90" stroke="#BFE6F0" stroke-width="26" fill="none"/><circle cx="300" cy="100" r="28" fill="#E55B00" opacity=".18"/><path d="M300 118 l-14 -26 a16 16 0 1 1 28 0z" fill="#E55B00"/><circle cx="300" cy="88" r="6" fill="#fff"/></svg><div>📍 ${esc(x.c[lang])} · ${T('mapsoon')}</div></div>
  <h3>${T('seller')}</h3><div class="owner"><div style="width:48px;height:48px;border-radius:50%;background:var(--acc);color:var(--accink);display:grid;place-items:center;font-weight:800">${x.mine?'@':'S'}</div><div><b>${own}</b><div class="loc">${T('vsoon')}</div></div></div></div>
  <aside class="pgside"><div class="buybox"><div class="price">${fmt(x.p)} <span>π</span></div>${buy}<div class="note" style="margin:8px 0 12px">${T('resFee')} ${CFG.reserve} π · ${T('resNote')}</div><button class="btn" style="background:var(--acc);color:var(--accink)" id="askBtn">✦ ${T('askm')}</button><button class="btn" style="background:var(--sec);color:var(--ink)" onclick="toast(T('soon'))">${T('offer')}</button><button class="btn" style="background:var(--sec);color:var(--ink)" onclick="toast(T('soon'))">${T('contact')}</button></div></aside></div>
- <h3 class="serif" style="font-size:26px;margin:36px 0 14px">${T('similar')}</h3><div class="sim">${sim.map(v=>`<article class="card" data-id="${v.id}"><div class="ph">${scene(v,400,260,'s'+id+'_'+v.id)}</div><div class="cb"><div class="price">${priceTag(v)}</div><h3>${esc(v.t[lang])}</h3><div class="loc">📍 ${esc(v.c[lang])}</div></div></article>`).join('')}</div></div>
+ <h3 class="serif" style="font-size:26px;margin:36px 0 14px">${T('similar')}</h3><div class="sim">${sim.map(v=>`<article class="card" data-id="${v.id}" tabindex="0" aria-label="${esc(v.t[lang])}"><div class="ph">${scene(v,400,260,'s'+id+'_'+v.id)}</div><div class="cb"><div class="price">${priceTag(v)}</div><h3>${esc(v.t[lang])}</h3><div class="loc">📍 ${esc(v.c[lang])}</div></div></article>`).join('')}</div></div>
  <div class="pgcta"><div class="price">${fmt(x.p)} <span>π</span></div><button class="ib ai" id="ctaAsk" aria-label="${T('askm')}">✦</button>${buy}</div>`;
  const g=q=>$('pg').querySelector(q),trk=g('#trk'),th=[...$('pg').querySelectorAll('#thumbs button')],dir=document.documentElement.dir==='rtl'?-1:1;
  const idx=()=>Math.round(Math.abs(trk.scrollLeft)/Math.max(trk.clientWidth,1)),to=i=>trk.scrollTo({left:dir*Math.max(0,Math.min(n-1,i))*trk.clientWidth,behavior:'smooth'});
@@ -417,8 +429,8 @@ function showPg(id){const x=L.find(v=>v.id===id);if(!x){return hidePg()}
  g('#takeBtn').onclick=async e=>{const b=e.currentTarget;b.disabled=true;b.textContent=T('thinking');const t=await aiCall({listingId:id,mode:'take',...lp});g('#take').innerHTML='<p>'+fmtAI(t)+'</p><p class="note">'+T('disc')+'</p>'};
  $('pg').querySelectorAll('.mwq').forEach(b=>b.onclick=()=>openAsk(id,b.textContent,lp));
  [g('#askBtn'),g('#ctaAsk')].forEach(b=>b&&(b.onclick=()=>openAsk(id,'',lp)));
- $('pg').querySelectorAll('.sim .card').forEach(c=>c.onclick=()=>{location.hash='p'+c.dataset.id});
- $('pg').classList.add('on');document.body.style.overflow='hidden';$('pg').scrollTop=0}
+ $('pg').querySelectorAll('.sim .card').forEach(c=>{c.onclick=()=>{location.hash='p'+c.dataset.id};c.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();location.hash='p'+c.dataset.id}}});
+ $('pg').classList.add('on');document.body.style.overflow='hidden';$('pg').scrollTop=0;try{g('#pgBack').focus({preventScroll:true})}catch(e){}}
 async function aiCall(b){const c=new AbortController(),tm=setTimeout(()=>c.abort(),32000);try{const r=await fetch('/api/ai',{...J({...b,lang}),signal:c.signal});let d=null;try{d=await r.json()}catch(e){}return (d&&d.text)||`${T('err')} (HTTP ${r.status})`}catch(e){return e.name==='AbortError'?T('slow'):T('err')}finally{clearTimeout(tm)}}
 let askCtx=null;
 function openAsk(id,q,lp){const x=L.find(v=>v.id===id);if(!x)return;askCtx={id,lp:lp||{}};$('askT').textContent=x.t[lang];$('askQ').placeholder=T('askph');$('askD').textContent=T('disc');
@@ -430,7 +442,7 @@ async function askSend(q){q=(q||'').trim();if(!q||!askCtx)return;const lg=$('ask
 $('askNew').onclick=()=>{if(askCtx){chat.ask=[];$('askLog').innerHTML=`<div class="m a">${T('askhi')}</div>`;toast(T('newok'))}};
 $('askSend').onclick=()=>askSend($('askQ').value);$('askQ').onkeydown=e=>{if(e.key==='Enter')askSend(e.target.value)};
 $('askSug').onclick=e=>{if(e.target.tagName==='BUTTON')askSend(e.target.textContent)};
-function hidePg(){window.curPg=null;window._fromCard=false;$('pg').classList.remove('on');$('lb').classList.remove('on');document.body.style.overflow=''}
+function hidePg(){const lf=window._lastFocus;window._lastFocus=null;window.curPg=null;window._fromCard=false;$('pg').classList.remove('on');$('lb').classList.remove('on');document.body.style.overflow='';try{if(lf&&document.body.contains(lf))lf.focus({preventScroll:true})}catch(e){}}
 function route(){const m=/^#p(\d+)$/.exec(location.hash);m?showPg(+m[1]):hidePg()}
 addEventListener('hashchange',route);
 
@@ -440,15 +452,15 @@ function openAcc(){
  ${user?'':`<button class="btn" style="background:var(--btn);color:var(--btnink)" id="aLogin">π ${T('signin')}</button>`}
  <div class="rows"><button class="row" id="aSaved"><span>♥ ${T('saved')}</span><b>${favs.size}</b></button><button class="row" id="aSell"><span>🏷 ${T('sell')}</span><b>›</b></button>
  <button class="row" id="aLang"><span>🌐 ${T('lang')}</span><b>${lang==='ar'?'English':'العربية'}</b></button><button class="row" id="aTheme"><span>🌓 ${T('theme')}</span><b>${theme==='dark'?'☀️':'🌙'}</b></button></div>
- ${user?`<button class="btn" id="aOut" style="background:none;color:#b42318;border:1px solid #f1c4c0">${T('signout')}</button>`:''}<div class="note" style="text-align:center;margin:14px 0 8px"><a href="/privacy" style="text-decoration:underline">${T('privacy')}</a> · <a href="/terms" style="text-decoration:underline">${T('terms')}</a> · v1.2</div><button class="btn" style="background:var(--sec);color:var(--ink)" onclick="acc.close()">${T('close')}</button>`;
+ ${user?`<button class="btn" id="aOut" style="background:none;color:#b42318;border:1px solid #f1c4c0">${T('signout')}</button>`:''}<div class="note" style="text-align:center;margin:14px 0 8px"><a href="/privacy" style="text-decoration:underline">${T('privacy')}</a> · <a href="/terms" style="text-decoration:underline">${T('terms')}</a> · v1.2</div><button class="btn" style="background:var(--sec);color:var(--ink)" onclick="this.closest('dialog').close()">${T('close')}</button>`;
  const g=id=>$(id);
- if(g('aLogin'))g('aLogin').onclick=()=>{acc.close();$('login').click()};
- g('aSaved').onclick=()=>{acc.close();onlyFav=true;render();if(!favs.size)toast(T('nosaved'));mark('saved');$('browse').scrollIntoView({behavior:'smooth'})};
- g('aSell').onclick=()=>{acc.close();openSell()};
- if(g('aOut'))g('aOut').onclick=()=>{acc.close();signOut()};
+ if(g('aLogin'))g('aLogin').onclick=()=>{$('acc').close();$('login').click()};
+ g('aSaved').onclick=()=>{$('acc').close();onlyFav=true;render();if(!favs.size)toast(T('nosaved'));mark('saved');$('browse').scrollIntoView({behavior:'smooth'})};
+ g('aSell').onclick=()=>{$('acc').close();openSell()};
+ if(g('aOut'))g('aOut').onclick=()=>{$('acc').close();signOut()};
  g('aLang').onclick=()=>{$('lang').click();openAcc()};
  g('aTheme').onclick=()=>{$('theme').click();openAcc()};
- acc.showModal()}
+ $('acc').showModal()}
 document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target===d)d.close()}));
 
 /* AI */

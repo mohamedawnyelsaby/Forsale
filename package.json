@@ -1,2 +1,16 @@
-{ "name": "forsale", "version": "1.1.0", "private": true,
-  "scripts": { "dev": "vercel dev" }, "engines": { "node": ">=18" } }
+{
+  "name": "forsale",
+  "version": "1.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "vercel dev",
+    "test": "node --test",
+    "prefill": "node scripts/prefill-i18n.js"
+  },
+  "engines": {
+    "node": "20.x"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.1"
+  }
+}
