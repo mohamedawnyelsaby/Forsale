@@ -1,0 +1,115 @@
+// The page in "database mode": real listings, photos, details, reservations, seller dashboard and editor.
+const test = require('node:test'), assert = require('node:assert/strict');
+const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
+const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
+const J = x => JSON.parse(JSON.stringify(x));   // objects created inside jsdom belong to another realm
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const ID1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', ID2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const PHOTO = 'https://sb.test/storage/v1/object/public/listing-photos/u1/a.jpg';
+const row = (id, over = {}) => ({ id, title: 'Palm Residence', city: 'Alexandria, Egypt', type: 'apt', price_pi: 150, beds: 2, baths: 1, area: 95,
+  description: 'Nice flat\nSecond line', amenities: ['pool', 'sea'], photos: [PHOTO], status: 'active', verified: true, seller: 'olivia', ...over });
+
+function boot({ listings = [row(ID1), row(ID2, { title: 'Garden Villa', verified: false, photos: [], type: 'villa', price_pi: 400 })], hash = '', samples = false, mine = [] } = {}) {
+  const calls = [], payments = [];
+  const w = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://x.test/' + hash, beforeParse(w) {
+    w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+    w.Element.prototype.scrollIntoView = () => {}; w.Element.prototype.scrollTo = () => {}; w.scrollTo = () => {};
+    w.matchMedia = () => ({ matches: false }); w.confirm = () => true;
+    w.fetch = async (u, o = {}) => {
+      const url = new URL(u, 'https://x.test'), method = o.method || 'GET'; calls.push({ path: url.pathname, query: url.search, method, headers: o.headers || {}, body: o.body });
+      const ok = d => ({ ok: true, status: 200, json: async () => d });
+      if (url.pathname === '/api/config') return ok({ db: true, show_samples: samples, reserve_pi: 5, listing_fee_pi: 1, sandbox: true, prices: {} });
+      if (url.pathname === '/api/listings' && method === 'GET') { const id = url.searchParams.get('id'); return id ? ok(row(id, { title: 'Deep Link Home' })) : ok({ listings }); }
+      if (url.pathname === '/api/listings' && method === 'POST') return ok({ id: ID1 });
+      if (url.pathname === '/api/listings' && method === 'PATCH') return ok(row(url.searchParams.get('id')));
+      if (url.pathname === '/api/photos') return ok({ url: PHOTO });
+      if (url.pathname === '/api/my') return ok(url.searchParams.get('what') === 'reservations' ? { reservations: [] } : { listings: mine });
+      return ok({});
+    };
+    w.Pi = { init() {}, authenticate: async () => ({ accessToken: 'tok-0123456789abcdef', user: { uid: 'u1', username: 'sally' } }), createPayment(p, cb) { payments.push(p); } };
+  } }).window;
+  return { w, d: w.document, calls, payments, click: el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })) };
+}
+
+test('shows database listings (no samples), real photo, verified badge', async () => {
+  const { d } = boot(); await wait(350);
+  const cards = [...d.querySelectorAll('#grid .card')];
+  assert.equal(cards.length, 2);
+  assert.match(cards[0].textContent, /Palm Residence/); assert.match(cards[0].textContent, /Verified/);
+  assert.equal(cards[0].querySelector('img').src, PHOTO);
+  assert.match(cards[1].textContent, /Listed/); assert.equal(cards[1].querySelector('img'), null);   // no photo -> illustration
+  assert.doesNotMatch(d.getElementById('grid').textContent, /Skyline|Nile View/);                   // samples hidden
+});
+
+test('details page for a database listing, then reserve with Pi', async () => {
+  const { d, click, payments } = boot(); await wait(350);
+  click(d.querySelector('#grid .card')); await wait(50);
+  assert.equal(d.querySelector('#pg h1').textContent, 'Palm Residence');
+  assert.match(d.querySelector('#pg .pgmain').textContent, /Second line/);                          // real description
+  assert.equal(d.querySelectorAll('#pg .sl').length, 1);                                            // real photo gallery
+  assert.match(d.querySelector('#pg .owner').textContent, /@olivia/);
+  click(d.getElementById('login')); await wait(30);
+  d.querySelector('.buybox .btn').dispatchEvent(new d.defaultView.MouseEvent('click', { bubbles: true }));
+  assert.deepEqual(J(payments[0].metadata), { type: 'reserve', listingId: ID1 }); assert.equal(payments[0].amount, 5);
+});
+
+test('a link to a listing that is not in the first page still opens (fetched by id)', async () => {
+  const other = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const { d, calls } = boot({ hash: '#p' + other }); await wait(400);
+  assert.ok(calls.some(c => c.path === '/api/listings' && c.query.includes(other)));
+  assert.equal(d.querySelector('#pg h1').textContent, 'Deep Link Home');
+});
+
+test('seller dashboard: statuses, buyers, pay to publish, hide/delete', async () => {
+  const mine = [row(ID1, { reservations: [{ id: 'r1', buyer: 'bob', created_at: '2026-11-28T10:00:00Z' }] }), row(ID2, { status: 'pending_payment' })];
+  const { d, click, payments, calls } = boot({ mine }); await wait(350);
+  click(d.getElementById('login')); await wait(30);
+  d.defaultView.location.hash = 'dash'; await wait(150);
+  const rows = [...d.querySelectorAll('#dash .dl')];
+  assert.equal(rows.length, 2); assert.match(rows[0].textContent, /@bob/); assert.match(rows[1].textContent, /Awaiting payment/);
+  assert.ok(calls.some(c => c.path === '/api/my' && c.headers.Authorization === 'Bearer tok-0123456789abcdef'));
+  click(rows[1].querySelector('[data-act=pay]'));
+  assert.deepEqual(J(payments[0].metadata), { type: 'listing', listingId: ID2 }); assert.equal(payments[0].amount, 1);
+  click(rows[0].querySelector('[data-act=hidden]')); await wait(60);
+  const patch = calls.find(c => c.method === 'PATCH'); assert.equal(JSON.parse(patch.body).status, 'hidden');
+  click(d.querySelector('#dash [data-act=deleted]')); await wait(60);
+  assert.equal(JSON.parse(calls.filter(c => c.method === 'PATCH').pop().body).status, 'deleted');
+});
+
+test('editor: upload photo, create listing, then pay the 1 π fee', async () => {
+  const { w, d, click, calls, payments } = boot(); await wait(350);
+  w.toJpeg = async () => new w.Blob([new Uint8Array(2000)], { type: 'image/jpeg' });               // jsdom has no canvas
+  click(d.getElementById('login')); await wait(30);
+  d.getElementById('navSell').dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); await wait(50);
+  assert.ok(d.getElementById('selld').hasAttribute('open')); assert.equal(d.getElementById('sPhWrap').hidden, false);
+  Object.defineProperty(d.getElementById('sPhIn'), 'files', { value: [new w.File([new Uint8Array(10)], 'a.png')], configurable: true });
+  d.getElementById('sPhIn').dispatchEvent(new w.Event('change')); await wait(100);
+  assert.equal(d.querySelectorAll('#sPhotos .pth').length, 1);
+  d.getElementById('sT').value = 'My New Flat'; d.getElementById('sC').value = 'Cairo, Egypt'; d.getElementById('sP').value = '99';
+  d.getElementById('sD').value = 'Bright'; d.querySelector('#sAm input[value=pool]').checked = true;
+  click(d.getElementById('sGo')); await wait(100);
+  const post = calls.find(c => c.method === 'POST' && c.path === '/api/listings'), b = JSON.parse(post.body);
+  assert.deepEqual(J([b.title, b.price_pi, b.photos, b.amenities, b.description]), ['My New Flat', 99, [PHOTO], ['pool'], 'Bright']);
+  assert.equal(calls.find(c => c.path === '/api/photos').headers.Authorization, 'Bearer tok-0123456789abcdef');
+  assert.deepEqual(J(payments[0].metadata), { type: 'listing', listingId: ID1 }); assert.equal(payments[0].amount, 1);
+});
+
+test('signing out forgets the session', async () => {
+  const { w, d, click } = boot(); await wait(350);
+  click(d.getElementById('login')); await wait(30);
+  assert.equal(w.localStorage.getItem('fs-auth'), '1');
+  click(d.querySelector('[data-go=acct]')); assert.ok(d.getElementById('aMine'));                   // "My listings" appears when signed in
+  click(d.getElementById('aOut'));
+  assert.equal(d.getElementById('login').textContent, 'Connect Pi'); assert.equal(w.localStorage.getItem('fs-auth'), null);
+  click(d.querySelector('[data-go=acct]')); assert.equal(d.getElementById('aMine'), null); assert.equal(d.getElementById('aOut'), null);
+});
+
+test('long Arabic/English texts with HTML are escaped everywhere', async () => {
+  const evil = row(ID1, { title: '<img src=x onerror=alert(1)>', city: '"><script>x</script>', description: '<b onmouseover=1>hi</b>', seller: '<i>s</i>' });
+  const { d, click } = boot({ listings: [evil] }); await wait(350);
+  assert.equal(d.querySelectorAll('#grid img[src="x"]').length, 0); assert.equal(d.querySelectorAll('#grid script').length, 0);
+  assert.match(d.querySelector('#grid .card h3').textContent, /<img src=x onerror=alert\(1\)>/);   // shown as text, not executed
+  click(d.querySelector('#grid .card')); await wait(50);
+    assert.doesNotMatch(d.getElementById('pg').innerHTML, /<img src=x|<script>x|<b onmouseover/);
+});

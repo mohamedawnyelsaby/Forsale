@@ -1,0 +1,145 @@
+const test = require('node:test'), assert = require('node:assert/strict');
+const { createBackend, call, jpeg, SB } = require('./fake-backend');
+const h = n => require('../api/' + n);
+
+const SELLER = { token: 'tok-seller-0123456789', uid: 'seller-uid-0001', name: 'sally' };
+const BUYER = { token: 'tok-buyer-0123456789x', uid: 'buyer-uid-00002', name: 'bob' };
+const valid = (over = {}) => ({ title: 'Sea View Flat', city: 'Alexandria, Egypt', type: 'apt', price_pi: 150, beds: 2, baths: 1, area: 95, ...over });
+
+function setup() { const be = createBackend(); be.addUser(SELLER.token, SELLER.uid, SELLER.name); be.addUser(BUYER.token, BUYER.uid, BUYER.name); return be; }
+// seller creates a listing and pays the listing fee through the real approve/complete handlers
+async function publish(be, over, id = 'pay-fee-' + Math.random().toString(36).slice(2, 8)) {
+  const c = await call(h('listings'), { method: 'POST', token: SELLER.token, body: valid(over) });
+  assert.equal(c.status, 201);
+  be.addPayment(id, SELLER.uid, 1, { type: 'listing', listingId: c.body.id });
+  assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: id } })).status, 200);
+  assert.equal((await call(h('pi/complete'), { method: 'POST', body: { paymentId: id, txid: 'tx-' + id } })).status, 200);
+  return c.body.id;
+}
+
+test('config reports the database and the sandbox flag', async () => {
+  setup(); const r = await call(h('config'));
+  assert.equal(r.body.db, true); assert.equal(r.body.sandbox, true); assert.equal(r.body.reserve_pi, 5);
+});
+
+test('listings: sign-in required, input validated, photos limited to the user folder', async () => {
+  setup();
+  assert.equal((await call(h('listings'), { method: 'POST', body: valid() })).status, 401);
+  assert.equal((await call(h('listings'), { method: 'POST', token: 'nope-nope-nope-nope', body: valid() })).status, 401);
+  assert.equal((await call(h('listings'), { method: 'POST', token: SELLER.token, body: valid({ price_pi: 0 }) })).status, 400);
+  assert.equal((await call(h('listings'), { method: 'POST', token: SELLER.token, body: valid({ type: 'castle' }) })).status, 400);
+  assert.equal((await call(h('listings'), { method: 'POST', token: SELLER.token, body: valid({ photos: ['https://evil.test/x.jpg'] }) })).status, 400);
+  assert.equal((await call(h('listings'), { method: 'POST', token: SELLER.token, body: valid({ photos: [`${SB}/storage/v1/object/public/listing-photos/${BUYER.uid}/a.jpg`] }) })).status, 400);
+  const ok = await call(h('listings'), { method: 'POST', token: SELLER.token, body: valid() });
+  assert.equal(ok.status, 201); assert.equal(ok.body.status, 'pending_payment');
+  assert.deepEqual((await call(h('listings'))).body.listings, []); // unpaid listings are not public
+});
+
+test('photos: JPEG only, size limited, stored in the owner folder', async () => {
+  const be = setup();
+  const up = await call(h('photos'), { method: 'POST', token: SELLER.token, body: jpeg() });
+  assert.equal(up.status, 201); assert.ok(up.body.url.startsWith(`${SB}/storage/v1/object/public/listing-photos/${SELLER.uid}/`));
+  assert.equal(be.storage.length, 1);
+  assert.equal((await call(h('photos'), { method: 'POST', token: SELLER.token, body: Buffer.from('not an image '.repeat(200)) })).status, 400);
+  assert.equal((await call(h('photos'), { method: 'POST', token: SELLER.token, body: jpeg(2 * 1024 * 1024) })).status, 413);
+  assert.equal((await call(h('photos'), { method: 'POST', body: jpeg() })).status, 401);
+});
+
+test('listing fee: exact amount, only for your own unpaid listing, published once confirmed', async () => {
+  const be = setup();
+  const c = await call(h('listings'), { method: 'POST', token: SELLER.token, body: valid() }), lid = c.body.id;
+  be.addPayment('p-cheap', SELLER.uid, 0.5, { type: 'listing', listingId: lid });
+  assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'p-cheap' } })).status, 400);
+  be.addPayment('p-other', BUYER.uid, 1, { type: 'listing', listingId: lid });           // someone else paying for it
+  assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'p-other' } })).status, 400);
+  be.addPayment('pay-ok-001', SELLER.uid, 1, { type: 'listing', listingId: lid });
+  assert.equal((await call(h('pi/complete'), { method: 'POST', body: { paymentId: 'pay-ok-001', txid: 'tx-early-1' } })).status, 400); // not approved yet
+  assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'pay-ok-001' } })).status, 200);
+  assert.equal(be.db.listings[0].status, 'pending_payment');
+  assert.equal((await call(h('pi/complete'), { method: 'POST', body: { paymentId: 'pay-ok-001', txid: 'tx-final-1' } })).status, 200);
+  assert.equal(be.db.listings[0].status, 'active');
+  const again = await call(h('pi/complete'), { method: 'POST', body: { paymentId: 'pay-ok-001', txid: 'tx-final-1' } });
+  assert.equal(again.body.already, true);
+  assert.equal(be.db.payments.find(p => p.pi_payment_id === 'pay-ok-001').status, 'completed');
+  const list = (await call(h('listings'))).body.listings;
+  assert.equal(list.length, 1); assert.equal(list[0].seller, 'sally'); assert.ok(!('owner_uid' in list[0]));
+});
+
+test('reservation: exact fee, not on your own listing, once per buyer, recorded after confirmation', async () => {
+  const be = setup(), lid = await publish(be);
+  be.addPayment('res-own-001', SELLER.uid, 5, { type: 'reserve', listingId: lid });
+  assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'res-own-001' } })).status, 400);
+  be.addPayment('res-cheap-01', BUYER.uid, 1, { type: 'reserve', listingId: lid });
+  assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'res-cheap-01' } })).status, 400);
+  be.addPayment('res-ok-0001', BUYER.uid, 5, { type: 'reserve', listingId: lid });
+  assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'res-ok-0001' } })).status, 200);
+  assert.equal(be.db.reservations.length, 0);
+  assert.equal((await call(h('pi/complete'), { method: 'POST', body: { paymentId: 'res-ok-0001', txid: 'tx-res-0001' } })).status, 200);
+  assert.equal(be.db.reservations.length, 1);
+  be.addPayment('res-twice-01', BUYER.uid, 5, { type: 'reserve', listingId: lid });
+  assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'res-twice-01' } })).status, 400);
+  const mine = await call(h('my'), { token: BUYER.token, query: { what: 'reservations' } });
+  assert.equal(mine.body.reservations[0].listing.title, 'Sea View Flat');
+  const dash = await call(h('my'), { token: SELLER.token });
+  assert.equal(dash.body.listings[0].reservations[0].buyer, 'bob');
+});
+
+test('sample listings can only be reserved in the sandbox', async () => {
+  setup(); delete process.env.PI_SANDBOX;
+  const be = createBackend(); be.addPayment('sample-001', BUYER.uid, 5, { type: 'reserve', listingId: 3 });
+  assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'sample-001' } })).status, 200);
+  process.env.PI_SANDBOX = 'false';
+  be.addPayment('sample-002', BUYER.uid, 5, { type: 'reserve', listingId: 3 });
+  assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'sample-002' } })).status, 400);
+  delete process.env.PI_SANDBOX;
+});
+
+test('only the owner can edit, hide, mark sold or delete a listing', async () => {
+  const be = setup(), lid = await publish(be);
+  assert.equal((await call(h('listings'), { method: 'PATCH', token: BUYER.token, query: { id: lid }, body: { price_pi: 1 } })).status, 403);
+  assert.equal((await call(h('listings'), { method: 'PATCH', token: SELLER.token, query: { id: lid }, body: { price_pi: 175 } })).body.price_pi, 175);
+  assert.equal((await call(h('listings'), { method: 'PATCH', token: SELLER.token, query: { id: lid }, body: { status: 'hidden' } })).body.status, 'hidden');
+  assert.deepEqual((await call(h('listings'))).body.listings, []);
+  assert.equal((await call(h('listings'), { token: SELLER.token, query: { id: lid } })).status, 200);  // owner can still open it
+  assert.equal((await call(h('listings'), { query: { id: lid } })).status, 404);                       // public cannot
+  assert.equal((await call(h('listings'), { method: 'PATCH', token: SELLER.token, query: { id: lid }, body: { status: 'active' } })).body.status, 'active');
+  assert.equal((await call(h('listings'), { method: 'DELETE', token: SELLER.token, query: { id: lid } })).body.status, 'deleted');
+  assert.equal((await call(h('my'), { token: SELLER.token })).body.listings.length, 0);
+  const c = await call(h('listings'), { method: 'POST', token: SELLER.token, body: valid() });          // unpaid listing cannot be activated by hand
+  assert.equal((await call(h('listings'), { method: 'PATCH', token: SELLER.token, query: { id: c.body.id }, body: { status: 'active' } })).status, 400);
+});
+
+test('stuck payments: cancel marks the ledger, reconcile finishes a confirmed payment', async () => {
+  const be = setup();
+  const c = await call(h('listings'), { method: 'POST', token: SELLER.token, body: valid() }), lid = c.body.id;
+  be.addPayment('cancel-001', SELLER.uid, 1, { type: 'listing', listingId: lid });
+  await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'cancel-001' } });
+  assert.equal((await call(h('pi/cancel'), { method: 'POST', body: { paymentId: 'cancel-001' } })).status, 200);
+  assert.equal(be.db.payments[0].status, 'cancelled');
+  // a payment that Pi completed but whose confirmation never reached us
+  be.addPayment('missed-001', SELLER.uid, 1, { type: 'listing', listingId: lid });
+  await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'missed-001' } });
+  const p = be.payment('missed-001'); p.status.developer_completed = true; p.transaction = { txid: 'tx-missed-01', verified: true };
+  be.db.payments.find(x => x.pi_payment_id === 'missed-001').created_at = new Date(Date.now() - 5 * 60e3).toISOString();
+  await call(h('my'), { token: SELLER.token });   // opening the dashboard reconciles
+  assert.equal(be.db.listings[0].status, 'active');
+  assert.equal(be.db.payments.find(x => x.pi_payment_id === 'missed-001').status, 'completed');
+});
+
+test('Marwan reads real listings and only active ones', async () => {
+  const be = setup(); await publish(be, { title: 'Palm Residence' });
+  await call(h('listings'), { method: 'POST', token: SELLER.token, body: valid({ title: 'Hidden Draft' }) });
+  Object.assign(process.env, { GROQ_API_KEY: 'g' }); delete process.env.GEMINI_API_KEY; let prompt = '';
+  const inner = global.fetch;
+  global.fetch = async (u, o) => { if (u.includes('groq.com')) { if (u.endsWith('/models')) return { json: async () => ({ data: [{ id: 'openai/gpt-oss-20b' }] }) }; prompt = JSON.parse(o.body).messages[1].content; return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'hi' } }] }) }; } return inner(u, o); };
+  const ai = require('../api/ai.js'); delete require.cache[require.resolve('../api/ai.js')];
+  const r = await call(require('../api/ai.js'), { method: 'POST', headers: { 'x-forwarded-for': 'ai-test' }, body: { q: 'anything cheap?', listingId: be.db.listings[0].id } });
+  assert.equal(r.status, 200); assert.match(prompt, /Palm Residence/); assert.doesNotMatch(prompt, /Hidden Draft/); assert.doesNotMatch(prompt, /"id"/);
+  global.fetch = inner; void ai;
+});
+
+test('validation key is served per project', async () => {
+  const f = h('validation-key'); delete process.env.PI_VALIDATION_KEY;
+  assert.match((await call(f)).body, /^5007b3b1/);
+  process.env.PI_VALIDATION_KEY = 'mainnet-key-123'; assert.equal((await call(f)).body, 'mainnet-key-123'); delete process.env.PI_VALIDATION_KEY;
+});

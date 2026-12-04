@@ -1,0 +1,87 @@
+const db = require('./_db');
+const { requireUser, optionalUser } = require('./_auth');
+const { wrap, httpErr, enc, UUID } = require('./_util');
+
+const TYPES = ['apt', 'villa', 'com', 'land'];
+const AMENITIES = ['elev', 'sec', 'park', 'view', 'smart', 'pool', 'sea', 'garden', 'balc', 'ac', 'road', 'util'];
+const FIELDS = 'id,owner_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,verified,created_at,owner:profiles(username,verified)';
+
+const pub = r => ({
+  id: r.id, title: r.title, city: r.city, type: r.type, price_pi: Number(r.price_pi), beds: r.beds, baths: r.baths,
+  area: Number(r.area), description: r.description, amenities: r.amenities || [], photos: r.photos || [], status: r.status,
+  verified: Boolean(r.verified || (r.owner && r.owner.verified)), seller: (r.owner && r.owner.username) || '', created_at: r.created_at
+});
+
+function clean(b, uid, partial) {
+  const o = {}, has = k => b[k] !== undefined;
+  const str = (k, min, max) => { const v = String(b[k]).replace(/\s+/g, ' ').trim(); if (v.length < min || v.length > max) throw httpErr(400, `${k} must be ${min}-${max} characters`); return v; };
+  const num = (k, min, max, int) => { const v = Number(b[k]); if (!Number.isFinite(v) || v < min || v > max || (int && !Number.isInteger(v))) throw httpErr(400, `${k} is invalid`); return v; };
+  if (!partial || has('title')) o.title = str('title', 3, 80);
+  if (!partial || has('city')) o.city = str('city', 2, 80);
+  if (!partial || has('type')) { if (!TYPES.includes(b.type)) throw httpErr(400, 'type is invalid'); o.type = b.type; }
+  if (!partial || has('price_pi')) o.price_pi = num('price_pi', 1, 1e9);
+  if (has('beds')) o.beds = num('beds', 0, 50, true);
+  if (has('baths')) o.baths = num('baths', 0, 50, true);
+  if (has('area')) o.area = num('area', 0, 1e7);
+  if (has('description')) { const d = String(b.description).trim(); if (d.length > 2000) throw httpErr(400, 'description is too long'); o.description = d; }
+  if (has('amenities')) { if (!Array.isArray(b.amenities)) throw httpErr(400, 'amenities is invalid'); o.amenities = [...new Set(b.amenities.map(String).filter(a => AMENITIES.includes(a)))]; }
+  if (has('photos')) {
+    if (!Array.isArray(b.photos) || b.photos.length > 10) throw httpErr(400, 'up to 10 photos');
+    const prefix = db.publicUrl(uid + '/');
+    o.photos = b.photos.map(String);
+    if (o.photos.some(u => !u.startsWith(prefix) || u.includes('..') || u.length > 400)) throw httpErr(400, 'photo url is not allowed');
+  }
+  return o;
+}
+
+const TRANSITIONS = { hidden: ['active', 'hidden'], active: ['hidden', 'active'], sold: ['active', 'hidden'], deleted: ['pending_payment', 'active', 'hidden', 'sold'] };
+
+module.exports = wrap(async (req, res) => {
+  if (!db.configured()) return res.status(503).json({ error: 'database not configured', configured: false });
+  const id = req.query && req.query.id;
+
+  if (req.method === 'GET') {
+    if (id) {
+      if (!UUID.test(id)) throw httpErr(400, 'invalid id');
+      const r = (await db.rest('GET', 'listings', { query: `id=eq.${id}&select=${FIELDS}` }))[0];
+      if (!r) throw httpErr(404, 'not found');
+      if (r.status !== 'active') { const u = await optionalUser(req); if (!u || u.uid !== r.owner_uid) throw httpErr(404, 'not found'); }
+      return res.json(pub(r));
+    }
+    const limit = Math.min(Math.max(Number(req.query && req.query.limit) || 60, 1), 100);
+    const rows = await db.rest('GET', 'listings', { query: `status=eq.active&select=${FIELDS}&order=created_at.desc&limit=${limit}` });
+    res.setHeader('Cache-Control', 'public, s-maxage=20, stale-while-revalidate=60');
+    return res.json({ listings: rows.map(pub) });
+  }
+
+  const user = await requireUser(req);
+
+  if (req.method === 'POST') {
+    const o = clean(req.body || {}, user.uid, false);
+    const since = new Date(Date.now() - 864e5).toISOString();
+    const recent = await db.rest('GET', 'listings', { query: `owner_uid=eq.${enc(user.uid)}&created_at=gte.${enc(since)}&select=id` });
+    if (recent.length >= 20) throw httpErr(429, 'daily listing limit reached');
+    await db.rest('POST', 'profiles', { body: { pi_uid: user.uid, username: user.username }, prefer: 'resolution=merge-duplicates' });
+    const row = (await db.rest('POST', 'listings', { body: { ...o, owner_uid: user.uid, status: 'pending_payment' }, prefer: 'return=representation' }))[0];
+    return res.status(201).json(pub(row));
+  }
+
+  if (req.method === 'PATCH' || req.method === 'DELETE') {
+    if (!UUID.test(String(id))) throw httpErr(400, 'invalid id');
+    const cur = (await db.rest('GET', 'listings', { query: `id=eq.${id}&select=id,owner_uid,status` }))[0];
+    if (!cur) throw httpErr(404, 'not found');
+    if (cur.owner_uid !== user.uid) throw httpErr(403, 'not your listing');
+    const b = req.method === 'DELETE' ? { status: 'deleted' } : (req.body || {});
+    const o = clean(b, user.uid, true);
+    if (b.status !== undefined) {
+      if (!TRANSITIONS[b.status] || !TRANSITIONS[b.status].includes(cur.status)) throw httpErr(400, 'status change not allowed');
+      o.status = b.status;
+    }
+    if (!Object.keys(o).length) throw httpErr(400, 'nothing to update');
+    o.updated_at = new Date().toISOString();
+    const row = (await db.rest('PATCH', 'listings', { query: `id=eq.${id}`, body: o, prefer: 'return=representation' }))[0];
+    return res.json(pub(row));
+  }
+  throw httpErr(405, 'method not allowed');
+});
+module.exports.pub = pub;

@@ -28,5 +28,11 @@
       ]
     }
   ],
-  "installCommand": "npm install --omit=dev"
+  "installCommand": "npm install --omit=dev",
+  "rewrites": [
+    {
+      "source": "/validation-key.txt",
+      "destination": "/api/validation-key"
+    }
+  ]
 }

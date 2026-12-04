@@ -1,4 +1,6 @@
 const { LISTINGS, cfg } = require('./_data');
+const db = require('./_db');
+const { UUID } = require('./_util');
 
 // Providers with automatic failover (first working one answers):
 //   GEMINI_API_KEY (free, Google AI Studio) -> GROQ_API_KEY (free, console.groq.com) -> ANTHROPIC_API_KEY (paid)
@@ -12,6 +14,24 @@ const limited = ip => {
 // fetch with a hard timeout so a slow provider can't eat the whole function time
 const tfetch = (u, o, ms) => fetch(u, { ...o, signal: AbortSignal.timeout(ms) });
 const str = v => String(v || '').slice(0, 80);
+const TYPE_NAME = { apt: 'apartment', villa: 'villa', com: 'commercial', land: 'land' };
+const toAi = r => ({ id: r.id, title: r.title, city: r.city, type: TYPE_NAME[r.type] || r.type, price_pi: Number(r.price_pi), beds: r.beds, area: Number(r.area) });
+// What Marwan may talk about: real listings from the database (latest 12) plus the samples, unless SHOW_SAMPLES=false.
+async function context(b) {
+  const samples = process.env.SHOW_SAMPLES === 'false' ? [] : LISTINGS;
+  let all = samples, focus = null;
+  if (db.configured()) {
+    try {
+      const sel = 'id,title,city,type,price_pi,beds,area';
+      const rows = await db.rest('GET', 'listings', { query: `status=eq.active&select=${sel}&order=created_at.desc&limit=12` });
+      all = [...rows.map(toAi), ...samples];
+      const lid = String(b.listingId || '');
+      if (UUID.test(lid)) { const r = (await db.rest('GET', 'listings', { query: `id=eq.${lid}&status=eq.active&select=${sel}` }))[0]; if (r) focus = toAi(r); }
+    } catch (e) { /* fall back to samples */ }
+  }
+  if (!focus) focus = samples.find(l => String(l.id) === String(b.listingId)) || null;
+  return { all, focus };
+}
 const state = { gemini: null, groq: null };
 
 const SYSTEM = 'You are Marwan, Forsale\'s AI real-estate advisor. If asked who you are, say your name is Marwan. ' +
@@ -123,8 +143,9 @@ const handler = async (req, res) => {
 
   const b = req.body || {};
   const lang = b.lang === 'ar' ? 'Arabic' : 'English';
-  let focus = LISTINGS.find(l => l.id === Number(b.listingId));
-  if (!focus && b.listing && typeof b.listing === 'object') {
+  const ctx = await context(b);
+  let focus = ctx.focus;
+  if (!focus && b.listing && typeof b.listing === 'object') { // a listing the user just created in this session (demo mode)
     focus = { title: str(b.listing.title), city: str(b.listing.city), type: str(b.listing.type),
       price_pi: Number(b.listing.price_pi) || 0, beds: Number(b.listing.beds) || 0, area: Number(b.listing.area) || 0 };
   }
@@ -132,7 +153,7 @@ const handler = async (req, res) => {
     ? 'Give a short, balanced take on the focus property: 2 pros, 2 cons, and who it suits. Max 80 words, plain text with short lines. Do not judge whether the price is good or bad.'
     : String(b.q || '').slice(0, 500).trim();
   if (!request) return res.status(400).json({ text: 'Empty question.' });
-  const user = `Reply language: ${lang}\nFocus property: ${JSON.stringify(pub(focus) || null)}\nAll listings: ${JSON.stringify(LISTINGS.map(pub))}\n\n${turns(b.history) ? 'Conversation so far:\n' + turns(b.history) + '\n\n' : ''}Request: ${request}`;
+  const user = `Reply language: ${lang}\nFocus property: ${JSON.stringify(pub(focus) || null)}\nAll listings: ${JSON.stringify(ctx.all.map(pub))}\n\n${turns(b.history) ? 'Conversation so far:\n' + turns(b.history) + '\n\n' : ''}Request: ${request}`;
 
   const now = Date.now();
   const ready = order.filter(n => !(cooldown[n] > now));

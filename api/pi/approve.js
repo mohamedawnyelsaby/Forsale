@@ -1,23 +1,49 @@
 const { PI, headers, validId } = require('../_pi');
 const { LISTINGS, LISTING_FEE, cfg } = require('../_data');
+const { piPayment } = require('../_pay');
+const db = require('../_db');
+const { wrap, httpErr, enc, UUID } = require('../_util');
+const sandbox = () => process.env.PI_SANDBOX !== 'false';
 
-module.exports = async (req, res) => {
-  if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
-  if (!process.env.PI_API_KEY) return res.status(503).json({ error: 'PI_API_KEY is not configured' });
+// Called when a payment is created. We read it from Pi (never trust the browser) and only approve exact, valid payments.
+module.exports = wrap(async (req, res) => {
+  if (req.method !== 'POST') throw httpErr(405, 'POST only');
+  if (!process.env.PI_API_KEY) throw httpErr(503, 'PI_API_KEY is not configured');
   const { paymentId } = req.body || {};
-  if (!validId(paymentId)) return res.status(400).json({ error: 'invalid paymentId' });
-  try {
-    // Never trust the client's amount: read the payment from Pi and compare with our own price.
-    const pr = await fetch(`${PI}/payments/${paymentId}`, { headers: headers() });
-    if (!pr.ok) return res.status(502).json({ error: 'could not read payment' });
-    const pay = await pr.json();
-    const m = pay.metadata || {};
-    const expected = m.type === 'listing' ? LISTING_FEE
-      : m.type === 'reserve' && LISTINGS.some(l => l.id === Number(m.listingId)) ? cfg().reserve_pi : undefined;
-    if (expected === undefined || Number(pay.amount) !== expected) {
-      return res.status(400).json({ error: 'amount does not match the expected Pi amount' });
+  if (!validId(paymentId)) throw httpErr(400, 'invalid paymentId');
+  const pay = await piPayment(paymentId);
+  const m = pay.metadata || {}, amount = Number(pay.amount), uid = String(pay.user_uid || '');
+  const bad = () => httpErr(400, 'amount does not match the expected Pi amount');
+  let kind, ref = null;
+
+  if (m.type === 'listing') {
+    if (amount !== LISTING_FEE) throw bad();
+    kind = 'listing_fee';
+    if (db.configured()) {
+      if (!UUID.test(String(m.listingId))) throw httpErr(400, 'invalid listing');
+      const l = (await db.rest('GET', 'listings', { query: `id=eq.${m.listingId}&select=id,owner_uid,status` }))[0];
+      if (!l || l.owner_uid !== uid || l.status !== 'pending_payment') throw httpErr(400, 'this listing cannot be paid for');
+      ref = l.id;
     }
-    const r = await fetch(`${PI}/payments/${paymentId}/approve`, { method: 'POST', headers: headers() });
-    res.status(r.status).json(await r.json());
-  } catch (e) { res.status(500).json({ error: 'server error' }); }
-};
+  } else if (m.type === 'reserve') {
+    if (amount !== cfg().reserve_pi) throw bad();
+    kind = 'reservation';
+    const lid = String(m.listingId);
+    if (UUID.test(lid)) {
+      if (!db.configured()) throw httpErr(400, 'listing is not available');
+      const l = (await db.rest('GET', 'listings', { query: `id=eq.${lid}&select=id,owner_uid,status` }))[0];
+      if (!l || l.status !== 'active') throw httpErr(400, 'listing is not available');
+      if (l.owner_uid === uid) throw httpErr(400, 'you cannot reserve your own listing');
+      const dup = await db.rest('GET', 'reservations', { query: `listing_id=eq.${lid}&buyer_uid=eq.${enc(uid)}&select=id` });
+      if (dup.length) throw httpErr(400, 'you already reserved this listing');
+      ref = lid;
+    } else if (/^\d+$/.test(lid) && LISTINGS.some(l => String(l.id) === lid)) {
+      if (!sandbox()) throw httpErr(400, 'sample listings cannot be reserved');
+      ref = 'sample:' + lid;
+    } else throw httpErr(400, 'invalid listing');
+  } else throw httpErr(400, 'unknown payment type');
+
+  if (db.configured()) await db.rest('POST', 'payments', { body: { pi_payment_id: paymentId, uid, kind, listing_ref: ref, amount, status: 'approved' }, prefer: 'resolution=ignore-duplicates' });
+  const r = await fetch(`${PI}/payments/${paymentId}/approve`, { method: 'POST', headers: headers(), signal: AbortSignal.timeout(8000) });
+  res.status(r.status).json(await r.json());
+});

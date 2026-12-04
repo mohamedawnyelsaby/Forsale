@@ -1,14 +1,30 @@
 const { PI, headers, validId } = require('../_pi');
+const { piPayment, applyEffects } = require('../_pay');
+const db = require('../_db');
+const { wrap, httpErr, enc } = require('../_util');
 
-module.exports = async (req, res) => {
-  if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
-  if (!process.env.PI_API_KEY) return res.status(503).json({ error: 'PI_API_KEY is not configured' });
+// Called after the user signs the transaction. Pi verifies it on the blockchain; only then do we publish/record anything.
+module.exports = wrap(async (req, res) => {
+  if (req.method !== 'POST') throw httpErr(405, 'POST only');
+  if (!process.env.PI_API_KEY) throw httpErr(503, 'PI_API_KEY is not configured');
   const { paymentId, txid } = req.body || {};
-  if (!validId(paymentId) || typeof txid !== 'string' || !txid) return res.status(400).json({ error: 'invalid input' });
-  try {
-    const r = await fetch(`${PI}/payments/${paymentId}/complete`, {
-      method: 'POST', headers: headers(), body: JSON.stringify({ txid })
-    });
-    res.status(r.status).json(await r.json());
-  } catch (e) { res.status(500).json({ error: 'server error' }); }
-};
+  if (!validId(paymentId) || typeof txid !== 'string' || !/^[\w-]{6,200}$/.test(txid)) throw httpErr(400, 'invalid input');
+  const pay = await piPayment(paymentId);
+  if (!(pay.status && pay.status.developer_approved)) throw httpErr(400, 'payment was not approved');
+
+  let led = null;
+  if (db.configured()) {
+    led = (await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(paymentId)}&select=*` }))[0];
+    if (!led) throw httpErr(400, 'unknown payment');
+    if (led.uid !== String(pay.user_uid)) throw httpErr(400, 'payment does not belong to this user');
+    if (led.status === 'completed') return res.json({ ok: true, already: true });
+  }
+  const r = await fetch(`${PI}/payments/${paymentId}/complete`, { method: 'POST', headers: headers(), body: JSON.stringify({ txid }), signal: AbortSignal.timeout(10000) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { // it may already have been completed by an earlier attempt
+    const again = await piPayment(paymentId).catch(() => null);
+    if (!(again && again.status && again.status.developer_completed)) return res.status(r.status).json(d);
+  }
+  if (led) await applyEffects(led, txid);
+  res.json({ ok: true });
+});
