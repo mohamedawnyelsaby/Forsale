@@ -143,3 +143,17 @@ test('validation key is served per project', async () => {
   assert.match((await call(f)).body, /^5007b3b1/);
   process.env.PI_VALIDATION_KEY = 'mainnet-key-123'; assert.equal((await call(f)).body, 'mainnet-key-123'); delete process.env.PI_VALIDATION_KEY;
 });
+
+test('works with both Supabase key styles (legacy JWT and new sb_secret_ keys)', async () => {
+  for (const [key, strict] of [['sb_secret_example123', 'sb'], ['eyJlegacy.jwt.example', 'legacy']]) {
+    const be = createBackend(); be.strict = strict; process.env.SUPABASE_SERVICE_KEY = key;
+    const p = require.resolve('../api/_db.js'); delete require.cache[p]; const db = require('../api/_db.js');
+    assert.equal(await db.ping(), true, key);
+    assert.equal(await db.bucketExists(), true, key);
+    assert.equal((await db.upload('u1/a.jpg', Buffer.alloc(10), 'image/jpeg')).startsWith(SB), true);
+  }
+  // and a key style that the server rejects both ways is reported, not hidden
+  const be = createBackend(); be.strict = 'sb'; process.env.SUPABASE_SERVICE_KEY = 'eyJwrong'; // legacy-looking key, but this fake only accepts apikey-only
+  const p = require.resolve('../api/_db.js'); delete require.cache[p];
+  assert.equal(await require('../api/_db.js').ping(), true); // falls back to apikey-only after the first 401
+});

@@ -75,6 +75,10 @@ function createBackend() {
   async function fetchImpl(url, opts = {}) {
     const u = new URL(url), method = (opts.method || 'GET').toUpperCase();
     if (u.origin === SB) {
+      const h = opts.headers || {};
+      if (be.strict === 'legacy' && !h.Authorization) return reply({ message: 'no auth' }, 401);
+      if (be.strict === 'sb' && h.Authorization) return reply({ message: 'Invalid JWT' }, 401);
+      if (u.pathname === '/storage/v1/bucket/listing-photos') return reply({ id: 'listing-photos', public: true });
       if (u.pathname.startsWith('/rest/v1/')) return rest(method, u.pathname.split('/')[3], u, opts);
       if (u.pathname.startsWith('/storage/v1/object/listing-photos/')) { storage.push({ path: u.pathname.replace('/storage/v1/object/listing-photos/', ''), bytes: opts.body.length }); return reply({ Key: 'ok' }); }
     }
@@ -93,13 +97,14 @@ function createBackend() {
     return reply({ error: 'unexpected url ' + url }, 500);
   }
   global.fetch = fetchImpl;
+  const be = { strict: null };
 
-  return {
+  return Object.assign(be, {
     db, storage, SB,
     addUser: (token, uid, username) => { tokens[token] = { uid, username }; },
     addPayment: (id, uid, amount, metadata, extra = {}) => { payments[id] = { identifier: id, user_uid: uid, amount, metadata, status: { developer_approved: false, developer_completed: false, cancelled: false, user_cancelled: false }, transaction: null, ...extra }; return payments[id]; },
     payment: id => payments[id]
-  };
+  });
 }
 
 // Calls an API handler the way Vercel does.
