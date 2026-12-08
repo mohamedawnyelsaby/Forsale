@@ -9,7 +9,7 @@ module.exports = async (req, res) => {
   // Optional protection: set HEALTH_KEY in Vercel and open /api/health?key=<value>
   if (process.env.HEALTH_KEY && (req.query || {}).key !== process.env.HEALTH_KEY) return res.status(401).json({ error: 'key required' });
   const out = {
-    pi_server_key: has('PI_API_KEY'),
+    pi_server_key: has('PI_NETWORK_API_KEY') || has('PI_API_KEY'),
     ai: { gemini: has('GEMINI_API_KEY'), groq: has('GROQ_API_KEY'), anthropic: has('ANTHROPIC_API_KEY') },
     ai_ready: has('GEMINI_API_KEY') || has('GROQ_API_KEY') || has('ANTHROPIC_API_KEY'),
     database: db.configured(),

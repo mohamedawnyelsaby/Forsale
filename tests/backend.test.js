@@ -201,3 +201,16 @@ test('the Pi validation file is static, exact, and not routed', async () => {
   const csp = v.headers[0].headers.find(x => x.key === 'Content-Security-Policy').value;
   assert.match(csp, /connect-src 'self' https:\/\/socialchain\.app/); assert.doesNotMatch(csp, /\*/);
 });
+
+test('the Pi key can be provided as PI_NETWORK_API_KEY (PI_API_KEY still works)', async () => {
+  const be = setup(); const { piKey } = require('../api/_pi');
+  process.env.PI_NETWORK_API_KEY = 'net-key';
+  try {
+    assert.equal(piKey(), 'net-key');
+    delete process.env.PI_API_KEY;                                   // only the new name is set
+    be.addPayment('alias-pay-01', BUYER.uid, 5, { type: 'reserve', listingId: '1' });
+    assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'alias-pay-01' } })).status, 200);
+    delete process.env.PI_NETWORK_API_KEY;
+    assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'alias-pay-01' } })).status, 503);
+  } finally { delete process.env.PI_NETWORK_API_KEY; process.env.PI_API_KEY = 'pi-key'; }
+});

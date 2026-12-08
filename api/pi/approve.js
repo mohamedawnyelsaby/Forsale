@@ -1,4 +1,4 @@
-const { PI, headers, validId } = require('../_pi');
+const { PI, headers, validId, piKey } = require('../_pi');
 const { LISTINGS, LISTING_FEE, cfg } = require('../_data');
 const { piPayment } = require('../_pay');
 const db = require('../_db');
@@ -8,7 +8,7 @@ const sandbox = () => process.env.PI_SANDBOX !== 'false';
 // Called when a payment is created. We read it from Pi (never trust the browser) and only approve exact, valid payments.
 module.exports = wrap(async (req, res) => {
   if (req.method !== 'POST') throw httpErr(405, 'POST only');
-  if (!process.env.PI_API_KEY) throw httpErr(503, 'PI_API_KEY is not configured');
+  if (!piKey()) throw httpErr(503, 'PI_NETWORK_API_KEY is not configured');
   const { paymentId } = req.body || {};
   if (!validId(paymentId)) throw httpErr(400, 'invalid paymentId');
   const pay = await piPayment(paymentId);

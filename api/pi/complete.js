@@ -1,4 +1,4 @@
-const { PI, headers, validId } = require('../_pi');
+const { PI, headers, validId, piKey } = require('../_pi');
 const { piPayment, applyEffects } = require('../_pay');
 const db = require('../_db');
 const { wrap, httpErr, enc } = require('../_util');
@@ -6,7 +6,7 @@ const { wrap, httpErr, enc } = require('../_util');
 // Called after the user signs the transaction. Pi verifies it on the blockchain; only then do we publish/record anything.
 module.exports = wrap(async (req, res) => {
   if (req.method !== 'POST') throw httpErr(405, 'POST only');
-  if (!process.env.PI_API_KEY) throw httpErr(503, 'PI_API_KEY is not configured');
+  if (!piKey()) throw httpErr(503, 'PI_NETWORK_API_KEY is not configured');
   const { paymentId, txid } = req.body || {};
   if (!validId(paymentId) || typeof txid !== 'string' || !/^[\w-]{6,200}$/.test(txid)) throw httpErr(400, 'invalid input');
   const pay = await piPayment(paymentId);

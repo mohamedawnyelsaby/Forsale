@@ -1,5 +1,5 @@
 // Shared payment helpers: reading a payment from Pi, and applying its effects exactly once (idempotent).
-const { PI, headers } = require('./_pi');
+const { PI, headers, piKey } = require('./_pi');
 const db = require('./_db');
 const { enc } = require('./_util');
 
@@ -24,7 +24,7 @@ async function applyEffects(led, txid) {
 
 // If our server missed the confirmation (crash, network), recover from Pi's own record.
 async function reconcile(uid) {
-  if (!db.configured() || !process.env.PI_API_KEY) return;
+  if (!db.configured() || !piKey()) return;
   const rows = await db.rest('GET', 'payments', { query: `uid=eq.${enc(uid)}&status=eq.approved&order=created_at.desc&limit=5&select=*` });
   for (const led of rows) {
     if (Date.now() - new Date(led.created_at).getTime() < 60e3) continue;

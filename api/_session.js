@@ -3,10 +3,11 @@
 const crypto = require('crypto');
 const TTL_MS = 12 * 3600e3;
 
-// SESSION_SECRET if set, otherwise a one-way key derived from PI_API_KEY (so no new env var is needed to go live).
+// SESSION_SECRET if set, otherwise a one-way key derived from the Pi API key (so no new env var is needed to go live).
 function secret() {
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
-  if (process.env.PI_API_KEY) return crypto.createHmac('sha256', process.env.PI_API_KEY).update('forsale-session-v1').digest('hex');
+  const k = process.env.PI_NETWORK_API_KEY || process.env.PI_API_KEY;
+  if (k) return crypto.createHmac('sha256', k).update('forsale-session-v1').digest('hex');
   return null;
 }
 const b64 = b => Buffer.from(b).toString('base64url');
