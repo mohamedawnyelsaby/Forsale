@@ -1,10 +1,10 @@
 // Shared payment helpers: reading a payment from Pi, and applying its effects exactly once (idempotent).
-const { PI, headers, piKey } = require('./_pi');
+const { piFetch, piKey } = require('./_pi');
 const db = require('./_db');
 const { enc } = require('./_util');
 
 async function piPayment(id) {
-  const r = await fetch(`${PI}/payments/${id}`, { headers: headers(), signal: AbortSignal.timeout(8000) });
+  const r = await piFetch(`/payments/${id}`);
   if (!r.ok) throw Object.assign(new Error('could not read payment'), { status: 502 });
   return r.json();
 }

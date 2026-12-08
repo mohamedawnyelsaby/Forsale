@@ -1,4 +1,4 @@
-const { PI, headers, validId, piKey } = require('../_pi');
+const { piFetch, validId, piKey } = require('../_pi');
 const { LISTINGS, LISTING_FEE, cfg } = require('../_data');
 const { piPayment } = require('../_pay');
 const db = require('../_db');
@@ -44,6 +44,6 @@ module.exports = wrap(async (req, res) => {
   } else throw httpErr(400, 'unknown payment type');
 
   if (db.configured()) await db.rest('POST', 'payments', { body: { pi_payment_id: paymentId, uid, kind, listing_ref: ref, amount, status: 'approved' }, prefer: 'resolution=ignore-duplicates' });
-  const r = await fetch(`${PI}/payments/${paymentId}/approve`, { method: 'POST', headers: headers(), signal: AbortSignal.timeout(8000) });
+  const r = await piFetch(`/payments/${paymentId}/approve`, { method: 'POST' });
   res.status(r.status).json(await r.json());
 });

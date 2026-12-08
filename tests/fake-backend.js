@@ -85,6 +85,7 @@ function createBackend() {
     }
     if (u.origin === 'https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com' && u.pathname === '/pi/auth/v1/login') {
       be.loginCalls.push(JSON.parse(opts.body));
+      if (be.studioDown) return reply({ error: 'Resource not found.' }, 404);
       const t = JSON.parse(opts.body).accessToken;
       return tokens[t] ? reply({ sessionToken: 'appstudio-own-token', user: tokens[t] }) : reply({ error: 'unauthorized' }, 401);
     }
@@ -94,6 +95,7 @@ function createBackend() {
       if (!m) return reply({ error: 'not found' }, 404);
       if (m[1] === 'me') { const t = (opts.headers.Authorization || '').replace('Bearer ', ''); return tokens[t] ? reply(tokens[t]) : reply({ error: 'unauthorized' }, 401); }
       const p = payments[m[2]]; if (!p) return reply({ error: 'payment not found' }, 404);
+      if (p.key && (opts.headers.Authorization || '') !== 'Key ' + p.key) return reply({ error: 'forbidden' }, 403);   // owned by another app's key
       if (!m[3]) return reply(p);
       if (m[3] === 'approve') { p.status.developer_approved = true; return reply(p); }
       if (m[3] === 'cancel') { p.status.cancelled = true; return reply(p); }

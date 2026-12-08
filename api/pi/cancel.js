@@ -1,4 +1,4 @@
-const { PI, headers, validId, piKey } = require('../_pi');
+const { piFetch, validId, piKey } = require('../_pi');
 const db = require('../_db');
 const { wrap, httpErr, enc } = require('../_util');
 
@@ -8,7 +8,7 @@ module.exports = wrap(async (req, res) => {
   if (!piKey()) throw httpErr(503, 'PI_NETWORK_API_KEY is not configured');
   const { paymentId } = req.body || {};
   if (!validId(paymentId)) throw httpErr(400, 'invalid paymentId');
-  const r = await fetch(`${PI}/payments/${paymentId}/cancel`, { method: 'POST', headers: headers(), signal: AbortSignal.timeout(8000) });
+  const r = await piFetch(`/payments/${paymentId}/cancel`, { method: 'POST' });
   const d = await r.json().catch(() => ({}));
   if (r.ok && db.configured()) await db.rest('PATCH', 'payments', { query: `pi_payment_id=eq.${enc(paymentId)}&status=eq.approved`, body: { status: 'cancelled' } }).catch(() => {});
   res.status(r.status).json(d);

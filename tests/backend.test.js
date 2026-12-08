@@ -215,3 +215,27 @@ test('the Pi key can be provided as PI_NETWORK_API_KEY (PI_API_KEY still works)'
     assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'alias-pay-01' } })).status, 503);
   } finally { delete process.env.PI_NETWORK_API_KEY; process.env.PI_API_KEY = 'pi-key'; }
 });
+
+test('login: a Developer Portal / Sandbox token is validated through Pi when App Studio does not know it', async () => {
+  const be = setup(); be.studioDown = true;
+  const ok = await call(h('login'), { method: 'POST', body: { accessToken: SELLER.token, uid: 'forged' } });
+  assert.equal(ok.status, 200); assert.deepEqual(ok.body.user, { uid: SELLER.uid, username: SELLER.name });
+  assert.equal(be.meCalls, 1);                                               // App Studio first, then exactly one Pi check
+  assert.equal((await call(h('my'), { token: ok.body.sessionToken, raw: true })).status, 200);
+  const no = await call(h('login'), { method: 'POST', body: { accessToken: 'not-a-real-token-123' } });
+  assert.equal(no.status, 401); assert.equal(no.body.upstream, 404);         // refused by both
+});
+
+test('payments: with two Pi apps the key that owns the payment is used', async () => {
+  const be = setup(); process.env.PI_NETWORK_API_KEY = 'studio-key'; process.env.PI_API_KEY = 'portal-key';
+  try {
+    for (const key of ['studio-key', 'portal-key']) {
+      const id = 'two-app-' + key.slice(0, 6);
+      be.addPayment(id, BUYER.uid, 5, { type: 'reserve', listingId: '1' }, { key });
+      assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: id } })).status, 200);
+      assert.equal((await call(h('pi/complete'), { method: 'POST', body: { paymentId: id, txid: 'tx-0123456789' } })).status, 200);
+    }
+    be.addPayment('two-app-other', BUYER.uid, 5, { type: 'reserve', listingId: '1' }, { key: 'someone-elses' });
+    assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'two-app-other' } })).status, 502);   // neither key owns it
+  } finally { delete process.env.PI_NETWORK_API_KEY; process.env.PI_API_KEY = 'pi-key'; }
+});

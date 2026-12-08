@@ -1,4 +1,4 @@
-const { PI, headers, validId, piKey } = require('../_pi');
+const { piFetch, validId, piKey } = require('../_pi');
 const { piPayment, applyEffects } = require('../_pay');
 const db = require('../_db');
 const { wrap, httpErr, enc } = require('../_util');
@@ -19,7 +19,7 @@ module.exports = wrap(async (req, res) => {
     if (led.uid !== String(pay.user_uid)) throw httpErr(400, 'payment does not belong to this user');
     if (led.status === 'completed') return res.json({ ok: true, already: true });
   }
-  const r = await fetch(`${PI}/payments/${paymentId}/complete`, { method: 'POST', headers: headers(), body: JSON.stringify({ txid }), signal: AbortSignal.timeout(10000) });
+  const r = await piFetch(`/payments/${paymentId}/complete`, { method: 'POST', body: JSON.stringify({ txid }) }, 10000);
   const d = await r.json().catch(() => ({}));
   if (!r.ok) { // it may already have been completed by an earlier attempt
     const again = await piPayment(paymentId).catch(() => null);
