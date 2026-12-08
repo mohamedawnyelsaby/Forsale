@@ -19,6 +19,7 @@ function boot({ listings = [row(ID1), row(ID2, { title: 'Garden Villa', verified
     w.fetch = async (u, o = {}) => {
       const url = new URL(u, 'https://x.test'), method = o.method || 'GET'; calls.push({ path: url.pathname, query: url.search, method, headers: o.headers || {}, body: o.body });
       const ok = d => ({ ok: true, status: 200, json: async () => d });
+      if (url.pathname === '/api/login') return ok({ sessionToken: 'tok-0123456789abcdef', user: { uid: 'u1', username: 'sally' } });
       if (url.pathname === '/api/config') return ok({ db: true, show_samples: samples, reserve_pi: 5, listing_fee_pi: 1, sandbox: true, prices: {} });
       if (url.pathname === '/api/listings' && method === 'GET') { const id = url.searchParams.get('id'); return id ? ok(row(id, { title: 'Deep Link Home' })) : ok({ listings }); }
       if (url.pathname === '/api/listings' && method === 'POST') return ok({ id: ID1 });
@@ -27,7 +28,7 @@ function boot({ listings = [row(ID1), row(ID2, { title: 'Garden Villa', verified
       if (url.pathname === '/api/my') return ok(url.searchParams.get('what') === 'reservations' ? { reservations: [] } : { listings: mine });
       return ok({});
     };
-    w.Pi = { init() {}, authenticate: async () => ({ accessToken: 'tok-0123456789abcdef', user: { uid: 'u1', username: 'sally' } }), createPayment(p, cb) { payments.push(p); } };
+    w.Pi = { init() {}, authenticate: async () => ({ accessToken: 'pi-access-0123456789', user: { uid: 'spoofed', username: 'mallory' } }), createPayment(p, cb) { payments.push(p); } };
   } }).window;
   return { w, d: w.document, calls, payments, click: el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })) };
 }
@@ -112,4 +113,12 @@ test('long Arabic/English texts with HTML are escaped everywhere', async () => {
   assert.match(d.querySelector('#grid .card h3').textContent, /<img src=x onerror=alert\(1\)>/);   // shown as text, not executed
   click(d.querySelector('#grid .card')); await wait(50);
     assert.doesNotMatch(d.getElementById('pg').innerHTML, /<img src=x|<script>x|<b onmouseover/);
+});
+
+test('sign-in exchanges the Pi accessToken once and trusts only the server-verified identity', async () => {
+  const { d, click, calls } = boot(); await wait(350);
+  click(d.getElementById('login')); await wait(60);
+  const logins = calls.filter(c => c.path === '/api/login');
+  assert.equal(logins.length, 1); assert.deepEqual(JSON.parse(logins[0].body), { accessToken: 'pi-access-0123456789' });
+  assert.equal(d.getElementById('login').textContent, '@sally');                 // not the uid/username Pi.authenticate returned
 });

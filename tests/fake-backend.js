@@ -1,5 +1,6 @@
 // An in-memory stand-in for Supabase (REST + Storage) and the Pi API, so the server logic can be tested without any account.
 const crypto = require('crypto');
+const { issue } = require('../api/_session');
 const SB = 'https://sb.test';
 
 function createBackend() {
@@ -7,7 +8,7 @@ function createBackend() {
   const storage = [], tokens = {}, payments = {};
   let seq = 0;
   const now = () => new Date(Date.now() + (seq++)).toISOString();
-  Object.assign(process.env, { SUPABASE_URL: SB, SUPABASE_SERVICE_KEY: 'service-key', PI_API_KEY: 'pi-key' });
+  Object.assign(process.env, { SESSION_SECRET: 'test-session-secret', SUPABASE_URL: SB, SUPABASE_SERVICE_KEY: 'service-key', PI_API_KEY: 'pi-key' });
   delete process.env.RESERVATION_PI; delete process.env.PI_SANDBOX; delete process.env.SHOW_SAMPLES;
 
   const reply = (data, status = 200) => ({ ok: status < 400, status, text: async () => (data === undefined ? '' : JSON.stringify(data)), json: async () => data });
@@ -82,7 +83,13 @@ function createBackend() {
       if (u.pathname.startsWith('/rest/v1/')) return rest(method, u.pathname.split('/')[3], u, opts);
       if (u.pathname.startsWith('/storage/v1/object/listing-photos/')) { storage.push({ path: u.pathname.replace('/storage/v1/object/listing-photos/', ''), bytes: opts.body.length }); return reply({ Key: 'ok' }); }
     }
+    if (u.origin === 'https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com' && u.pathname === '/pi/auth/v1/login') {
+      be.loginCalls.push(JSON.parse(opts.body));
+      const t = JSON.parse(opts.body).accessToken;
+      return tokens[t] ? reply({ sessionToken: 'appstudio-own-token', user: tokens[t] }) : reply({ error: 'unauthorized' }, 401);
+    }
     if (u.origin === 'https://api.minepi.com') {
+      if (u.pathname === '/v2/me') be.meCalls++;
       const m = u.pathname.match(/^\/v2\/(me|payments\/([^/]+)(?:\/(approve|complete|cancel))?)$/);
       if (!m) return reply({ error: 'not found' }, 404);
       if (m[1] === 'me') { const t = (opts.headers.Authorization || '').replace('Bearer ', ''); return tokens[t] ? reply(tokens[t]) : reply({ error: 'unauthorized' }, 401); }
@@ -97,18 +104,20 @@ function createBackend() {
     return reply({ error: 'unexpected url ' + url }, 500);
   }
   global.fetch = fetchImpl;
-  const be = { strict: null };
+  const be = { strict: null, loginCalls: [], meCalls: 0 };
 
   return Object.assign(be, {
     db, storage, SB,
-    addUser: (token, uid, username) => { tokens[token] = { uid, username }; },
+    addUser: (token, uid, username) => { tokens[token] = { uid, username }; known[token] = { uid, username }; },
     addPayment: (id, uid, amount, metadata, extra = {}) => { payments[id] = { identifier: id, user_uid: uid, amount, metadata, status: { developer_approved: false, developer_completed: false, cancelled: false, user_cancelled: false }, transaction: null, ...extra }; return payments[id]; },
     payment: id => payments[id]
   });
 }
 
-// Calls an API handler the way Vercel does.
-async function call(handler, { method = 'GET', query = {}, body, headers = {}, token } = {}) {
+const known = {};
+// Calls an API handler the way Vercel does. A registered test token is sent as the signed session /api/login would issue.
+async function call(handler, { method = 'GET', query = {}, body, headers = {}, token, raw } = {}) {
+  if (token && !raw && known[token]) token = issue(known[token]);
   const req = { method, query, body, headers: { ...headers, ...(token ? { authorization: 'Bearer ' + token } : {}) }, url: '/test' };
   const res = { statusCode: 200, headers: {}, headersSent: false,
     status(c) { this.statusCode = c; return this; }, setHeader(k, v) { this.headers[k] = v; },

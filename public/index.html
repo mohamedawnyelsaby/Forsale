@@ -341,10 +341,11 @@ const CFG={reserve:5,fee:1,db:false,samples:true,contact:''};
 const A={token:null};
 async function api(path,o={}){const h={...(o.headers||{})};if(A.token)h.Authorization='Bearer '+A.token;if(o.body!==undefined&&!(o.body instanceof Blob)){h['Content-Type']='application/json'}
  const r=await fetch(path,{method:o.method||'GET',headers:h,body:o.body===undefined?undefined:(o.body instanceof Blob?o.body:JSON.stringify(o.body))});let d=null;try{d=await r.json()}catch(e){}
+ if(r.status===401&&A.token&&!o._retry&&typeof connect==='function'){await connect(true);if(A.token)return api(path,{...o,_retry:1})}
  if(!r.ok){const e=new Error((d&&d.error)||T('err'));e.status=r.status;throw e}return d}
 const piReady=(async()=>{let c={};try{c=await (await fetch('/api/config')).json()}catch(e){}
  for(let i=0;i<100&&!window.Pi;i++)await new Promise(r=>setTimeout(r,50)); // the Pi SDK loads with defer
- try{if(window.Pi)Pi.init({version:'2.0',sandbox:c.sandbox!==false})}catch(e){} // mainnet: set PI_SANDBOX=false in Vercel
+ try{if(window.Pi)await Pi.init({version:'2.0'})}catch(e){} // sandbox is detected automatically; PI_SANDBOX only affects the server
  return c})();
 const fromDb=r=>({id:r.id,pal:seedOf(r.id)%6,ty:r.type,t:{en:r.title,ar:r.title},c:{en:r.city,ar:r.city},p:r.price_pi,b:r.beds,ba:r.baths,a:r.area,desc:r.description||'',am:r.amenities||[],photos:r.photos||[],verified:!!r.verified,seller:r.seller||'',db:true});
 async function reloadListings(){if(!CFG.db)return;try{const d=await api('/api/listings');L.length=0;if(CFG.samples)L.push(...SAMPLES);L.unshift(...d.listings.map(fromDb));render();if(!window.curPg)route()}catch(e){}}
@@ -388,7 +389,12 @@ $('grid').onclick=e=>{
 const J=b=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 // an unfinished payment blocks new ones: finish it if it reached the blockchain, otherwise cancel it
 const onInc=p=>{const txid=p.transaction&&p.transaction.txid;return fetch(txid?'/api/pi/complete':'/api/pi/cancel',J(txid?{paymentId:p.identifier,txid}:{paymentId:p.identifier}))};
-async function connect(silent){try{await piReady;const a=await Pi.authenticate(['username','payments'],onInc);user=a.user;A.token=a.accessToken||null;ST.set('fs-auth','1');$('login').textContent='@'+user.username;if(!silent)toast('@'+user.username)}catch(e){if(!silent)toast(T('login1'))}}
+// Sign in: Pi.authenticate gives an accessToken; our server exchanges it with App Studio ONCE and answers with our own
+// session + the verified identity. The uid/username that Pi.authenticate returns beside the token are ignored.
+async function connect(silent){try{await piReady;const a=await Pi.authenticate(['username','payments'],onInc);
+ const r=await fetch('/api/login',J({accessToken:a.accessToken}));if(!r.ok)throw new Error('login');const d=await r.json();
+ if(!d||!d.sessionToken||!d.user||!d.user.uid)throw new Error('login');
+ user=d.user;A.token=d.sessionToken;ST.set('fs-auth','1');$('login').textContent='@'+user.username;if(!silent)toast('@'+user.username)}catch(e){if(!silent)toast(T('login1'))}}
 $('login').onclick=()=>user?openAcc():connect(false);
 function signOut(){user=null;A.token=null;ST.del('fs-auth');$('login').textContent=T('login');toast(T('signedout'));if(window.curPg)showPg(window.curPg)}
 if(ST.get('fs-auth','')==='1')connect(true); // returning user: restore the session quietly

@@ -14,8 +14,8 @@ function page(store = {}, hash = '') {
     w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
     w.Element.prototype.scrollIntoView = () => {}; w.Element.prototype.scrollTo = () => {}; w.scrollTo = () => {};
     w.matchMedia = () => ({ matches: false });
-    w.fetch = async () => ({ json: async () => ({ text: 'ok' }) });
-    w.Pi = { init() {}, authenticate: async () => ({ user: { username: 'tester' } }), createPayment() {} };
+    w.fetch = async () => ({ ok: true, json: async () => ({ text: 'ok', sessionToken: 'tok-0123456789abcdef', user: { uid: 'u1', username: 'tester' } }) });
+    w.Pi = { init() {}, authenticate: async () => ({ accessToken: 'pi-access-0123456789', user: { username: 'tester' } }), createPayment() {} };
   } }).window;
 }
 

@@ -67,6 +67,7 @@ test('listing fee: exact amount, only for your own unpaid listing, published onc
 
 test('reservation: exact fee, not on your own listing, once per buyer, recorded after confirmation', async () => {
   const be = setup(), lid = await publish(be);
+  for (const u of [SELLER, BUYER]) await call(h('login'), { method: 'POST', body: { accessToken: u.token } }); // signing in records the profile (username)
   be.addPayment('res-own-001', SELLER.uid, 5, { type: 'reserve', listingId: lid });
   assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'res-own-001' } })).status, 400);
   be.addPayment('res-cheap-01', BUYER.uid, 1, { type: 'reserve', listingId: lid });
@@ -156,4 +157,47 @@ test('works with both Supabase key styles (legacy JWT and new sb_secret_ keys)',
   const be = createBackend(); be.strict = 'sb'; process.env.SUPABASE_SERVICE_KEY = 'eyJwrong'; // legacy-looking key, but this fake only accepts apikey-only
   const p = require.resolve('../api/_db.js'); delete require.cache[p];
   assert.equal(await require('../api/_db.js').ping(), true); // falls back to apikey-only after the first 401
+});
+
+test('login: App Studio validates the Pi token, we answer with our own session and only its identity', async () => {
+  const be = setup(); const { verify } = require('../api/_session');
+  const r = await call(h('login'), { method: 'POST', body: { accessToken: SELLER.token, uid: 'forged-uid', username: 'forged' } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.user, { uid: SELLER.uid, username: SELLER.name });                  // body-supplied uid/username ignored
+  assert.deepEqual(verify(r.body.sessionToken), { uid: SELLER.uid, username: SELLER.name });
+  assert.notEqual(r.body.sessionToken, 'appstudio-own-token');                                // our session, not App Studio's
+  assert.deepEqual(be.loginCalls, [{ accessToken: SELLER.token }]);                          // exactly one exchange
+  assert.equal(be.meCalls, 0);                                                                // never /v2/me ourselves
+  assert.equal(be.db.profiles.find(p => p.pi_uid === SELLER.uid).username, SELLER.name);
+  // the issued session works on protected routes
+  assert.equal((await call(h('my'), { token: r.body.sessionToken, raw: true })).status, 200);
+});
+
+test('login: bad or missing Pi tokens are refused; GET is not allowed', async () => {
+  setup();
+  assert.equal((await call(h('login'), { method: 'POST', body: { accessToken: 'not-a-real-token-123' } })).status, 401);
+  assert.equal((await call(h('login'), { method: 'POST', body: {} })).status, 400);
+  assert.equal((await call(h('login'), { method: 'POST', body: { accessToken: 'short' } })).status, 400);
+  assert.equal((await call(h('login'), { method: 'GET' })).status, 405);
+});
+
+test('sessions: forged, tampered, expired and raw Pi tokens are rejected', async () => {
+  setup(); const { issue } = require('../api/_session');
+  const good = issue({ uid: 'u-1', username: 'a' }), [v, body, sig] = good.split('.');
+  const forged = 'v1.' + Buffer.from(JSON.stringify({ uid: 'admin', username: 'x', exp: Date.now() + 1e6 })).toString('base64url') + '.' + sig;
+  assert.equal((await call(h('my'), { token: forged, raw: true })).status, 401);
+  assert.equal((await call(h('my'), { token: good + 'x', raw: true })).status, 401);
+  assert.equal((await call(h('my'), { token: SELLER.token, raw: true })).status, 401);        // a raw Pi accessToken is no session
+  const real = Date.now; Date.now = () => real() + 13 * 3600e3;
+  try { assert.equal((await call(h('my'), { token: good, raw: true })).status, 401); } finally { Date.now = real; }
+});
+
+test('the Pi validation file is static, exact, and not routed', async () => {
+  const fs = require('fs'), path = require('path');
+  const f = path.join(__dirname, '../public/pi-app-validation.txt');
+  assert.equal(fs.readFileSync(f, 'utf8'), 'piappstudio-lLMzCy8FAXwwfH-Wxx4Apy9a4u5CYxMk');
+  const v = JSON.parse(fs.readFileSync(path.join(__dirname, '../vercel.json'), 'utf8'));
+  assert.ok(!JSON.stringify(v.rewrites).includes('pi-app-validation'));
+  const csp = v.headers[0].headers.find(x => x.key === 'Content-Security-Policy').value;
+  assert.match(csp, /connect-src 'self' https:\/\/socialchain\.app/); assert.doesNotMatch(csp, /\*/);
 });
