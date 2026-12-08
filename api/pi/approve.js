@@ -45,5 +45,7 @@ module.exports = wrap(async (req, res) => {
 
   if (db.configured()) await db.rest('POST', 'payments', { body: { pi_payment_id: paymentId, uid, kind, listing_ref: ref, amount, status: 'approved' }, prefer: 'resolution=ignore-duplicates' });
   const r = await piFetch(`/payments/${paymentId}/approve`, { method: 'POST' });
-  res.status(r.status).json(await r.json());
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) console.error('[pi/approve] Pi refused to approve:', r.status, JSON.stringify(out).slice(0, 200));
+  res.status(r.status).json(out);
 });

@@ -5,7 +5,7 @@ const { enc } = require('./_util');
 
 async function piPayment(id) {
   const r = await piFetch(`/payments/${id}`);
-  if (!r.ok) throw Object.assign(new Error('could not read payment'), { status: 502 });
+  if (!r.ok) throw Object.assign(new Error(`could not read payment from Pi (${r.status}) ${(await r.text().catch(() => '')).slice(0, 160)}`), { status: 502 });
   return r.json();
 }
 
