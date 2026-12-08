@@ -38,7 +38,8 @@ module.exports = wrap(async (req, res) => {
       if (dup.length) throw httpErr(400, 'you already reserved this listing');
       ref = lid;
     } else if (/^\d+$/.test(lid) && LISTINGS.some(l => String(l.id) === lid)) {
-      if (!sandbox()) throw httpErr(400, 'sample listings cannot be reserved');
+      // Sample listings are fake: only allowed for test-network payments (Pi says which network the payment is on) or when PI_SANDBOX is on.
+      if (!sandbox() && pay.network !== 'Pi Testnet') throw httpErr(400, 'sample listings cannot be reserved');
       ref = 'sample:' + lid;
     } else throw httpErr(400, 'invalid listing');
   } else throw httpErr(400, 'unknown payment type');

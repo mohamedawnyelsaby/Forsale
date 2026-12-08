@@ -239,3 +239,15 @@ test('payments: with two Pi apps the key that owns the payment is used', async (
     assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'two-app-other' } })).status, 502);   // neither key owns it
   } finally { delete process.env.PI_NETWORK_API_KEY; process.env.PI_API_KEY = 'pi-key'; }
 });
+
+test('sample listings: reservable on the test network even when PI_SANDBOX=false, never on mainnet', async () => {
+  const be = setup(); process.env.PI_SANDBOX = 'false';
+  try {
+    be.addPayment('sample-test-01', BUYER.uid, 5, { type: 'reserve', listingId: '1' }, { network: 'Pi Testnet' });
+    assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'sample-test-01' } })).status, 200);
+    be.addPayment('sample-main-01', BUYER.uid, 5, { type: 'reserve', listingId: '1' }, { network: 'Pi Network' });
+    assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'sample-main-01' } })).status, 400);
+    be.addPayment('sample-none-01', BUYER.uid, 5, { type: 'reserve', listingId: '1' });                      // no network info: stay strict
+    assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'sample-none-01' } })).status, 400);
+  } finally { delete process.env.PI_SANDBOX; }
+});
