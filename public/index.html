@@ -345,7 +345,7 @@ async function api(path,o={}){const h={...(o.headers||{})};if(A.token)h.Authoriz
  if(!r.ok){const e=new Error((d&&d.error)||T('err'));e.status=r.status;throw e}return d}
 const piReady=(async()=>{let c={};try{c=await (await fetch('/api/config')).json()}catch(e){}
  for(let i=0;i<100&&!window.Pi;i++)await new Promise(r=>setTimeout(r,50)); // the Pi SDK loads with defer
- try{if(window.Pi)await Pi.init({version:'2.0'})}catch(e){} // sandbox is detected automatically; PI_SANDBOX only affects the server
+ try{if(window.Pi)await Promise.race([Promise.resolve(Pi.init({version:'2.0'})),new Promise(r=>setTimeout(r,4000))])}catch(e){} // sandbox is detected automatically; PI_SANDBOX only affects the server
  return c})();
 const fromDb=r=>({id:r.id,pal:seedOf(r.id)%6,ty:r.type,t:{en:r.title,ar:r.title},c:{en:r.city,ar:r.city},p:r.price_pi,b:r.beds,ba:r.baths,a:r.area,desc:r.description||'',am:r.amenities||[],photos:r.photos||[],verified:!!r.verified,seller:r.seller||'',db:true});
 async function reloadListings(){if(!CFG.db)return;try{const d=await api('/api/listings');L.length=0;if(CFG.samples)L.push(...SAMPLES);L.unshift(...d.listings.map(fromDb));render();if(!window.curPg)route()}catch(e){}}
@@ -391,7 +391,7 @@ const J=b=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON
 const onInc=p=>{const txid=p.transaction&&p.transaction.txid;return fetch(txid?'/api/pi/complete':'/api/pi/cancel',J(txid?{paymentId:p.identifier,txid}:{paymentId:p.identifier}))};
 // Sign in: Pi.authenticate gives an accessToken; our server exchanges it with App Studio ONCE and answers with our own
 // session + the verified identity. The uid/username that Pi.authenticate returns beside the token are ignored.
-async function connect(silent){let st='sdk';try{await piReady;if(!window.Pi)throw new Error('Pi SDK missing');st='auth';const a=await Pi.authenticate(['username','payments'],onInc);
+async function connect(silent){let st='sdk';try{if(!silent)toast('…');await piReady;if(!window.Pi)throw new Error('Pi SDK missing');st='auth';const a=await Promise.race([Pi.authenticate(['username','payments'],onInc),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),60000))]);
  st='login';const r=await fetch('/api/login',J({accessToken:a.accessToken}));if(!r.ok){st='login '+r.status;throw new Error('login '+r.status)}const d=await r.json();
  if(!d||!d.sessionToken||!d.user||!d.user.uid){st='login bad reply';throw new Error('bad reply')}
  user=d.user;A.token=d.sessionToken;ST.set('fs-auth','1');$('login').textContent='@'+user.username;if(!silent)toast('@'+user.username)}catch(e){if(!silent)toast(T('login1')+' ['+st+(st==='auth'?': '+String((e&&e.message)||e).slice(0,60):'')+']')}}

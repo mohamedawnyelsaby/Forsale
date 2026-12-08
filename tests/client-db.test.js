@@ -9,7 +9,7 @@ const PHOTO = 'https://sb.test/storage/v1/object/public/listing-photos/u1/a.jpg'
 const row = (id, over = {}) => ({ id, title: 'Palm Residence', city: 'Alexandria, Egypt', type: 'apt', price_pi: 150, beds: 2, baths: 1, area: 95,
   description: 'Nice flat\nSecond line', amenities: ['pool', 'sea'], photos: [PHOTO], status: 'active', verified: true, seller: 'olivia', ...over });
 
-function boot({ listings = [row(ID1), row(ID2, { title: 'Garden Villa', verified: false, photos: [], type: 'villa', price_pi: 400 })], hash = '', samples = false, mine = [] } = {}) {
+function boot({ listings = [row(ID1), row(ID2, { title: 'Garden Villa', verified: false, photos: [], type: 'villa', price_pi: 400 })], hash = '', samples = false, mine = [], piInit } = {}) {
   const calls = [], payments = [];
   const w = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://x.test/' + hash, beforeParse(w) {
     w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
@@ -28,7 +28,7 @@ function boot({ listings = [row(ID1), row(ID2, { title: 'Garden Villa', verified
       if (url.pathname === '/api/my') return ok(url.searchParams.get('what') === 'reservations' ? { reservations: [] } : { listings: mine });
       return ok({});
     };
-    w.Pi = { init() {}, authenticate: async () => ({ accessToken: 'pi-access-0123456789', user: { uid: 'spoofed', username: 'mallory' } }), createPayment(p, cb) { payments.push(p); } };
+    w.Pi = { init: piInit || (() => {}), authenticate: async () => ({ accessToken: 'pi-access-0123456789', user: { uid: 'spoofed', username: 'mallory' } }), createPayment(p, cb) { payments.push(p); } };
   } }).window;
   return { w, d: w.document, calls, payments, click: el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })) };
 }
@@ -129,4 +129,10 @@ test('a failed sign-in says which step failed', async () => {
   click(d.getElementById('login')); await wait(60);
   assert.match(d.getElementById('toast').textContent, /\[auth: user denied\]/);
   assert.equal(d.getElementById('login').textContent.includes('@'), false);
+});
+
+test('a Pi.init that never answers does not freeze sign-in', async () => {
+  const { d, click } = boot({ piInit: () => new Promise(() => {}) });
+  await wait(300); click(d.getElementById('login')); await wait(4600);
+  assert.equal(d.getElementById('login').textContent, '@sally');
 });
