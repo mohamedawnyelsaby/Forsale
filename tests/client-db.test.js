@@ -122,3 +122,11 @@ test('sign-in exchanges the Pi accessToken once and trusts only the server-verif
   assert.equal(logins.length, 1); assert.deepEqual(JSON.parse(logins[0].body), { accessToken: 'pi-access-0123456789' });
   assert.equal(d.getElementById('login').textContent, '@sally');                 // not the uid/username Pi.authenticate returned
 });
+
+test('a failed sign-in says which step failed', async () => {
+  const { w, d, click } = boot(); await wait(350);
+  w.Pi.authenticate = async () => { throw new Error('user denied'); };
+  click(d.getElementById('login')); await wait(60);
+  assert.match(d.getElementById('toast').textContent, /\[auth: user denied\]/);
+  assert.equal(d.getElementById('login').textContent.includes('@'), false);
+});

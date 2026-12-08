@@ -391,10 +391,10 @@ const J=b=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON
 const onInc=p=>{const txid=p.transaction&&p.transaction.txid;return fetch(txid?'/api/pi/complete':'/api/pi/cancel',J(txid?{paymentId:p.identifier,txid}:{paymentId:p.identifier}))};
 // Sign in: Pi.authenticate gives an accessToken; our server exchanges it with App Studio ONCE and answers with our own
 // session + the verified identity. The uid/username that Pi.authenticate returns beside the token are ignored.
-async function connect(silent){try{await piReady;const a=await Pi.authenticate(['username','payments'],onInc);
- const r=await fetch('/api/login',J({accessToken:a.accessToken}));if(!r.ok)throw new Error('login');const d=await r.json();
- if(!d||!d.sessionToken||!d.user||!d.user.uid)throw new Error('login');
- user=d.user;A.token=d.sessionToken;ST.set('fs-auth','1');$('login').textContent='@'+user.username;if(!silent)toast('@'+user.username)}catch(e){if(!silent)toast(T('login1'))}}
+async function connect(silent){let st='sdk';try{await piReady;if(!window.Pi)throw new Error('Pi SDK missing');st='auth';const a=await Pi.authenticate(['username','payments'],onInc);
+ st='login';const r=await fetch('/api/login',J({accessToken:a.accessToken}));if(!r.ok){st='login '+r.status;throw new Error('login '+r.status)}const d=await r.json();
+ if(!d||!d.sessionToken||!d.user||!d.user.uid){st='login bad reply';throw new Error('bad reply')}
+ user=d.user;A.token=d.sessionToken;ST.set('fs-auth','1');$('login').textContent='@'+user.username;if(!silent)toast('@'+user.username)}catch(e){if(!silent)toast(T('login1')+' ['+st+(st==='auth'?': '+String((e&&e.message)||e).slice(0,60):'')+']')}}
 $('login').onclick=()=>user?openAcc():connect(false);
 function signOut(){user=null;A.token=null;ST.del('fs-auth');$('login').textContent=T('login');toast(T('signedout'));if(window.curPg)showPg(window.curPg)}
 if(ST.get('fs-auth','')==='1')connect(true); // returning user: restore the session quietly
