@@ -8,7 +8,7 @@
     "prefill": "node scripts/prefill-i18n.js"
   },
   "engines": {
-    "node": "20.x"
+    "node": "26.x"
   },
   "devDependencies": {
     "jsdom": "^25.0.1"
