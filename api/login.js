@@ -14,7 +14,13 @@ module.exports = wrap(async (req, res) => {
   try {
     r = await fetch(APP_STUDIO_LOGIN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accessToken }), signal: AbortSignal.timeout(8000) });
   } catch (e) { throw httpErr(502, 'could not verify session'); }
-  if (!r.ok) throw httpErr(401, 'invalid session');
+  if (!r.ok) {
+    // Log why App Studio refused (never the token) so it shows in Vercel logs; the page only gets the upstream status code.
+    const why = (await r.text().catch(() => '')).split(accessToken).join('[token]').slice(0, 200);
+    console.error('[login] App Studio refused the token:', r.status, why);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(401).json({ error: 'invalid session', upstream: r.status });
+  }
   const d = await r.json().catch(() => null);
   const u = d && d.user;
   if (!u || !u.uid) throw httpErr(401, 'invalid session');

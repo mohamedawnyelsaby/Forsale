@@ -175,7 +175,8 @@ test('login: App Studio validates the Pi token, we answer with our own session a
 
 test('login: bad or missing Pi tokens are refused; GET is not allowed', async () => {
   setup();
-  assert.equal((await call(h('login'), { method: 'POST', body: { accessToken: 'not-a-real-token-123' } })).status, 401);
+  const bad = await call(h('login'), { method: 'POST', body: { accessToken: 'not-a-real-token-123' } });
+  assert.equal(bad.status, 401); assert.equal(bad.body.upstream, 401);   // the page can show which status App Studio answered
   assert.equal((await call(h('login'), { method: 'POST', body: {} })).status, 400);
   assert.equal((await call(h('login'), { method: 'POST', body: { accessToken: 'short' } })).status, 400);
   assert.equal((await call(h('login'), { method: 'GET' })).status, 405);
