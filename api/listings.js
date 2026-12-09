@@ -34,7 +34,7 @@ function clean(b, uid, partial) {
   return o;
 }
 
-const TRANSITIONS = { hidden: ['active', 'hidden'], active: ['hidden', 'active'], sold: ['active', 'hidden'], deleted: ['pending_payment', 'active', 'hidden', 'sold'] };
+const TRANSITIONS = { hidden: ['active', 'hidden'], active: ['hidden', 'active'], sold: ['active', 'hidden'], deleted: ['pending_payment', 'active', 'hidden', 'sold', 'flagged'] };
 
 module.exports = wrap(async (req, res) => {
   if (!db.configured()) return res.status(503).json({ error: 'database not configured', configured: false });

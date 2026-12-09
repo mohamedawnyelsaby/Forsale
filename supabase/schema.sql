@@ -26,7 +26,7 @@ create table if not exists listings (
   amenities   text[] not null default '{}',
   photos      text[] not null default '{}',
   status      text not null default 'pending_payment'
-              check (status in ('pending_payment','active','hidden','sold','deleted')),
+              check (status in ('pending_payment','active','hidden','sold','deleted','flagged')),
   verified    boolean not null default false,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
@@ -56,7 +56,21 @@ create table if not exists reservations (
   unique (listing_id, buyer_uid)
 );
 
+-- Reports of listings by users. 3 different reporters flag a listing: it leaves the public list and only you (in the
+-- Supabase table editor: set status back to 'active', or leave it 'flagged') decide what happens next.
+create table if not exists reports (
+  id           uuid primary key default gen_random_uuid(),
+  listing_id   uuid not null references listings(id) on delete cascade,
+  reporter_uid text not null,
+  reason       text not null check (reason in ('spam','scam','wrong_info','offensive','other')),
+  note         text not null default '' check (char_length(note) <= 500),
+  created_at   timestamptz not null default now(),
+  unique (listing_id, reporter_uid)
+);
+create index if not exists reports_listing on reports (listing_id);
+
 alter table profiles     enable row level security;
+alter table reports      enable row level security;
 alter table listings     enable row level security;
 alter table payments     enable row level security;
 alter table reservations enable row level security;

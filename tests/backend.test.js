@@ -251,3 +251,29 @@ test('sample listings: reservable on the test network even when PI_SANDBOX=false
     assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'sample-none-01' } })).status, 400);
   } finally { delete process.env.PI_SANDBOX; }
 });
+
+test('report: 3 different reporters flag a listing; duplicates, own listing, bad input and anonymous are handled', async () => {
+  const be = setup(), lid = await publish(be);
+  const U = n => { be.addUser('tok-rep-' + n + '-0123456789', 'rep-uid-0000' + n, 'rep' + n); return 'tok-rep-' + n + '-0123456789'; };
+  const rep = (token, body) => call(h('report'), { method: 'POST', token, body });
+  assert.equal((await call(h('report'), { method: 'POST', body: { listing_id: lid, reason: 'spam' } })).status, 401);   // signed in only
+  assert.equal((await rep(SELLER.token, { listing_id: lid, reason: 'spam' })).status, 400);                            // not your own
+  const a = U(1), b2 = U(2), c = U(3);
+  assert.equal((await rep(a, { listing_id: lid, reason: 'nonsense' })).status, 400);
+  assert.equal((await rep(a, { listing_id: 'not-a-uuid', reason: 'spam' })).status, 400);
+  assert.equal((await rep(a, { listing_id: lid, reason: 'spam', note: 'x'.repeat(900) })).status, 200);
+  assert.ok(be.db.reports[0].note.length <= 500);
+  assert.equal((await rep(a, { listing_id: lid, reason: 'scam' })).status, 200);                                       // same user again: still one report
+  assert.equal(be.db.reports.length, 1);
+  assert.equal(be.db.listings.find(l => l.id === lid).status, 'active');
+  await rep(b2, { listing_id: lid, reason: 'scam' });
+  assert.equal(be.db.listings.find(l => l.id === lid).status, 'active');                                               // 2 reporters: still public
+  await rep(c, { listing_id: lid, reason: 'wrong_info' });
+  assert.equal(be.db.listings.find(l => l.id === lid).status, 'flagged');                                              // 3 reporters: flagged
+  const pub = await call(h('listings'), {});
+  assert.equal(pub.body.listings.some(l => l.id === lid), false);                                                      // gone from the public list
+  const back = await call(h('listings'), { method: 'PATCH', query: { id: lid }, token: SELLER.token, body: { status: 'active' } });
+  assert.equal(back.status, 400);                                                                                      // the owner cannot re-activate it
+  assert.equal((await call(h('listings'), { method: 'DELETE', query: { id: lid }, token: SELLER.token })).status, 200); // but can delete it
+  assert.equal((await rep(a, { listing_id: lid, reason: 'spam' })).status, 404);                                       // no reports on non-active listings
+});

@@ -1,0 +1,32 @@
+const db = require('./_db');
+const { requireUser } = require('./_auth');
+const { wrap, httpErr, enc, UUID } = require('./_util');
+
+const REASONS = ['spam', 'scam', 'wrong_info', 'offensive', 'other'];
+const FLAG_AT = 3;   // different reporters needed before a listing leaves the public list
+
+// A signed-in user reports an active listing. One report per user per listing; 20 per day.
+// At FLAG_AT different reporters the listing becomes 'flagged': hidden from everyone, and the owner cannot re-activate it.
+module.exports = wrap(async (req, res) => {
+  if (req.method !== 'POST') throw httpErr(405, 'POST only');
+  if (!db.configured()) return res.status(503).json({ error: 'database not configured', configured: false });
+  const user = await requireUser(req), b = req.body || {};
+  if (!UUID.test(String(b.listing_id))) throw httpErr(400, 'invalid listing');
+  if (!REASONS.includes(b.reason)) throw httpErr(400, 'invalid reason');
+  const note = String(b.note || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+
+  const l = (await db.rest('GET', 'listings', { query: `id=eq.${b.listing_id}&select=id,owner_uid,status` }))[0];
+  if (!l || l.status !== 'active') throw httpErr(404, 'not found');
+  if (l.owner_uid === user.uid) throw httpErr(400, 'you cannot report your own listing');
+
+  const since = new Date(Date.now() - 864e5).toISOString();
+  const mine = await db.rest('GET', 'reports', { query: `reporter_uid=eq.${enc(user.uid)}&created_at=gte.${enc(since)}&select=id` });
+  if (mine.length >= 20) throw httpErr(429, 'daily report limit reached');
+
+  await db.rest('POST', 'reports', { query: 'on_conflict=listing_id,reporter_uid', body: { listing_id: b.listing_id, reporter_uid: user.uid, reason: b.reason, note }, prefer: 'resolution=ignore-duplicates' });
+  const all = await db.rest('GET', 'reports', { query: `listing_id=eq.${b.listing_id}&select=reporter_uid` });
+  if (new Set(all.map(r => r.reporter_uid)).size >= FLAG_AT) {
+    await db.rest('PATCH', 'listings', { query: `id=eq.${b.listing_id}&status=eq.active`, body: { status: 'flagged', updated_at: new Date().toISOString() } });
+  }
+  res.json({ ok: true });
+});

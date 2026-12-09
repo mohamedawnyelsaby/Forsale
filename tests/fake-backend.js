@@ -4,7 +4,7 @@ const { issue } = require('../api/_session');
 const SB = 'https://sb.test';
 
 function createBackend() {
-  const db = { profiles: [], listings: [], payments: [], reservations: [] };
+  const db = { profiles: [], listings: [], payments: [], reservations: [], reports: [] };
   const storage = [], tokens = {}, payments = {};
   let seq = 0;
   const now = () => new Date(Date.now() + (seq++)).toISOString();
@@ -36,11 +36,13 @@ function createBackend() {
     profiles: () => ({ role: 'user', verified: false, created_at: now() }),
     listings: () => ({ id: crypto.randomUUID(), description: '', amenities: [], photos: [], beds: 0, baths: 0, area: 0, verified: false, status: 'pending_payment', created_at: now(), updated_at: now() }),
     payments: () => ({ status: 'approved', created_at: now() }),
-    reservations: () => ({ id: crypto.randomUUID(), status: 'paid', created_at: now() })
+    reservations: () => ({ id: crypto.randomUUID(), status: 'paid', created_at: now() }),
+    reports: () => ({ id: crypto.randomUUID(), note: '', created_at: now() })
   };
   const exists = (table, row) => db[table].find(r =>
     table === 'profiles' ? r.pi_uid === row.pi_uid : table === 'payments' ? r.pi_payment_id === row.pi_payment_id
-      : table === 'reservations' ? r.listing_id === row.listing_id && r.buyer_uid === row.buyer_uid : false);
+      : table === 'reservations' ? r.listing_id === row.listing_id && r.buyer_uid === row.buyer_uid
+        : table === 'reports' ? r.listing_id === row.listing_id && r.reporter_uid === row.reporter_uid : false);
 
   function rest(method, table, u, opts) {
     if (!db[table]) return reply({ message: 'no such table' }, 404);
