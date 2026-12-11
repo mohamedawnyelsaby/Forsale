@@ -277,3 +277,19 @@ test('report: 3 different reporters flag a listing; duplicates, own listing, bad
   assert.equal((await call(h('listings'), { method: 'DELETE', query: { id: lid }, token: SELLER.token })).status, 200); // but can delete it
   assert.equal((await rep(a, { listing_id: lid, reason: 'spam' })).status, 404);                                       // no reports on non-active listings
 });
+
+test('login: the caller\'s origin is passed to App Studio, which finds the app; 404 is remembered so later sign-ins skip it', async () => {
+  const be = setup(); const login = h('login'); login.resetStudio();
+  be.studioOrigin = 'https://forsale-homes.vercel.app'; be.loginCalls.length = 0; be.meCalls = 0;
+  const ok = await call(login, { method: 'POST', headers: { origin: 'https://forsale-homes.vercel.app' }, body: { accessToken: SELLER.token } });
+  assert.equal(ok.status, 200); assert.equal(be.loginCalls.length, 1); assert.equal(be.meCalls, 0);   // App Studio answered, Pi /me not needed
+  const viaHost = await call(login, { method: 'POST', headers: { host: 'forsale-homes.vercel.app' }, body: { accessToken: SELLER.token } });
+  assert.equal(viaHost.status, 200); assert.equal(be.meCalls, 0);                                      // origin derived from the host header
+  // an origin App Studio does not know -> 404 -> Pi /me answers, and the next sign-in does not even ask App Studio
+  login.resetStudio(); be.loginCalls.length = 0; be.meCalls = 0;
+  const other = await call(login, { method: 'POST', headers: { origin: 'https://someone-else.vercel.app' }, body: { accessToken: SELLER.token } });
+  assert.equal(other.status, 200); assert.equal(be.loginCalls.length, 1); assert.equal(be.meCalls, 1);
+  await call(login, { method: 'POST', headers: { origin: 'https://someone-else.vercel.app' }, body: { accessToken: BUYER.token } });
+  assert.equal(be.loginCalls.length, 1); assert.equal(be.meCalls, 2);                                  // skipped App Studio the second time
+  login.resetStudio();
+});

@@ -88,6 +88,7 @@ function createBackend() {
     if (u.origin === 'https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com' && u.pathname === '/pi/auth/v1/login') {
       be.loginCalls.push(JSON.parse(opts.body));
       if (be.studioDown) return reply({ error: 'Resource not found.' }, 404);
+      if (be.studioOrigin && (opts.headers || {}).Origin !== be.studioOrigin) return reply({ error: 'Resource not found.' }, 404);
       const t = JSON.parse(opts.body).accessToken;
       return tokens[t] ? reply({ sessionToken: 'appstudio-own-token', user: tokens[t] }) : reply({ error: 'unauthorized' }, 401);
     }
