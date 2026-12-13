@@ -27,7 +27,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "connect-src 'self' https://socialchain.app"
+          "value": "connect-src 'self' https://socialchain.app; img-src 'self' data: blob: https://br-dry-rice-bhsprww1.storage.c-10.eu-central-1.aws.neon.tech"
         }
       ]
     }
