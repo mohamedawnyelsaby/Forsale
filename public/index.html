@@ -413,9 +413,15 @@ function render(){
 let view='list';
 function renderMap(r){
  const box=$('map');[...box.querySelectorAll('.pin,.maphint')].forEach(e=>e.remove());
+ const placed=[];
  r.filter(x=>typeof x.lat==='number'&&typeof x.lng==='number').forEach(x=>{
   const b=document.createElement('button');b.type='button';b.className='pin';
-  b.style.left=((x.lng+180)/360*100).toFixed(4)+'%';b.style.top=((90-x.lat)/180*100).toFixed(4)+'%';
+  const px=(x.lng+180)/360*100, py=(90-x.lat)/180*100;
+  b.style.left=px.toFixed(4)+'%';b.style.top=py.toFixed(4)+'%';
+  // Pins that land on top of each other are stacked downward, so every one of them can be tapped.
+  let nudge=0;placed.forEach(q=>{if(Math.abs(q[0]-px)<7&&Math.abs(q[1]-py)<4)nudge+=22});
+  if(nudge)b.style.marginTop=nudge+'px';
+  placed.push([px,py]);
   b.textContent=fmt(x.p)+' \u03c0';
   b.setAttribute('aria-label',x.t[lang]+' \u00b7 '+fmt(x.p)+' \u03c0');
   b.onclick=()=>{location.hash='p'+x.id};
