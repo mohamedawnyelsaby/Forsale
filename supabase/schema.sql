@@ -38,13 +38,18 @@ create table if not exists payments (
   pi_payment_id text primary key,
   uid           text not null,
   kind          text not null check (kind in ('listing_fee','reservation')),
-  listing_ref   text,                                   -- listing uuid, or 'sample:<n>' in the sandbox
+  listing_ref   text,                                   -- listing uuid
   amount        numeric not null,
-  status        text not null default 'approved' check (status in ('approved','completed','cancelled')),
+  status        text not null default 'approved' check (status in ('approved','completed','cancelled','unapplied')),
   txid          text,
+  note          text,                                   -- why an 'unapplied' payment needs a human: Pi took the money, the effect did not land
   created_at    timestamptz not null default now(),
   completed_at  timestamptz
 );
+-- Existing databases: widen the status check and add the note column (idempotent).
+alter table payments add column if not exists note text;
+alter table payments drop constraint if exists payments_status_check;
+alter table payments add constraint payments_status_check check (status in ('approved','completed','cancelled','unapplied'));
 
 create table if not exists reservations (
   id         uuid primary key default gen_random_uuid(),

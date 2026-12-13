@@ -25,6 +25,11 @@ module.exports = wrap(async (req, res) => {
     const again = await piPayment(paymentId).catch(() => null);
     if (!(again && again.status && again.status.developer_completed)) return res.status(r.status).json(d);
   }
-  if (led) await applyEffects(led, txid);
+  if (led) {
+    const out = await applyEffects(led, txid);
+    // Pi has the money at this point, so the payment itself is done; but if its effect did not land the page must
+    // not be told everything is fine. The ledger row is left 'unapplied' with the reason for a retry or a refund.
+    if (!out.applied) throw httpErr(409, out.reason);
+  }
   res.json({ ok: true });
 });

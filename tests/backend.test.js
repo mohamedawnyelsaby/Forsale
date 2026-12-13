@@ -348,3 +348,39 @@ test('login: the caller\'s origin is passed to App Studio, which finds the app; 
   assert.equal(be.loginCalls.length, 1); assert.equal(be.meCalls, 2);                                  // skipped App Studio the second time
   login.resetStudio();
 });
+
+test('a payment whose effect does not land is never marked completed', async () => {
+  const be = setup(), c = await call(h('listings'), { method: 'POST', token: SELLER.token, body: valid({ title: 'Second Flat' }) });
+  const lid = c.body.id;
+  be.addPayment('gone-fee-01', SELLER.uid, 1, { type: 'listing', listingId: lid });
+  assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'gone-fee-01' } })).status, 200);
+  // the seller deletes the listing between approval and completion
+  assert.equal((await call(h('listings'), { method: 'DELETE', token: SELLER.token, query: { id: lid } })).status, 200);
+  const done = await call(h('pi/complete'), { method: 'POST', body: { paymentId: 'gone-fee-01', txid: 'tx-gone-01' } });
+  assert.equal(done.status, 409);                                              // the page is not told everything is fine
+  const led = be.db.payments.find(p => p.pi_payment_id === 'gone-fee-01');
+  assert.equal(led.status, 'unapplied');                                       // never 'completed'
+  assert.match(led.note, /no longer waiting for payment/);                     // a human can see why
+  assert.equal(be.db.listings.find(l => l.id === lid).status, 'deleted');      // and nothing was published
+});
+
+test('the duplicate-reservation race leaves the second payment recoverable', async () => {
+  const be = setup(), lid = await publish(be);
+  // two payments approved before either reservation exists: this is the race
+  be.addPayment('race-0001', BUYER.uid, 5, { type: 'reserve', listingId: lid });
+  be.addPayment('race-0002', BUYER.uid, 5, { type: 'reserve', listingId: lid });
+  assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'race-0001' } })).status, 200);
+  assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'race-0002' } })).status, 200);
+  assert.equal((await call(h('pi/complete'), { method: 'POST', body: { paymentId: 'race-0001', txid: 'tx-race-01' } })).status, 200);
+  assert.equal(be.db.reservations.length, 1);
+  const second = await call(h('pi/complete'), { method: 'POST', body: { paymentId: 'race-0002', txid: 'tx-race-02' } });
+  assert.equal(second.status, 409);                                            // not reported as a success
+  const led = be.db.payments.find(p => p.pi_payment_id === 'race-0002');
+  assert.equal(led.status, 'unapplied');
+  assert.match(led.note, /already has a reservation/);
+  assert.equal(be.db.reservations.length, 1);                                  // one reservation, not two
+  // reconcile leaves an unapplied payment alone instead of retrying it forever
+  led.created_at = new Date(Date.now() - 5 * 60e3).toISOString();
+  await call(h('my'), { token: BUYER.token });
+  assert.equal(be.db.payments.find(p => p.pi_payment_id === 'race-0002').status, 'unapplied');
+});
