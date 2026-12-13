@@ -46,7 +46,12 @@ module.exports = wrap(async (req, res) => {
       if (!UUID.test(id)) throw httpErr(400, 'invalid id');
       const r = (await db.rest('GET', 'listings', { query: `id=eq.${id}&${NOT_DEMO}&select=${FIELDS}` }))[0];
       if (!r) throw httpErr(404, 'not found');
-      if (r.status !== 'active') { const u = await optionalUser(req); if (!u || u.uid !== r.owner_uid) throw httpErr(404, 'not found'); }
+      if (r.status !== 'active') {
+        // a listing that is not live is visible only to whoever may manage it: the poster, or its company's team
+        const u = await optionalUser(req);
+        const member = u && r.company_uid ? await isMember(db, r.company_uid, u.uid) : false;
+        if (!canManage(u, r, member)) throw httpErr(404, 'not found');
+      }
       return res.json(pub(r));
     }
     const limit = Math.min(Math.max(Number(req.query && req.query.limit) || 60, 1), 100);
