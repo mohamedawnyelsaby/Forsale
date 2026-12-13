@@ -1,0 +1,34 @@
+// Who may change a listing. One rule, in one place, so the UI can never be the thing that decides it.
+//
+// A listing belongs to the person who posted it (owner_uid) and, when it was posted for a company, to that
+// company (company_uid). It can be edited or taken down by the person who posted it, or by a member of the
+// company that owns it. Nobody else: not another member of another company, not an admin through this route.
+const { enc } = require('./_util');
+
+const ROLES = ['buyer', 'seller', 'company'];
+
+// isCompanyMember must be the answer for THIS listing's company_uid, not "member of some company".
+function canManage(user, listing, isCompanyMember) {
+  if (!user || !listing) return false;
+  if (String(listing.owner_uid) === String(user.uid)) return true;
+  return Boolean(listing.company_uid) && Boolean(isCompanyMember);
+}
+
+// The company a person posts for, if any: their own company when they hold the company role, otherwise the
+// company they are a member of. Never inferred from a name, an email or a claim in the request body.
+async function companyOf(db, uid) {
+  const p = (await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=pi_uid,account_role` }))[0];
+  if (p && p.account_role === 'company') return String(uid);
+  const m = await db.rest('GET', 'company_members', { query: `member_uid=eq.${enc(uid)}&select=company_uid&limit=1` });
+  return m.length ? String(m[0].company_uid) : null;
+}
+
+const isMember = async (db, companyUid, uid) => {
+  if (!companyUid) return false;
+  const rows = await db.rest('GET', 'company_members', {
+    query: `company_uid=eq.${enc(companyUid)}&member_uid=eq.${enc(uid)}&select=member_uid&limit=1`
+  });
+  return rows.length > 0;
+};
+
+module.exports = { ROLES, canManage, companyOf, isMember };
