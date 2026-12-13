@@ -15,12 +15,22 @@ const DATABASE_URL = () => (process.env.DATABASE_URL || '').trim();
 const configured = () => Boolean(DATABASE_URL());
 
 let pool = null;
+// The driver warns on every connection when the URL carries an sslmode it treats as an alias (require, prefer,
+// verify-ca), and each warning lands in the runtime log at error level, which inflates the project's error rate
+// with lines that are not failures. The TLS settings are set explicitly below, so the URL's sslmode is dropped.
+const connectionString = () => {
+  const raw = DATABASE_URL();
+  const [base, query] = raw.split('?');
+  if (!query) return raw;
+  const kept = query.split('&').filter(p => p && !/^sslmode=/i.test(p));
+  return kept.length ? `${base}?${kept.join('&')}` : base;
+};
 function db() {
   if (!pool) {
     // required lazily so a project without the driver installed still boots the pages that never touch data
     const { Pool } = require('pg');
     pool = new Pool({
-      connectionString: DATABASE_URL(),
+      connectionString: connectionString(),
       max: Number(process.env.PGPOOL_MAX) > 0 ? Number(process.env.PGPOOL_MAX) : 3,
       idleTimeoutMillis: 10000,
       connectionTimeoutMillis: 10000,
@@ -122,4 +132,4 @@ async function bucketExists() {
   return r.ok;
 }
 
-module.exports = { configured, rest, raw, upload, publicUrl, objectKey, storageConfig, BUCKET, ping, bucketExists };
+module.exports = { configured, rest, raw, upload, publicUrl, objectKey, storageConfig, BUCKET, ping, bucketExists, connectionString };
