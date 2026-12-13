@@ -16,7 +16,7 @@ const tfetch = (u, o, ms) => fetch(u, { ...o, signal: AbortSignal.timeout(ms) })
 const str = v => String(v || '').slice(0, 80);
 const TYPE_NAME = { apt: 'apartment', villa: 'villa', com: 'commercial', land: 'land' };
 // Human labels only: the model must never see a column name, or it echoes one back into the prose.
-const toAi = r => ({ name: r.title, city: r.city, kind: TYPE_NAME[r.type] || r.type, price: Number(r.price_pi), bedrooms: r.beds, area: Number(r.area) });
+const toAi = r => ({ id: r.id, name: r.title, city: r.city, kind: TYPE_NAME[r.type] || r.type, price: Number(r.price_pi), bedrooms: r.beds, area: Number(r.area) });
 // What Marwan may talk about: real listings from the database (latest 12) plus the samples, unless SHOW_SAMPLES=false.
 async function context(b) {
   const samples = (process.env.SHOW_SAMPLES === 'false' ? [] : LISTINGS).map(toAi);

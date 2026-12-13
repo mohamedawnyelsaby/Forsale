@@ -24,7 +24,7 @@ test('the prompt names no column: every field handed to the model is a human lab
   assert.equal(/[a-z]_[a-z]/i.test(ai.SYSTEM), false, ai.SYSTEM.match(/[a-z]_[a-z]+/i));
   const row = ai.toAi({ id: 7, title: 'A', city: 'B', type: 'apt', price_pi: 10, beds: 2, area: 40 });
   for (const k of Object.keys(row)) assert.equal(/_/.test(k), false, k);
-  assert.deepEqual(row, { name: 'A', city: 'B', kind: 'apartment', price: 10, bedrooms: 2, area: 40 });
+  assert.deepEqual(row, { id: 7, name: 'A', city: 'B', kind: 'apartment', price: 10, bedrooms: 2, area: 40 });
 });
 
 test('the page uses one numeral rule: Western digits in Arabic too', () => {
