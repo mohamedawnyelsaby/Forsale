@@ -8,6 +8,7 @@
 // The PostgREST dialect in `query` is translated by ./_pg, which is a pure function and throws on anything it
 // cannot express faithfully. Nothing here guesses: an unsupported shape is an error, never a quiet wrong answer.
 const { translate } = require('./_pg');
+const { signRequest } = require('./_s3');
 
 const BUCKET = 'listing-photos';
 const DATABASE_URL = () => (process.env.DATABASE_URL || '').trim();
@@ -61,26 +62,64 @@ async function ping() {
   return true;
 }
 
-/* Object storage (Neon Object Storage, S3-style) is wired in the photos step. Until it is configured these
-   throw rather than silently dropping a file, so a listing never claims a photo that was never stored. */
-const storage = () => {
-  const endpoint = (process.env.OBJECT_STORAGE_URL || '').trim();
+/* Object storage: Neon Object Storage, S3-style, reached with a signed request. Configuration is five
+   environment variables; until they are all present these throw a clear 503 rather than silently dropping a
+   file, so a listing never claims a photo that was never stored. */
+const storageConfig = () => {
+  const endpoint = (process.env.OBJECT_STORAGE_URL || '').trim().replace(/\/$/, '');
   const bucket = (process.env.OBJECT_STORAGE_BUCKET || '').trim() || BUCKET;
-  if (!endpoint) throw Object.assign(new Error('object storage is not configured'), { status: 503 });
-  return { endpoint: endpoint.replace(/\/$/, ''), bucket };
+  const region = (process.env.OBJECT_STORAGE_REGION || '').trim() || 'aws-eu-central-1';
+  const accessKeyId = (process.env.OBJECT_STORAGE_ACCESS_KEY_ID || '').trim();
+  const secretAccessKey = (process.env.OBJECT_STORAGE_SECRET_ACCESS_KEY || '').trim();
+  const missing = [!endpoint && 'OBJECT_STORAGE_URL', !accessKeyId && 'OBJECT_STORAGE_ACCESS_KEY_ID',
+    !secretAccessKey && 'OBJECT_STORAGE_SECRET_ACCESS_KEY'].filter(Boolean);
+  return { endpoint, bucket, region, accessKeyId, secretAccessKey, missing };
 };
-const publicUrl = path => {
-  const { endpoint, bucket } = storage();
-  return `${endpoint}/${bucket}/${String(path).replace(/^\/+/, '')}`;
-};
-async function upload() {
-  storage();
-  throw Object.assign(new Error('object storage upload is not implemented yet'), { status: 503 });
+
+function storage() {
+  const c = storageConfig();
+  if (c.missing.length) throw Object.assign(new Error(`object storage is not configured (missing ${c.missing.join(', ')})`), { status: 503 });
+  return c;
 }
+
+// One object key per photo, never escaping the bucket: no leading slash, no '..', bounded length.
+function objectKey(path) {
+  const key = String(path || '').replace(/^\/+/, '');
+  if (!key || key.includes('..') || key.length > 400 || /[\s]/.test(key)) {
+    throw Object.assign(new Error('invalid object path'), { status: 400 });
+  }
+  return key;
+}
+
+function publicUrl(path) {
+  const c = storage();
+  return `${c.endpoint}/${c.bucket}/${objectKey(path)}`;
+}
+
+async function upload(path, buf, type) {
+  const c = storage();
+  const key = objectKey(path);
+  const url = `${c.endpoint}/${c.bucket}/${key}`;
+  const signed = signRequest({
+    method: 'PUT', url, body: buf,
+    headers: { 'content-type': type || 'application/octet-stream', 'content-length': String(buf.length) },
+    region: c.region, accessKeyId: c.accessKeyId, secretAccessKey: c.secretAccessKey
+  });
+  const r = await fetch(url, {
+    method: 'PUT',
+    headers: { 'content-type': type || 'application/octet-stream', 'content-length': String(buf.length), 'x-amz-content-sha256': signed['x-amz-content-sha256'], 'x-amz-date': signed['x-amz-date'], authorization: signed.authorization },
+    body: buf, signal: AbortSignal.timeout(20000)
+  });
+  if (!r.ok) throw Object.assign(new Error(`object storage rejected the upload (${r.status})`), { status: 502 });
+  return publicUrl(key);
+}
+
 async function bucketExists() {
-  const { endpoint, bucket } = storage();
-  const r = await fetch(`${endpoint}/${bucket}`, { method: 'HEAD', signal: AbortSignal.timeout(8000) });
+  const c = storage();
+  const url = `${c.endpoint}/${c.bucket}`;
+  const signed = signRequest({ method: 'HEAD', url, body: '', region: c.region, accessKeyId: c.accessKeyId, secretAccessKey: c.secretAccessKey });
+  const r = await fetch(url, { method: 'HEAD', headers: { 'x-amz-content-sha256': signed['x-amz-content-sha256'], 'x-amz-date': signed['x-amz-date'], authorization: signed.authorization }, signal: AbortSignal.timeout(8000) });
   return r.ok;
 }
 
-module.exports = { configured, rest, raw, upload, publicUrl, BUCKET, ping, bucketExists };
+module.exports = { configured, rest, raw, upload, publicUrl, objectKey, storageConfig, BUCKET, ping, bucketExists };
