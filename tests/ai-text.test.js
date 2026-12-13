@@ -36,6 +36,6 @@ test('the page uses one numeral rule: Western digits in Arabic too', () => {
 test('the gallery counter and prices are direction-isolated', () => {
   assert.match(html, /class="cnt" id="cnt" dir="ltr"/);
   assert.match(html, /priceTag=x=>`<bdi dir="ltr">/);
-  assert.match(html, /\.m\{[^}]*unicode-bidi:plaintext/);
+  assert.match(html, /\.m,#take p\{unicode-bidi:plaintext/);
   assert.match(html, /const bdi=s=>s\.replace/);
 });
