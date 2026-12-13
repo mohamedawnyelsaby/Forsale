@@ -13,7 +13,8 @@ const IDENT = /^[a-z_][a-z0-9_]*$/i;
 // Primary keys, used only where PostgREST infers the conflict target for an upsert. If a table is missing
 // here and the call needs that inference, it throws rather than guessing.
 const PRIMARY_KEY = {
-  profiles: 'pi_uid', listings: 'id', payments: 'pi_payment_id', reservations: 'id', reports: 'id'
+  profiles: 'pi_uid', listings: 'id', payments: 'pi_payment_id', reservations: 'id', reports: 'id',
+  company_members: ['company_uid', 'member_uid']
 };
 
 // The three embedded selects the routes use, each with the join it means. A new embed must be added here
@@ -146,7 +147,7 @@ function translate(method, table, { query = '', body, prefer } = {}) {
       // behaviour: with no explicit target it catches ANY unique violation, not just the primary key. The
       // duplicate reservation is exactly that case (unique on listing_id + buyer_uid), so a primary-key
       // target here would raise 23505 and take the money for nothing.
-      const target = parsed.onConflict || (ignoreDupes ? null : (PRIMARY_KEY[name] ? [PRIMARY_KEY[name]] : null));
+      const target = parsed.onConflict || (ignoreDupes ? null : (PRIMARY_KEY[name] ? [].concat(PRIMARY_KEY[name]) : null));
       if (mergeDupes && !target) fail(`no conflict target for ${name}`);
       if (mergeDupes && target.some(c => !cols.includes(c))) fail(`merge-duplicates needs ${target.join(', ')} in the body`);
       const conflict = target ? `(${target.map(q).join(', ')})` : '';

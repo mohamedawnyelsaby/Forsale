@@ -55,6 +55,11 @@ test('POST: plain insert returns nothing unless representation is asked for', ()
   assert.equal(rep.rows, 'always');
 });
 
+test('POST: a two-column primary key is a valid upsert target (company_members)', () => {
+  const t = translate('POST', 'company_members', { body: { company_uid: 'c1', member_uid: 'm1', role: 'member' }, prefer: 'resolution=merge-duplicates' });
+  assert.match(t.text, /on conflict \("company_uid", "member_uid"\) do update set "role" = excluded\."role"$/);
+});
+
 test('POST: ignore-duplicates catches any unique violation, not just the primary key', () => {
   // the duplicate reservation is a unique (listing_id, buyer_uid) conflict, so a primary-key target would raise
   // 23505 after Pi had already taken the money. PostgREST uses a bare target here, and so do we.
