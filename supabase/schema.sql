@@ -7,7 +7,6 @@ create table if not exists profiles (
   pi_uid     text primary key,
   username   text,
   role       text not null default 'user' check (role in ('user','agent','admin')),
-  verified   boolean not null default false,          -- set to true by you after checking the seller
   created_at timestamptz not null default now(),
   last_seen  timestamptz
 );
@@ -27,7 +26,6 @@ create table if not exists listings (
   photos      text[] not null default '{}',
   status      text not null default 'pending_payment'
               check (status in ('pending_payment','active','hidden','sold','deleted','flagged')),
-  verified    boolean not null default false,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
@@ -89,11 +87,10 @@ on conflict (id) do nothing;
    they use Forsale lives in account_role, so an admin is still an admin whatever they picked. null means they
    have not chosen yet: the app asks once, right after the first Pi sign-in.
    A company is a profile with account_role = 'company'; company_members is its team, and a listing carries the
-   company uid in company_uid. Nothing about a company is verified by an email domain, because Pi sign-in gives
-   a uid and a username and no address: company_verified is false until a human decides otherwise. */
+   company uid in company_uid. A company is simply an account that lists properties under one name: there is no
+   verified flag anywhere, because Pi sign-in gives a uid and a username and nothing that could prove one. */
 alter table profiles add column if not exists account_role text;
 alter table profiles add column if not exists company_name text;
-alter table profiles add column if not exists company_verified boolean not null default false;
 alter table profiles drop constraint if exists profiles_account_role_check;
 alter table profiles add constraint profiles_account_role_check
   check (account_role is null or account_role in ('buyer','seller','company'));

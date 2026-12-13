@@ -5,12 +5,12 @@ const { canManage, companyOf, isMember } = require('./_own');
 
 const TYPES = ['apt', 'villa', 'com', 'land'];
 const AMENITIES = ['elev', 'sec', 'park', 'view', 'smart', 'pool', 'sea', 'garden', 'balc', 'ac', 'road', 'util'];
-const FIELDS = 'id,owner_uid,posted_by,company_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,verified,created_at,owner:profiles(username,verified)';
+const FIELDS = 'id,owner_uid,posted_by,company_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,created_at,owner:profiles(username)';
 
 const pub = r => ({
   id: r.id, title: r.title, city: r.city, type: r.type, price_pi: Number(r.price_pi), beds: r.beds, baths: r.baths,
   area: Number(r.area), description: r.description, amenities: r.amenities || [], photos: r.photos || [], status: r.status,
-  verified: Boolean(r.verified || (r.owner && r.owner.verified)), seller: (r.owner && r.owner.username) || '', created_at: r.created_at
+  seller: (r.owner && r.owner.username) || '', created_at: r.created_at
 });
 
 function clean(b, uid, partial) {

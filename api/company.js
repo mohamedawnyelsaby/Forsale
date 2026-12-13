@@ -8,10 +8,10 @@ const { requireUser } = require('./_auth');
 const { wrap, httpErr, enc } = require('./_util');
 const { pub } = require('./listings');
 
-const FIELDS = 'id,owner_uid,posted_by,company_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,verified,created_at,owner:profiles(username,verified)';
+const FIELDS = 'id,owner_uid,posted_by,company_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,created_at,owner:profiles(username)';
 const MAX_TEAM = 10;
 
-const holder = async uid => (await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=pi_uid,username,account_role,company_name,company_verified` }))[0] || null;
+const holder = async uid => (await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=pi_uid,username,account_role,company_name` }))[0] || null;
 
 async function snapshot(companyUid) {
   const co = await holder(companyUid);
@@ -45,7 +45,7 @@ async function snapshot(companyUid) {
     team: members.length
   };
   return {
-    company: { uid: companyUid, name: co.company_name || '', verified: Boolean(co.company_verified), holder: co.username || '' },
+    company: { uid: companyUid, name: co.company_name || '', holder: co.username || '' },
     members: members.map(m => ({ uid: m.member_uid, username: who(m.member_uid), role: m.role, joined: m.created_at,
       posted: rows.filter(l => l.posted_by === m.member_uid).length })),
     listings: rows,

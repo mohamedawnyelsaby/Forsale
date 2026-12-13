@@ -7,14 +7,12 @@ const { requireUser } = require('./_auth');
 const { wrap, httpErr, enc } = require('./_util');
 const { ROLES } = require('./_own');
 
-const FIELDS = 'pi_uid,username,role,account_role,company_name,company_verified,verified,created_at';
+const FIELDS = 'pi_uid,username,role,account_role,company_name,created_at';
 const pub = p => ({
   uid: p.pi_uid,
   username: p.username || '',
   role: p.account_role || null,
-  company_name: p.company_name || null,
-  company_verified: Boolean(p.company_verified),
-  verified: Boolean(p.verified)
+  company_name: p.company_name || null
 });
 
 const read = async uid => (await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=${FIELDS}` }))[0] || null;
@@ -42,7 +40,7 @@ module.exports = wrap(async (req, res) => {
         query: `company_uid=eq.${enc(user.uid)}&status=neq.deleted&select=id`
       });
       const members = await db.rest('GET', 'company_members', { query: `company_uid=eq.${enc(user.uid)}&select=member_uid,role` });
-      company = { uid: user.uid, name: p.company_name || '', verified: Boolean(p.company_verified), members: members.length, listings: listings.length };
+      company = { uid: user.uid, name: p.company_name || '', members: members.length, listings: listings.length };
     }
     return res.json({ profile: pub(p), company, memberships });
   }
@@ -59,7 +57,6 @@ module.exports = wrap(async (req, res) => {
       const name = String(b.company_name || '').replace(/\s+/g, ' ').trim();
       if (name.length < 2 || name.length > 120) throw httpErr(400, 'company name must be 2-120 characters');
       patch.company_name = name;
-      if (p.account_role !== 'company') patch.company_verified = false; // a new company is never verified
     } else if (p.account_role === 'company') {
       // leaving the company role would orphan its listings and its team, so refuse while either exists
       const [ls, mem] = await Promise.all([
@@ -67,7 +64,6 @@ module.exports = wrap(async (req, res) => {
         db.rest('GET', 'company_members', { query: `company_uid=eq.${enc(user.uid)}&select=member_uid&limit=1` })
       ]);
       if (ls.length || mem.length) throw httpErr(400, 'the company still has listings or team members');
-      patch.company_verified = false;
     }
     const row = (await db.rest('PATCH', 'profiles', {
       query: `pi_uid=eq.${enc(user.uid)}`,

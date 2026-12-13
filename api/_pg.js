@@ -77,7 +77,7 @@ function where(filters, params) {
   return ' where ' + parts.join(' and ');
 }
 
-// select=id,status,owner:profiles(username,verified)  ->  column list plus one json subquery per embed
+// select=id,status,owner:profiles(username)  ->  column list plus one json subquery per embed
 function selectList(table, select) {
   const cols = [];
   for (const item of splitTop(select)) {

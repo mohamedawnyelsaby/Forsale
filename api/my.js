@@ -3,7 +3,7 @@ const { requireUser } = require('./_auth');
 const { wrap, httpErr, enc } = require('./_util');
 const { pub } = require('./listings');
 const { reconcile } = require('./_pay');
-const FIELDS = 'id,owner_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,verified,created_at,owner:profiles(username,verified)';
+const FIELDS = 'id,owner_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,created_at,owner:profiles(username)';
 
 // The signed-in user's own data: seller dashboard (listings + who reserved) and their reservations.
 module.exports = wrap(async (req, res) => {

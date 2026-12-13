@@ -53,8 +53,8 @@ async function cleanup() {
     return 'row returned with its id';
   });
 
-  await check('GET embed owner:profiles(username,verified)', async () => {
-    const r = await db.rest('GET', 'listings', { query: `id=eq.${LISTING}&select=id,title,owner:profiles(username,verified)` });
+  await check('GET embed owner:profiles(username)', async () => {
+    const r = await db.rest('GET', 'listings', { query: `id=eq.${LISTING}&select=id,title,owner:profiles(username)` });
     if (!r[0] || !r[0].owner || r[0].owner.username !== 'probe_seller2') throw new Error('embed missing or wrong');
     return `owner=${r[0].owner.username}`;
   });

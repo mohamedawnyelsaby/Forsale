@@ -6,7 +6,7 @@ const { translate } = require('../api/_pg');
 const sql = (m, t, o) => translate(m, t, o).text.replace(/\s+/g, ' ').trim();
 
 // the real select strings from api/listings.js and api/my.js
-const FIELDS = 'id,owner_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,verified,created_at,owner:profiles(username,verified)';
+const FIELDS = 'id,owner_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,created_at,owner:profiles(username)';
 
 test('GET: select star, filters, order and limit', () => {
   const t = translate('GET', 'payments', { query: 'uid=eq.u1&status=eq.approved&order=created_at.desc&limit=5&select=*' });
@@ -32,7 +32,7 @@ test('GET: in.(...) becomes a parameterised array, never inlined', () => {
 test('GET: the real FIELDS select with the owner embed', () => {
   const t = translate('GET', 'listings', { query: `id=eq.abc&select=${FIELDS}` });
   assert.match(t.text, /t\."id", t\."owner_uid"/);
-  assert.match(t.text, /\(select json_build_object\('username', e\."username", 'verified', e\."verified"\) from "profiles" e where e\."pi_uid" = t\."owner_uid"\) as "owner"/);
+  assert.match(t.text, /\(select json_build_object\('username', e\."username"\) from "profiles" e where e\."pi_uid" = t\."owner_uid"\) as "owner"/);
   assert.deepEqual(t.values, ['abc']);
 });
 

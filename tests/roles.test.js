@@ -86,11 +86,11 @@ const call = async (handler, { method = 'GET', uid, query = {}, body, url = '/ap
 
 const base = () => ({
   profiles: [
-    { pi_uid: U.owner, username: 'owner', account_role: 'seller', company_name: null, company_verified: false },
+    { pi_uid: U.owner, username: 'owner', account_role: 'seller', company_name: null },
     { pi_uid: U.member, username: 'member', account_role: 'seller' },
     { pi_uid: U.stranger, username: 'stranger', account_role: 'buyer' },
-    { pi_uid: U.other, username: 'other', account_role: 'company', company_name: 'Other Co', company_verified: false },
-    { pi_uid: U.company, username: 'nile', account_role: 'company', company_name: 'Nile Realty', company_verified: false }
+    { pi_uid: U.other, username: 'other', account_role: 'company', company_name: 'Other Co' },
+    { pi_uid: U.company, username: 'nile', account_role: 'company', company_name: 'Nile Realty' }
   ],
   listings: [
     { id: '11111111-1111-4111-8111-111111111111', owner_uid: U.owner, posted_by: U.owner, company_uid: null, status: 'active', title: 'Solo Flat', city: 'Cairo', type: 'apt', price_pi: 10, beds: 1, baths: 1, area: 50, description: '', amenities: [], photos: [], verified: false, created_at: '2026-12-01T00:00:00Z' },
@@ -166,7 +166,7 @@ test('creating a listing records who posted it and, for a company, which company
   assert.equal(db.tables.listings.find(l => l.title === 'Company New').company_uid, U.company);
 });
 
-test('choosing a role: only the three roles, a company needs a name, and it starts unverified', async () => {
+test('choosing a role: only the three roles, and a company needs a name', async () => {
   const db = fake(base()); const api = routes(db);
   const bad = await call(api.me, { method: 'POST', uid: U.stranger, body: { account_role: 'admin' } });
   assert.equal(bad.c, 400);
@@ -176,7 +176,6 @@ test('choosing a role: only the three roles, a company needs a name, and it star
   assert.equal(co.c, 200);
   assert.equal(co.body.profile.role, 'company');
   assert.equal(co.body.profile.company_name, 'Delta Homes');
-  assert.equal(co.body.profile.company_verified, false);
   const back = await call(api.me, { method: 'POST', uid: U.stranger, body: { account_role: 'buyer' } });
   assert.equal(back.c, 200); assert.equal(back.body.profile.role, 'buyer');
 });
@@ -223,7 +222,7 @@ test('the company snapshot holds every listing, the requests across them, and si
   const r = await call(api.company, { uid: U.company });
   assert.equal(r.c, 200);
   assert.equal(r.body.company.name, 'Nile Realty');
-  assert.equal(r.body.company.verified, false, 'a company is not verified by claiming to be one');
+  assert.equal('verified' in r.body.company, false, 'the company snapshot grades nothing');
   assert.equal(r.body.listings.length, 1);
   assert.equal(r.body.listings[0].posted_by_name, 'member');
   assert.equal(r.body.requests.length, 1);
@@ -255,7 +254,7 @@ const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
 const ROW = { id: '44444444-4444-4444-8444-444444444444', title: 'Nile Flat', city: 'Cairo, Egypt', type: 'apt', price_pi: 120, beds: 2, baths: 1, area: 90,
-  description: '', amenities: [], photos: [], status: 'active', verified: false, seller: 'sally' };
+  description: '', amenities: [], photos: [], status: 'active', seller: 'sally' };
 
 function page({ profile = null, company = null, companyData = null, reservations = [], listings = [], favs } = {}) {
   const calls = [];
@@ -327,9 +326,9 @@ test('buyer dashboard: saved homes and the requests made', async () => {
   assert.equal(dash.querySelectorAll('.dl').length, 0, 'no seller rows in the buyer view');
 });
 
-test('company dashboard: team, who posted what, requests, counts and the unverified state', async () => {
+test('company dashboard: team, who posted what, requests and counts', async () => {
   const co = {
-    company: { uid: 'u1', name: 'Nile Realty', verified: false, holder: 'sally' },
+    company: { uid: 'u1', name: 'Nile Realty', holder: 'sally' },
     members: [{ uid: 'u2', username: 'omar', role: 'member', joined: '2026-12-05T00:00:00Z', posted: 1 }],
     listings: [{ ...ROW, posted_by: 'u2', posted_by_name: 'omar', reservations: [{ id: 'r1', buyer: 'kate', created_at: '2026-12-10T00:00:00Z' }] }],
     requests: [{ id: 'r1', listing_id: ROW.id, listing: 'Nile Flat', buyer: 'kate', created_at: '2026-12-10T00:00:00Z', status: 'paid' }],
@@ -342,7 +341,7 @@ test('company dashboard: team, who posted what, requests, counts and the unverif
   const dash = d.getElementById('dash');
   assert.match(dash.querySelector('.pgbar b').textContent, /Company dashboard/);
   assert.match(dash.textContent, /Nile Realty/);
-  assert.match(dash.textContent, /Not verified yet/);
+  assert.doesNotMatch(dash.textContent, /verified/i, 'nothing on the dashboard grades the company');
   assert.match(dash.textContent, /@omar/);
   assert.match(dash.textContent, /posted by @omar/);
   assert.match(dash.textContent, /@kate/);

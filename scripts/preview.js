@@ -13,13 +13,13 @@ const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8
 
 const L = (id, title, city, type, price, beds, baths, area, status, extra = {}) => ({
   id, title, city, type, price_pi: price, beds, baths, area, description: '', amenities: ['elev', 'park', 'view'],
-  photos: [], status, verified: false, seller: 'nile', created_at: '2026-12-0' + (Number(id.slice(-1)) + 1) + 'T10:00:00Z', ...extra
+  photos: [], status, seller: 'nile', created_at: '2026-12-0' + (Number(id.slice(-1)) + 1) + 'T10:00:00Z', ...extra
 });
 const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2',
   C = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc3', D = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd4';
 
 const sellerListings = [
-  L(A, 'Nile View Residence', 'Cairo, Egypt', 'apt', 120, 3, 2, 180, 'active', { verified: true, reservations: [{ id: 'r1', buyer: 'omar', created_at: '2026-12-10T09:12:00Z' }, { id: 'r2', buyer: 'kate', created_at: '2026-12-11T16:40:00Z' }] }),
+  L(A, 'Nile View Residence', 'Cairo, Egypt', 'apt', 120, 3, 2, 180, 'active', { reservations: [{ id: 'r1', buyer: 'omar', created_at: '2026-12-10T09:12:00Z' }, { id: 'r2', buyer: 'kate', created_at: '2026-12-11T16:40:00Z' }] }),
   L(B, 'Palm Villa, New Cairo', 'Cairo, Egypt', 'villa', 480, 5, 4, 420, 'active', { reservations: [{ id: 'r3', buyer: 'hassan', created_at: '2026-12-12T11:05:00Z' }] }),
   L(C, 'Alexandria Corniche Flat', 'Alexandria, Egypt', 'apt', 95, 2, 1, 110, 'pending_payment'),
   L(D, 'Sheikh Zayed Office Floor', 'Giza, Egypt', 'com', 720, 0, 2, 340, 'sold')
@@ -29,13 +29,13 @@ const buyerReservations = [
   { id: 'r8', status: 'paid', created_at: '2026-12-08T10:20:00Z', listing: { id: A, title: 'Nile View Residence', city: 'Cairo, Egypt', price_pi: 120, photos: [] } }
 ];
 const companyData = {
-  company: { uid: 'u1', name: 'Nile Realty', verified: false, holder: 'nile' },
+  company: { uid: 'u1', name: 'Nile Realty', holder: 'nile' },
   members: [
     { uid: 'u2', username: 'omar', role: 'member', joined: '2026-12-05T09:00:00Z', posted: 2 },
     { uid: 'u3', username: 'kate', role: 'member', joined: '2026-12-07T12:00:00Z', posted: 1 }
   ],
   listings: [
-    L(A, 'Nile View Residence', 'Cairo, Egypt', 'apt', 120, 3, 2, 180, 'active', { verified: true, posted_by: 'u2', posted_by_name: 'omar', reservations: [{ id: 'r1', buyer: 'kate', created_at: '2026-12-10T09:12:00Z' }] }),
+    L(A, 'Nile View Residence', 'Cairo, Egypt', 'apt', 120, 3, 2, 180, 'active', { posted_by: 'u2', posted_by_name: 'omar', reservations: [{ id: 'r1', buyer: 'kate', created_at: '2026-12-10T09:12:00Z' }] }),
     L(B, 'Palm Villa, New Cairo', 'Cairo, Egypt', 'villa', 480, 5, 4, 420, 'active', { posted_by: 'u3', posted_by_name: 'kate', reservations: [{ id: 'r3', buyer: 'hassan', created_at: '2026-12-12T11:05:00Z' }] }),
     L(C, 'Alexandria Corniche Flat', 'Alexandria, Egypt', 'apt', 95, 2, 1, 110, 'pending_payment', { posted_by: 'u2', posted_by_name: 'omar' })
   ],
@@ -47,10 +47,10 @@ const companyData = {
 };
 
 const profileFor = role => ({
-  buyer: { uid: 'u1', username: 'nile', role: 'buyer', account_role: 'buyer', company_name: null, company_verified: false, verified: false },
-  seller: { uid: 'u1', username: 'nile', role: 'seller', account_role: 'seller', company_name: null, company_verified: false, verified: false },
-  company: { uid: 'u1', username: 'nile', role: 'company', account_role: 'company', company_name: 'Nile Realty', company_verified: false, verified: false },
-  none: { uid: 'u1', username: 'nile', role: null, account_role: null, company_name: null, company_verified: false, verified: false }
+  buyer: { uid: 'u1', username: 'nile', role: 'buyer', account_role: 'buyer', company_name: null },
+  seller: { uid: 'u1', username: 'nile', role: 'seller', account_role: 'seller', company_name: null },
+  company: { uid: 'u1', username: 'nile', role: 'company', account_role: 'company', company_name: 'Nile Realty' },
+  none: { uid: 'u1', username: 'nile', role: null, account_role: null, company_name: null }
 }[role] || null);
 
 const json = (res, body, code = 200) => {
@@ -66,7 +66,7 @@ http.createServer((req, res) => {
 
   if (url.pathname === '/api/login') return json(res, { sessionToken: 'preview-session-0123456789', user: { uid: 'u1', username: 'nile' } });
   if (url.pathname === '/api/config') return json(res, { db: true, show_samples: false, reserve_pi: 5, listing_fee_pi: 1, sandbox: true, prices: {} });
-  if (url.pathname === '/api/me') return json(res, { profile: profileFor(role), company: role === 'company' ? { uid: 'u1', name: 'Nile Realty', verified: false, members: 2, listings: 3 } : null, memberships: [] });
+  if (url.pathname === '/api/me') return json(res, { profile: profileFor(role), company: role === 'company' ? { uid: 'u1', name: 'Nile Realty', members: 2, listings: 3 } : null, memberships: [] });
   if (url.pathname === '/api/listings') return json(res, { listings: sellerListings.filter(l => l.status === 'active') });
   if (url.pathname === '/api/my') return json(res, url.searchParams.get('what') === 'reservations' ? { reservations: buyerReservations } : { listings: role === 'seller' ? sellerListings : [] });
   if (url.pathname === '/api/company') return json(res, companyData);
