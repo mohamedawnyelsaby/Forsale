@@ -66,7 +66,8 @@ http.createServer((req, res) => {
 
   if (url.pathname === '/api/login') return json(res, { sessionToken: 'preview-session-0123456789', user: { uid: 'u1', username: 'nile' } });
   if (url.pathname === '/api/config') return json(res, { db: true, show_samples: false, reserve_pi: 5, listing_fee_pi: 1, sandbox: true, prices: {} });
-  if (url.pathname === '/api/me') return json(res, { profile: profileFor(role), company: role === 'company' ? { uid: 'u1', name: 'Nile Realty', members: 2, listings: 3 } : null, memberships: [] });
+  if (url.pathname === '/api/my' && url.searchParams.get('what') === 'me') return json(res, { profile: profileFor(role), company: role === 'company' ? { uid: 'u1', name: 'Nile Realty', members: 2, listings: 3 } : null, memberships: [] });
+  if (url.pathname === '/api/my' && url.searchParams.get('what') === 'company') return json(res, companyData);
   if (url.pathname === '/api/listings') return json(res, { listings: sellerListings.filter(l => l.status === 'active') });
   if (url.pathname === '/api/my') return json(res, url.searchParams.get('what') === 'reservations' ? { reservations: buyerReservations } : { listings: role === 'seller' ? sellerListings : [] });
   if (url.pathname === '/api/company') return json(res, companyData);
