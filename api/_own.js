@@ -7,6 +7,11 @@ const { enc } = require('./_util');
 
 const ROLES = ['buyer', 'seller', 'company'];
 
+// The fixture accounts the preview demo writes. Their rows never belong in anything a visitor can see, whatever
+// their status, so the public listing queries exclude them at the query level rather than trusting a status.
+const DEMO_UIDS = ['demo_buyer', 'demo_seller', 'demo_company', 'demo_agent'];
+const NOT_DEMO = `owner_uid=not.in.(${DEMO_UIDS.join(',')})`;
+
 // isCompanyMember must be the answer for THIS listing's company_uid, not "member of some company".
 function canManage(user, listing, isCompanyMember) {
   if (!user || !listing) return false;
@@ -31,4 +36,4 @@ const isMember = async (db, companyUid, uid) => {
   return rows.length > 0;
 };
 
-module.exports = { ROLES, canManage, companyOf, isMember };
+module.exports = { ROLES, DEMO_UIDS, NOT_DEMO, canManage, companyOf, isMember };

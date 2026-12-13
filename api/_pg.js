@@ -61,17 +61,19 @@ function parseQuery(raw) {
 function where(filters, params) {
   if (!filters.length) return '';
   const parts = filters.map(([col, raw]) => {
-    const dot = raw.indexOf('.');
+    // "not.in.(a,b)" is the one negated operator the app uses; everything else is op.value
+    const negated = String(raw).startsWith('not.');
+    const dot = raw.indexOf('.', negated ? 4 : 0);
     if (dot < 0) fail(`filter ${col}=${raw}`);
-    const op = raw.slice(0, dot), value = raw.slice(dot + 1);
+    const op = (negated ? 'not.' : '') + raw.slice(negated ? 4 : 0, dot), value = raw.slice(dot + 1);
     if (op === 'eq') { params.push(value); return `t.${q(col)} = $${params.length}`; }
     if (op === 'neq') { params.push(value); return `t.${q(col)} <> $${params.length}`; }
     if (op === 'gte') { params.push(value); return `t.${q(col)} >= $${params.length}`; }
-    if (op === 'in') {
+    if (op === 'in' || op === 'not.in') {
       const m = /^\((.*)\)$/.exec(value);
       if (!m) fail(`in filter ${col}=${raw}`);
       params.push(m[1] ? m[1].split(',').map(s => s.trim()) : []);
-      return `t.${q(col)} = any($${params.length})`;
+      return op === 'in' ? `t.${q(col)} = any($${params.length})` : `t.${q(col)} <> all($${params.length})`;
     }
     return fail(`operator "${op}" on ${col}`);
   });

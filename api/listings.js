@@ -1,7 +1,7 @@
 const db = require('./_db');
 const { requireUser, optionalUser } = require('./_auth');
 const { wrap, httpErr, enc, UUID } = require('./_util');
-const { canManage, companyOf, isMember } = require('./_own');
+const { canManage, companyOf, isMember, NOT_DEMO } = require('./_own');
 
 const TYPES = ['apt', 'villa', 'com', 'land'];
 const AMENITIES = ['elev', 'sec', 'park', 'view', 'smart', 'pool', 'sea', 'garden', 'balc', 'ac', 'road', 'util'];
@@ -44,13 +44,14 @@ module.exports = wrap(async (req, res) => {
   if (req.method === 'GET') {
     if (id) {
       if (!UUID.test(id)) throw httpErr(400, 'invalid id');
-      const r = (await db.rest('GET', 'listings', { query: `id=eq.${id}&select=${FIELDS}` }))[0];
+      const r = (await db.rest('GET', 'listings', { query: `id=eq.${id}&${NOT_DEMO}&select=${FIELDS}` }))[0];
       if (!r) throw httpErr(404, 'not found');
       if (r.status !== 'active') { const u = await optionalUser(req); if (!u || u.uid !== r.owner_uid) throw httpErr(404, 'not found'); }
       return res.json(pub(r));
     }
     const limit = Math.min(Math.max(Number(req.query && req.query.limit) || 60, 1), 100);
-    const rows = await db.rest('GET', 'listings', { query: `status=eq.active&select=${FIELDS}&order=created_at.desc&limit=${limit}` });
+    // a demo fixture never reaches a visitor, even if someone flips its status: the filter is on the owner
+    const rows = await db.rest('GET', 'listings', { query: `status=eq.active&${NOT_DEMO}&select=${FIELDS}&order=created_at.desc&limit=${limit}` });
     res.setHeader('Cache-Control', 'public, s-maxage=20, stale-while-revalidate=60');
     return res.json({ listings: rows.map(pub) });
   }

@@ -372,10 +372,16 @@ const piReady=(async()=>{let c={};try{c=await (await fetch('/api/config')).json(
  try{if(window.Pi)await Promise.race([Promise.resolve(Pi.init({version:'2.0'})),new Promise(r=>setTimeout(r,4000))])}catch(e){} // sandbox is detected automatically; PI_SANDBOX only affects the server
  return c})();
 const fromDb=r=>({id:r.id,pal:seedOf(r.id)%6,ty:r.type,t:{en:r.title,ar:r.title},c:{en:r.city,ar:r.city},p:r.price_pi,b:r.beds,ba:r.baths,a:r.area,desc:r.description||'',am:r.amenities||[],photos:r.photos||[],seller:r.seller||'',db:true});
-async function reloadListings(){if(!CFG.db)return;try{const d=await api('/api/listings');L.length=0;if(CFG.samples)L.push(...SAMPLES);L.unshift(...d.listings.map(fromDb));render();if(!window.curPg)route()}catch(e){}}
+// The home page is never blank: whatever the database says - empty, unreachable, erroring - a visitor sees the
+// sample listings, marked as samples, and they cannot be reserved. Real listings come first when there are any.
+async function reloadListings(){
+ if(!CFG.db)return;
+ try{const d=await api('/api/listings'),real=(d&&d.listings||[]).map(fromDb);
+  L.length=0;L.push(...real);if(!real.length||CFG.samples)L.push(...SAMPLES);
+  render();if(!window.curPg)route();
+ }catch(e){if(!L.length){L.push(...SAMPLES);render()}}}
 piReady.then(c=>{CFG.reserve=c.reserve_pi||CFG.reserve;CFG.fee=c.listing_fee_pi||CFG.fee;CFG.db=!!c.db;CFG.samples=c.show_samples!==false;CFG.contact=c.contact_email||'';CFG.demo=!!c.demo;
  if(c.prices)SAMPLES.forEach(x=>{if(c.prices[x.id]!=null)x.p=c.prices[x.id]});
- if(CFG.db&&!CFG.samples)L.length=0;
  render();if(window.curPg)showPg(window.curPg);if(CFG.db)reloadListings()});
 const fmt2=n=>n.toLocaleString(lang==='ar'?'ar-EG':'en-US',{maximumFractionDigits:2});
 const fmt=n=>n.toLocaleString(lang==='ar'?'ar-EG':'en-US');

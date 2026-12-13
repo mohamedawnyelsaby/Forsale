@@ -1,6 +1,7 @@
 const db = require('./_db');
 const { wrap, httpErr } = require('./_util');
 const { issue, secret } = require('./_session');
+const { DEMO_UIDS } = require('./_own');
 const { PI } = require('./_pi');
 const APP_STUDIO_LOGIN = 'https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com/pi/auth/v1/login';
 
@@ -44,11 +45,11 @@ const originOf = req => {
    "production" on production ones: anywhere else - production, a laptop, a test - this branch refuses before it
    looks at the request, so the deployed app never offers another way in. */
 const DEMO_ACCOUNTS = {
-  buyer: { uid: 'demo_buyer', username: 'demo_buyer', role: 'buyer' },
-  seller: { uid: 'demo_seller', username: 'demo_seller', role: 'seller' },
-  company: { uid: 'demo_company', username: 'demo_company', role: 'company', company_name: 'Demo Realty' }
+  buyer: { uid: DEMO_UIDS[0], username: DEMO_UIDS[0], role: 'buyer' },
+  seller: { uid: DEMO_UIDS[1], username: DEMO_UIDS[1], role: 'seller' },
+  company: { uid: DEMO_UIDS[2], username: DEMO_UIDS[2], role: 'company', company_name: 'Demo Realty' }
 };
-const DEMO_MEMBER = { uid: 'demo_agent', username: 'demo_agent', role: 'seller' };
+const DEMO_MEMBER = { uid: DEMO_UIDS[3], username: DEMO_UIDS[3], role: 'seller' };
 // Every demo listing is deliberately NOT active: the preview and production share one database, and a fixture
 // listing that showed up in the public list could be reserved for real Pi by a stranger. Hidden, sold and
 // awaiting-payment still fill the dashboards, and none of them is reachable from the public list.

@@ -23,6 +23,7 @@ function fake(tables) {
     if (op === 'neq') return String(v) !== String(val);
     if (op === 'gte') return v != null && String(v) >= String(val);
     if (op === 'in') return val.includes(String(v));
+    if (op === 'not.in') return !val.includes(String(v));
     throw new Error('fake db: unsupported op ' + op);
   });
   const rest = async (method, table, { query = '', body, prefer } = {}) => {
@@ -32,7 +33,8 @@ function fake(tables) {
     const filters = [];
     for (const [k, v] of qs) {
       if (['select', 'order', 'limit', 'on_conflict'].includes(k)) continue;
-      const i = v.indexOf('.'), op = v.slice(0, i), val = v.slice(i + 1);
+      const neg = v.startsWith('not.'), i = v.indexOf('.', neg ? 4 : 0);
+      const op = (neg ? 'not.' : '') + v.slice(neg ? 4 : 0, i), val = v.slice(i + 1);
       if (op === 'in') { const m = /^\((.*)\)$/.exec(val); filters.push([k, 'in', m[1] ? m[1].split(',') : []]); }
       else filters.push([k, op, val]);
     }
@@ -354,4 +356,25 @@ test('company dashboard: team, who posted what, requests and counts', async () =
   d.getElementById('mName').value = 'kate';
   click(dash.querySelector('[data-act=addmember]')); await wait(120);
   assert.deepEqual(JSON.parse(calls.find(c => c.path === '/api/my' && c.method === 'POST').body), { action: 'team-add', username: 'kate' });
+});
+
+/* ---------- a demo fixture never reaches a visitor ---------- */
+test('the public list never shows a demo-owned listing, whatever its status', async () => {
+  const tables = base();
+  // an active listing owned by a demo account: the exact shape that leaked onto the live site
+  tables.listings.push({
+    id: '99999999-9999-4999-8999-999999999999', owner_uid: 'demo_seller', posted_by: 'demo_seller', company_uid: null,
+    status: 'active', title: 'Demo Flat', city: 'Cairo', type: 'apt', price_pi: 10, beds: 1, baths: 1, area: 40,
+    description: '', amenities: [], photos: [], created_at: '2026-12-13T22:00:00Z'
+  });
+  const db = fake(tables); const api = routes(db);
+  const list = await call(api.listings, { query: {} });
+  assert.equal(list.c, 200);
+  assert.deepEqual(list.body.listings.map(l => l.title).sort(), ['Other Co Flat', 'Solo Flat', 'Team Flat'], 'the real listings come back, the demo one does not');
+  const filter = db.calls.find(c => c.table === 'listings' && /not\.in/.test(c.query));
+  assert.ok(filter, 'the exclusion is in the query, not a filter after the fact');
+  assert.match(filter.query, /owner_uid=not\.in\.\(demo_buyer,demo_seller,demo_company,demo_agent\)/);
+
+  const direct = await call(api.listings, { query: { id: '99999999-9999-4999-8999-999999999999' } });
+  assert.equal(direct.c, 404, 'and it cannot be opened by id either');
 });

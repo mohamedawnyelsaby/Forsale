@@ -62,6 +62,23 @@ test('a link to a listing that is not in the first page still opens (fetched by 
   assert.equal(d.querySelector('#pg h1').textContent, 'Deep Link Home');
 });
 
+test('an empty database never leaves the home page blank, even with samples switched off', async () => {
+  const { d } = boot({ listings: [], samples: false }); await wait(400);
+  const cards = [...d.querySelectorAll('#grid .card')];
+  assert.equal(cards.length, 6, 'the six samples stand in');
+  assert.match(d.getElementById('grid').textContent, /Sample/, 'and they say what they are');
+  assert.match(d.querySelector('#browse .head').textContent, /Real properties are coming soon/);
+  assert.equal(cards[0].querySelector('.buybox'), null);
+});
+
+test('when a real listing exists the samples step aside if samples are off', async () => {
+  const { d } = boot({ listings: [row(ID1)], samples: false }); await wait(400);
+  const cards = [...d.querySelectorAll('#grid .card')];
+  assert.equal(cards.length, 1);
+  assert.match(cards[0].textContent, /Palm Residence/);
+  assert.doesNotMatch(d.getElementById('grid').textContent, /Skyline|Nile View/);
+});
+
 test('seller dashboard: statuses, buyers, pay to publish, hide/delete', async () => {
   const mine = [row(ID1, { reservations: [{ id: 'r1', buyer: 'bob', created_at: '2026-11-28T10:00:00Z' }] }), row(ID2, { status: 'pending_payment' })];
   const { d, click, payments, calls } = boot({ mine }); await wait(350);
