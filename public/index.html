@@ -422,7 +422,7 @@ function renderMap(r){
   let nudge=0;placed.forEach(q=>{if(Math.abs(q[0]-px)<7&&Math.abs(q[1]-py)<4)nudge+=22});
   if(nudge)b.style.marginTop=nudge+'px';
   placed.push([px,py]);
-  b.textContent=fmt(x.p)+' \u03c0';
+  b.dir='ltr';b.textContent=fmt(x.p)+' \u03c0';
   b.setAttribute('aria-label',x.t[lang]+' \u00b7 '+fmt(x.p)+' \u03c0');
   b.onclick=()=>{location.hash='p'+x.id};
   box.appendChild(b);
