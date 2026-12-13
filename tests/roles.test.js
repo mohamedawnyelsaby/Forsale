@@ -69,8 +69,9 @@ function fake(tables) {
 function routes(db) {
   const dbPath = require.resolve('../api/_db.js');
   require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: db, children: [], paths: [] };
-  for (const m of ['../api/listings.js', '../api/me.js', '../api/company.js']) delete require.cache[require.resolve(m)];
-  return { listings: require('../api/listings.js'), me: require('../api/me.js'), company: require('../api/company.js') };
+  for (const m of ['../api/listings.js', '../api/my.js']) delete require.cache[require.resolve(m)];
+  // one function carries the account, the company and the two dashboards (Vercel Hobby allows twelve functions)
+  return { listings: require('../api/listings.js'), my: require('../api/my.js') };
 }
 
 const res = () => {
@@ -168,21 +169,21 @@ test('creating a listing records who posted it and, for a company, which company
 
 test('choosing a role: only the three roles, and a company needs a name', async () => {
   const db = fake(base()); const api = routes(db);
-  const bad = await call(api.me, { method: 'POST', uid: U.stranger, body: { account_role: 'admin' } });
+  const bad = await call(api.my, { method: 'POST', uid: U.stranger, body: { action: 'role', account_role: 'admin' } });
   assert.equal(bad.c, 400);
-  const noName = await call(api.me, { method: 'POST', uid: U.stranger, body: { account_role: 'company' } });
+  const noName = await call(api.my, { method: 'POST', uid: U.stranger, body: { action: 'role', account_role: 'company' } });
   assert.equal(noName.c, 400);
-  const co = await call(api.me, { method: 'POST', uid: U.stranger, body: { account_role: 'company', company_name: '  Delta  Homes ' } });
+  const co = await call(api.my, { method: 'POST', uid: U.stranger, body: { action: 'role', account_role: 'company', company_name: '  Delta  Homes ' } });
   assert.equal(co.c, 200);
   assert.equal(co.body.profile.role, 'company');
   assert.equal(co.body.profile.company_name, 'Delta Homes');
-  const back = await call(api.me, { method: 'POST', uid: U.stranger, body: { account_role: 'buyer' } });
+  const back = await call(api.my, { method: 'POST', uid: U.stranger, body: { action: 'role', account_role: 'buyer' } });
   assert.equal(back.c, 200); assert.equal(back.body.profile.role, 'buyer');
 });
 
 test('a company with listings cannot drop the company role and orphan them', async () => {
   const db = fake(base()); const api = routes(db);
-  const r = await call(api.me, { method: 'POST', uid: U.company, body: { account_role: 'seller' } });
+  const r = await call(api.my, { method: 'POST', uid: U.company, body: { action: 'role', account_role: 'seller' } });
   assert.equal(r.c, 400);
   assert.equal(db.tables.profiles.find(p => p.pi_uid === U.company).account_role, 'company');
 });
@@ -190,28 +191,28 @@ test('a company with listings cannot drop the company role and orphan them', asy
 test('GET /api/me creates the profile on first entry and reports the role', async () => {
   const db = fake({ profiles: [], listings: [], company_members: [], reservations: [] });
   const api = routes(db);
-  const r = await call(api.me, { uid: 'u-new' });
+  const r = await call(api.my, { uid: 'u-new', query: { what: 'me' } });
   assert.equal(r.c, 200);
   assert.equal(r.body.profile.role, null);
   assert.equal(db.tables.profiles.length, 1);
-  const again = await call(api.me, { uid: 'u-new' });
+  const again = await call(api.my, { uid: 'u-new', query: { what: 'me' } });
   assert.equal(db.tables.profiles.length, 1, 'no second profile row');
   assert.equal(again.body.profile.role, null);
 });
 
 test('the team: only the company holder adds or removes, and a member cannot', async () => {
   const db = fake(base()); const api = routes(db);
-  const asMember = await call(api.company, { method: 'POST', uid: U.member, body: { action: 'add', username: 'stranger' } });
+  const asMember = await call(api.my, { method: 'POST', uid: U.member, body: { action: 'team-add', username: 'stranger' } });
   assert.equal(asMember.c, 403);
-  const asSeller = await call(api.company, { method: 'POST', uid: U.owner, body: { action: 'add', username: 'stranger' } });
+  const asSeller = await call(api.my, { method: 'POST', uid: U.owner, body: { action: 'team-add', username: 'stranger' } });
   assert.equal(asSeller.c, 403);
-  const added = await call(api.company, { method: 'POST', uid: U.company, body: { action: 'add', username: 'stranger' } });
+  const added = await call(api.my, { method: 'POST', uid: U.company, body: { action: 'team-add', username: 'stranger' } });
   assert.equal(added.c, 200);
   assert.deepEqual(added.body.members.map(m => m.username).sort(), ['member', 'stranger']);
   assert.equal(added.body.members.find(m => m.username === 'member').posted, 1, 'who posted what');
-  const twice = await call(api.company, { method: 'POST', uid: U.company, body: { action: 'add', username: 'stranger' } });
+  const twice = await call(api.my, { method: 'POST', uid: U.company, body: { action: 'team-add', username: 'stranger' } });
   assert.equal(twice.body.members.length, 2, 'adding twice is not two rows');
-  const removed = await call(api.company, { method: 'POST', uid: U.company, body: { action: 'remove', uid: U.stranger } });
+  const removed = await call(api.my, { method: 'POST', uid: U.company, body: { action: 'team-remove', uid: U.stranger } });
   assert.equal(removed.body.members.length, 1);
 });
 
@@ -219,7 +220,7 @@ test('the company snapshot holds every listing, the requests across them, and si
   const tables = base();
   tables.reservations = [{ id: 'r1', listing_id: '22222222-2222-4222-8222-222222222222', buyer_uid: U.stranger, status: 'paid', created_at: '2026-12-10T00:00:00Z', buyer: { username: 'stranger' } }];
   const db = fake(tables); const api = routes(db);
-  const r = await call(api.company, { uid: U.company });
+  const r = await call(api.my, { uid: U.company, query: { what: 'company' } });
   assert.equal(r.c, 200);
   assert.equal(r.body.company.name, 'Nile Realty');
   assert.equal('verified' in r.body.company, false, 'the company snapshot grades nothing');
@@ -232,18 +233,18 @@ test('the company snapshot holds every listing, the requests across them, and si
 
 test('a member reads the company they belong to, and a stranger reads nothing', async () => {
   const db = fake(base()); const api = routes(db);
-  const mate = await call(api.company, { uid: U.member });
+  const mate = await call(api.my, { uid: U.member, query: { what: 'company' } });
   assert.equal(mate.c, 200); assert.equal(mate.body.company.name, 'Nile Realty');
-  const stranger = await call(api.company, { uid: U.stranger });
+  const stranger = await call(api.my, { uid: U.stranger, query: { what: 'company' } });
   assert.equal(stranger.c, 200); assert.equal(stranger.body.company, null);
   assert.equal(stranger.body.listings.length, 0);
 });
 
 test('every route here needs a session', async () => {
   const db = fake(base()); const api = routes(db);
-  for (const h of [api.me, api.company]) {
-    const r = await call(h, { uid: null });
-    assert.equal(r.c, 401, h.name || 'route');
+  for (const what of ['me', 'company', 'listings', 'reservations']) {
+    const r = await call(api.my, { uid: null, query: { what } });
+    assert.equal(r.c, 401, what);
   }
   const r = await call(api.listings, { method: 'PATCH', uid: null, query: { id: '11111111-1111-4111-8111-111111111111' }, body: { status: 'hidden' } });
   assert.equal(r.c, 401);
@@ -270,10 +271,13 @@ function page({ profile = null, company = null, companyData = null, reservations
       const ok = d => ({ ok: true, status: 200, json: async () => d });
       if (url.pathname === '/api/login') return ok({ sessionToken: 'tok-0123456789abcdef', user: { uid: 'u1', username: 'sally' } });
       if (url.pathname === '/api/config') return ok({ db: true, show_samples: false, reserve_pi: 5, listing_fee_pi: 1, prices: {} });
-      if (url.pathname === '/api/me') return ok(method === 'POST' ? { profile: { ...(profile || { uid: 'u1', username: 'sally' }), ...JSON.parse(o.body) } } : { profile, company, memberships: [] });
+      if (url.pathname === '/api/my' && (method === 'POST' || url.searchParams.get('what') === 'me')) {
+        if (method === 'POST') { const b = JSON.parse(o.body); return ok({ profile: { ...(profile || { uid: 'u1', username: 'sally' }), account_role: b.account_role, company_name: b.company_name } }); }
+        return ok({ profile, company, memberships: [] });
+      }
+      if (url.pathname === '/api/my' && url.searchParams.get('what') === 'company') return ok(companyData);
       if (url.pathname === '/api/listings') return ok({ listings });
       if (url.pathname === '/api/my') return ok(url.searchParams.get('what') === 'reservations' ? { reservations } : { listings: [] });
-      if (url.pathname === '/api/company') return ok(companyData);
       return ok({});
     };
     w.Pi = { init() {}, authenticate: async () => ({ accessToken: 'pi-access-0123456789', user: {} }), createPayment() {} };
@@ -290,8 +294,8 @@ test('first entry asks for a role, and the choice is sent to the server', async 
   assert.equal(dl.querySelectorAll('[data-role]').length, 3);
   click(dl.querySelector('[data-role=seller]'));
   click(dl.querySelector('#roleGo')); await wait(120);
-  const post = calls.find(c => c.path === '/api/me' && c.method === 'POST');
-  assert.deepEqual(JSON.parse(post.body), { account_role: 'seller' });
+  const post = calls.find(c => c.path === '/api/my' && c.method === 'POST');
+  assert.deepEqual(JSON.parse(post.body), { account_role: 'seller', action: 'role' });
   assert.equal(dl.hasAttribute('open'), false);
 });
 
@@ -303,10 +307,10 @@ test('the company role asks for a name and cannot be saved without one', async (
   click(dl.querySelector('[data-role=company]'));
   assert.equal(d.getElementById('coWrap').hidden, false);
   click(dl.querySelector('#roleGo')); await wait(60);
-  assert.equal(calls.some(c => c.path === '/api/me' && c.method === 'POST'), false, 'nothing sent without a name');
+  assert.equal(calls.some(c => c.path === '/api/my' && c.method === 'POST'), false, 'nothing sent without a name');
   d.getElementById('coName').value = 'Delta Homes';
   click(dl.querySelector('#roleGo')); await wait(120);
-  assert.deepEqual(JSON.parse(calls.find(c => c.path === '/api/me' && c.method === 'POST').body), { account_role: 'company', company_name: 'Delta Homes' });
+  assert.deepEqual(JSON.parse(calls.find(c => c.path === '/api/my' && c.method === 'POST').body), { account_role: 'company', company_name: 'Delta Homes', action: 'role' });
 });
 
 test('buyer dashboard: saved homes and the requests made', async () => {
@@ -345,9 +349,9 @@ test('company dashboard: team, who posted what, requests and counts', async () =
   assert.match(dash.textContent, /@omar/);
   assert.match(dash.textContent, /posted by @omar/);
   assert.match(dash.textContent, /@kate/);
-  assert.ok(calls.some(c => c.path === '/api/company'), 'the company view reads /api/company');
+  assert.ok(calls.some(c => c.path === '/api/my' && c.query.includes('what=company')), 'the company view reads /api/my?what=company');
   // adding a teammate goes through the same route the server guards
   d.getElementById('mName').value = 'kate';
   click(dash.querySelector('[data-act=addmember]')); await wait(120);
-  assert.deepEqual(JSON.parse(calls.find(c => c.path === '/api/company' && c.method === 'POST').body), { action: 'add', username: 'kate' });
+  assert.deepEqual(JSON.parse(calls.find(c => c.path === '/api/my' && c.method === 'POST').body), { action: 'team-add', username: 'kate' });
 });

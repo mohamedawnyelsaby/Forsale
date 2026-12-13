@@ -494,7 +494,7 @@ const resN=n=>`${n} ${n===1?T('resCount1'):T('resCount')}`;
 async function loadMe(){
  me={profile:null,company:null,memberships:[]};
  if(!CFG.db||!user)return me;
- try{const d=await api('/api/me');me={profile:(d&&d.profile)||null,company:(d&&d.company)||null,memberships:(d&&d.memberships)||[]}}catch(e){}
+ try{const d=await api('/api/my?what=me');me={profile:(d&&d.profile)||null,company:(d&&d.company)||null,memberships:(d&&d.memberships)||[]}}catch(e){}
  return me}
 
 let rolePick='';
@@ -516,7 +516,7 @@ async function saveRole(){
  const body={account_role:rolePick};
  if(rolePick==='company'){const n=(($('coName')&&$('coName').value)||'').trim();if(n.length<2||n.length>120)return toast(T('roleNeedName'));body.company_name=n}
  const go=$('roleGo');if(go)go.disabled=true;
- try{const r=await api('/api/me',{method:'POST',body});me.profile=r.profile;$('roled').close();toast(T('roleSaved'));
+ try{const r=await api('/api/my',{method:'POST',body:{...body,action:'role'}});me.profile=r.profile;$('roled').close();toast(T('roleSaved'));
   if(rolePick==='company')goDash();else if(location.hash==='#dash')openDash();}
  catch(e){toast(e.message||T('roleSavedErr'))}
  finally{if(go)go.disabled=false}}
@@ -533,7 +533,7 @@ async function openDash(){
  const el=$('dash');el.classList.add('on');document.body.style.overflow='hidden';
  el.innerHTML=`<div class="pgbar"><button class="ib" id="dBack" aria-label="${T('back')}">${lang==='ar'?'→':'←'}</button><b>${esc(dashTitle(role))}</b><button class="ncb" id="dRole" style="margin:0">${esc(myRole()?T('roleChange'):T('rolePick'))}</button>${role==='buyer'?'':`<button class="ncb" id="dAdd">${T('addl')}</button>`}</div><div class="dw"><p>${T('thinking')}</p></div>`;
  try{
-  if(role==='company'){const [co,mr]=await Promise.all([api('/api/company'),api('/api/my?what=reservations')]);dashData={role,co,rs:(mr&&mr.reservations)||[],ls:[]}}
+  if(role==='company'){const [co,mr]=await Promise.all([api('/api/my?what=company'),api('/api/my?what=reservations')]);dashData={role,co,rs:(mr&&mr.reservations)||[],ls:[]}}
   else if(role==='buyer'){const mr=await api('/api/my?what=reservations');dashData={role,co:null,rs:(mr&&mr.reservations)||[],ls:[]}}
   else{const [a,b]=await Promise.all([api('/api/my?what=listings'),api('/api/my?what=reservations')]);
    dashData={role,co:null,ls:((a&&a.listings)||[]).map(r=>({...fromDb(r),status:r.status,res:r.reservations||[]})),rs:(b&&b.reservations)||[]}}
@@ -591,8 +591,8 @@ $('dash').onclick=async e=>{
  const b=e.target.closest('[data-act]');if(!b)return;const act=b.dataset.act;
  if(act==='viewres'){window._fromCard=true;location.hash='p'+b.dataset.lid;return}
  if(act==='addmember'){const i=$('mName'),u=((i&&i.value)||'').trim().replace(/^@/,'');if(!u)return toast(T('teamPh'));
-  try{const r=await api('/api/company',{method:'POST',body:{action:'add',username:u}});dashData.co=r;renderDash();toast(T('teamAdded'))}catch(err){toast(err.message||T('err'))}return}
- if(act==='rmmember'){try{const r=await api('/api/company',{method:'POST',body:{action:'remove',uid:b.dataset.uid}});dashData.co=r;renderDash();toast(T('teamRemoved'))}catch(err){toast(err.message||T('err'))}return}
+  try{const r=await api('/api/my',{method:'POST',body:{action:'team-add',username:u}});dashData.co=r;renderDash();toast(T('teamAdded'))}catch(err){toast(err.message||T('err'))}return}
+ if(act==='rmmember'){try{const r=await api('/api/my',{method:'POST',body:{action:'team-remove',uid:b.dataset.uid}});dashData.co=r;renderDash();toast(T('teamRemoved'))}catch(err){toast(err.message||T('err'))}return}
  if(act==='view'&&b.dataset.lid){window._fromCard=true;location.hash='p'+b.dataset.lid;return}
  const row=b.closest('.dl'),id=row&&row.dataset.id,l=dashData.ls.find(x=>String(x.id)===id);if(!l)return;
  if(act==='view'){window._fromCard=true;location.hash='p'+id;return}
