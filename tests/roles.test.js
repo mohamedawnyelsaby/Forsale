@@ -8,6 +8,7 @@ const test = require('node:test'), assert = require('node:assert/strict');
 process.env.SESSION_SECRET = 'test-secret-for-roles';
 const { canManage, companyOf, ROLES } = require('../api/_own.js');
 const { issue } = require('../api/_session.js');
+const { translate } = require('../api/_pg.js');
 
 const U = { owner: 'u-owner', member: 'u-member', stranger: 'u-stranger', other: 'u-other', company: 'u-company' };
 const bearer = uid => 'Bearer ' + issue({ uid, username: uid.replace('u-', '') });
@@ -216,6 +217,13 @@ test('the team: only the company holder adds or removes, and a member cannot', a
   assert.equal(twice.body.members.length, 2, 'adding twice is not two rows');
   const removed = await call(api.my, { method: 'POST', uid: U.company, body: { action: 'team-remove', uid: U.stranger } });
   assert.equal(removed.body.members.length, 1);
+  // The fake above only records the call, so a route that speaks a dialect the real translator cannot express
+  // would still pass. Run the exact call the route made through the real translator and require real SQL.
+  const del = db.calls.filter(c => c.method === 'DELETE' && c.table === 'company_members').pop();
+  assert.ok(del, 'team-remove really deletes through the data layer');
+  const sql = translate('DELETE', del.table, { query: del.query });
+  assert.match(sql.text, /^delete from "company_members"/);
+  assert.deepEqual(sql.values, [U.company, U.stranger], 'both filters are parameters');
 });
 
 test('the company snapshot holds every listing, the requests across them, and simple counts', async () => {

@@ -101,7 +101,7 @@ test('it throws instead of guessing', () => {
     () => translate('GET', 'listings', { query: 'id=like.x' }),                        // unknown operator
     () => translate('GET', 'listings', { query: 'select=owner:agents(username)' }),     // unknown embed
     () => translate('GET', 'listings', { query: 'select=id', prefer: 'return=minimal' }),// unknown prefer token
-    () => translate('DELETE', 'listings', { query: 'id=eq.x' }),                        // unsupported method
+    () => translate('DELETE', 'listings', { query: '' }),                              // no filter: would empty the table
     () => translate('GET', 'listings', { query: 'id;drop=eq.x' }),                     // identifier injection
     () => translate('POST', 'listings', { body: { a: 1 }, prefer: 'resolution=ignore-duplicates,resolution=merge-duplicates' }),
     () => translate('PATCH', 'listings', { body: { status: 'active' } }),               // no filter: would touch every row
@@ -111,4 +111,19 @@ test('it throws instead of guessing', () => {
     () => translate('POST', 'profiles', { body: { username: 'x' }, prefer: 'resolution=merge-duplicates' }) // no pk, no target
   ];
   for (const run of cases) assert.throws(run, /query not supported/, String(run));
+});
+
+test('DELETE is supported, and refuses to run without a filter', () => {
+  const t = translate('DELETE', 'company_members', { query: 'company_uid=eq.c1&member_uid=eq.m1' });
+  assert.equal(t.text.replace(/\s+/g, ' ').trim(), 'delete from "company_members" t where t."company_uid" = $1 and t."member_uid" = $2');
+  assert.deepEqual(t.values, ['c1', 'm1'], 'values are parameters, never inlined');
+  assert.equal(t.rows, 'never');
+  assert.throws(() => translate('DELETE', 'company_members', {}), /query not supported/);
+});
+
+test('DELETE can return the removed rows when asked, and refuses a body', () => {
+  const t = translate('DELETE', 'company_members', { query: 'company_uid=eq.c1', prefer: 'return=representation' });
+  assert.match(t.text, /returning \*$/);
+  assert.equal(t.rows, 'always');
+  assert.throws(() => translate('DELETE', 'company_members', { query: 'company_uid=eq.c1', body: { a: 1 } }), /query not supported/);
 });

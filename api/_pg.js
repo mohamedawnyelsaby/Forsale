@@ -174,6 +174,15 @@ function translate(method, table, { query = '', body, prefer } = {}) {
     return { text, values: params, rows: representation ? 'always' : 'never' };
   }
 
+  if (M === 'DELETE') {
+    // Same safety rule as PATCH: an unfiltered delete would empty the table, so it is refused here rather
+    // than trusted to the caller. Values stay parameters; nothing is interpolated.
+    if (body !== undefined) fail('DELETE with a body');
+    if (!parsed.filters.length) fail('DELETE without a filter would empty the table');
+    const text = `delete from ${q(name)} t` + where(parsed.filters, params) + (representation ? ' returning *' : '');
+    return { text, values: params, rows: representation ? 'always' : 'never' };
+  }
+
   return fail(`method "${method}"`);
 }
 
