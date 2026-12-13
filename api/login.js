@@ -49,11 +49,14 @@ const DEMO_ACCOUNTS = {
   company: { uid: 'demo_company', username: 'demo_company', role: 'company', company_name: 'Demo Realty' }
 };
 const DEMO_MEMBER = { uid: 'demo_agent', username: 'demo_agent', role: 'seller' };
+// Every demo listing is deliberately NOT active: the preview and production share one database, and a fixture
+// listing that showed up in the public list could be reserved for real Pi by a stranger. Hidden, sold and
+// awaiting-payment still fill the dashboards, and none of them is reachable from the public list.
 const L = (id, owner, posted, company, title, city, type, price, beds, baths, area, status) =>
   ({ id, owner_uid: owner, posted_by: posted, company_uid: company, title, city, type, price_pi: price, beds, baths, area, status, description: '' });
 const DEMO_LISTINGS = [
-  L('d0000000-0000-4000-8000-000000000001', 'demo_seller', 'demo_seller', null, 'Nile View Residence', 'Cairo, Egypt', 'apt', 120, 3, 2, 180, 'active'),
-  L('d0000000-0000-4000-8000-000000000002', 'demo_company', 'demo_agent', 'demo_company', 'Palm Villa, New Cairo', 'Cairo, Egypt', 'villa', 480, 5, 4, 420, 'active'),
+  L('d0000000-0000-4000-8000-000000000001', 'demo_seller', 'demo_seller', null, 'Nile View Residence', 'Cairo, Egypt', 'apt', 120, 3, 2, 180, 'hidden'),
+  L('d0000000-0000-4000-8000-000000000002', 'demo_company', 'demo_agent', 'demo_company', 'Palm Villa, New Cairo', 'Cairo, Egypt', 'villa', 480, 5, 4, 420, 'sold'),
   L('d0000000-0000-4000-8000-000000000003', 'demo_company', 'demo_agent', 'demo_company', 'Alexandria Corniche Flat', 'Alexandria, Egypt', 'apt', 95, 2, 1, 110, 'pending_payment'),
   L('d0000000-0000-4000-8000-000000000004', 'demo_seller', 'demo_seller', null, 'Sheikh Zayed Office Floor', 'Giza, Egypt', 'com', 720, 0, 2, 340, 'sold')
 ];
