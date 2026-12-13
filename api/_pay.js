@@ -3,6 +3,15 @@ const { piFetch, piKey } = require('./_pi');
 const db = require('./_db');
 const { enc } = require('./_util');
 
+/* The preview stand-in for a payment. It exists so the demo can be watched end to end without Pi, and it is
+   fenced three ways: Vercel must report the preview environment, the caller's session must be one of the demo
+   accounts, and the payment id must carry the demo prefix. Anywhere else - production, a laptop, a test - the
+   request falls through to the real Pi path exactly as before. Nothing here invents an amount: the amount and
+   metadata the browser sends are validated by the same checks that validate a real payment. */
+const { DEMO_UIDS } = require('./_own');
+const demoMode = () => process.env.VERCEL_ENV === 'preview';
+const isDemoPayment = (id, user) => Boolean(demoMode() && user && DEMO_UIDS.includes(String(user.uid)) && /^demo_[\w-]{4,60}$/.test(String(id)));
+
 async function piPayment(id) {
   const r = await piFetch(`/payments/${id}`);
   if (!r.ok) throw Object.assign(new Error(`could not read payment from Pi (${r.status}) ${(await r.text().catch(() => '')).slice(0, 160)}`), { status: 502 });
@@ -66,4 +75,4 @@ async function reconcile(uid) {
     else if (p.status.cancelled || p.status.user_cancelled) await db.rest('PATCH', 'payments', { query: `pi_payment_id=eq.${enc(led.pi_payment_id)}`, body: { status: 'cancelled' } });
   }
 }
-module.exports = { piPayment, applyEffects, reconcile };
+module.exports = { piPayment, demoMode, isDemoPayment, applyEffects, reconcile };

@@ -1,5 +1,6 @@
 const { piFetch, validId, piKey } = require('../_pi');
-const { piPayment, applyEffects } = require('../_pay');
+const { piPayment, applyEffects, isDemoPayment } = require('../_pay');
+const { requireUser } = require('../_auth');
 const db = require('../_db');
 const { wrap, httpErr, enc } = require('../_util');
 
@@ -9,21 +10,30 @@ module.exports = wrap(async (req, res) => {
   if (!piKey()) throw httpErr(503, 'PI_NETWORK_API_KEY is not configured');
   const { paymentId, txid } = req.body || {};
   if (!validId(paymentId) || typeof txid !== 'string' || !/^[\w-]{6,200}$/.test(txid)) throw httpErr(400, 'invalid input');
-  const pay = await piPayment(paymentId);
-  if (!(pay.status && pay.status.developer_approved)) throw httpErr(400, 'payment was not approved');
+  const demo = /^demo_/.test(String(paymentId));
+  if (demo) {
+    // preview demo: the ledger row written at approve time is the whole truth, and the effect is applied as usual
+    const u = await requireUser(req);
+    if (!isDemoPayment(paymentId, u)) throw httpErr(404, 'not found');
+  } else {
+    const pay = await piPayment(paymentId);
+    if (!(pay.status && pay.status.developer_approved)) throw httpErr(400, 'payment was not approved');
+  }
 
   let led = null;
   if (db.configured()) {
     led = (await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(paymentId)}&select=*` }))[0];
     if (!led) throw httpErr(400, 'unknown payment');
-    if (led.uid !== String(pay.user_uid)) throw httpErr(400, 'payment does not belong to this user');
+    if (!demo && led.uid !== String(pay.user_uid)) throw httpErr(400, 'payment does not belong to this user');
     if (led.status === 'completed') return res.json({ ok: true, already: true });
   }
-  const r = await piFetch(`/payments/${paymentId}/complete`, { method: 'POST', body: JSON.stringify({ txid }) }, 10000);
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) { // it may already have been completed by an earlier attempt
-    const again = await piPayment(paymentId).catch(() => null);
-    if (!(again && again.status && again.status.developer_completed)) return res.status(r.status).json(d);
+  if (!demo) {
+    const r = await piFetch(`/payments/${paymentId}/complete`, { method: 'POST', body: JSON.stringify({ txid }) }, 10000);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { // it may already have been completed by an earlier attempt
+      const again = await piPayment(paymentId).catch(() => null);
+      if (!(again && again.status && again.status.developer_completed)) return res.status(r.status).json(d);
+    }
   }
   if (led) {
     const out = await applyEffects(led, txid);

@@ -91,3 +91,38 @@ test('/api/config tells the page whether the demo entry exists', () => {
   ({ config } = load(fakeDb()));
   assert.equal(get(config).body.demo, false);
 });
+
+/* ---------- the stand-in payment: preview only, and the real path untouched ---------- */
+function loadPay(db) {
+  const dbPath = require.resolve('../api/_db.js');
+  require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: db, children: [], paths: [] };
+  for (const m of ['../api/_pay.js', '../api/pi/approve.js', '../api/pi/complete.js']) delete require.cache[require.resolve(m)];
+  return { pay: require('../api/_pay.js'), approve: require('../api/pi/approve.js'), complete: require('../api/pi/complete.js') };
+}
+const bearer = uid => ({ authorization: 'Bearer ' + require('../api/_session.js').issue({ uid, username: uid }) });
+
+test('the demo payment is fenced: preview only, demo account only, demo id only', () => {
+  process.env.VERCEL_ENV = 'production';
+  let { pay } = loadPay(fakeDb());
+  assert.equal(pay.isDemoPayment('demo_abcd1234', { uid: 'demo_buyer' }), false, 'production refuses');
+  process.env.VERCEL_ENV = 'preview';
+  ({ pay } = loadPay(fakeDb()));
+  assert.equal(pay.isDemoPayment('demo_abcd1234', { uid: 'demo_buyer' }), true);
+  assert.equal(pay.isDemoPayment('demo_abcd1234', { uid: 'a_real_user' }), false, 'a real account cannot use it');
+  assert.equal(pay.isDemoPayment('pi_real_payment', { uid: 'demo_buyer' }), false, 'a real id is never treated as a demo');
+  delete process.env.VERCEL_ENV;
+  ({ pay } = loadPay(fakeDb()));
+  assert.equal(pay.isDemoPayment('demo_abcd1234', { uid: 'demo_buyer' }), false, 'no VERCEL_ENV is not preview');
+});
+
+test('in production a demo payment id is refused before Pi or the database is asked for anything', async () => {
+  process.env.VERCEL_ENV = 'production';
+  process.env.PI_API_KEY = 'k';
+  let piCalls = 0;
+  global.fetch = async () => { piCalls++; return { ok: true, status: 200, json: async () => ({}) }; };
+  const { approve } = loadPay(fakeDb());
+  const r = res();
+  await approve({ method: 'POST', url: '/api/pi/approve', body: { paymentId: 'demo_abcd1234', amount: 1, metadata: { type: 'listing' } }, headers: bearer('demo_buyer') }, r);
+  assert.ok(r.c >= 400, 'refused');
+  assert.equal(piCalls, 0, 'Pi was never called');
+});

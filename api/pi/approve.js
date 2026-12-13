@@ -1,6 +1,7 @@
 const { piFetch, validId, piKey } = require('../_pi');
 const { LISTINGS, LISTING_FEE, cfg } = require('../_data');
-const { piPayment } = require('../_pay');
+const { piPayment, isDemoPayment } = require('../_pay');
+const { requireUser } = require('../_auth');
 const db = require('../_db');
 const { wrap, httpErr, enc, UUID } = require('../_util');
 
@@ -25,7 +26,15 @@ module.exports = wrap(async (req, res) => {
   // Answered directly, not through wrap, so the reason reaches the page instead of a generic 500.
   if (!db.configured()) return res.status(503).json({ error: NO_DB, configured: false });
 
-  const pay = await piPayment(paymentId);
+  // preview demo: no Pi call, but the caller must be a demo account and every check below still runs
+  const demo = /^demo_/.test(String(paymentId));
+  const pay = demo
+    ? await (async () => {
+        const u = await requireUser(req);
+        if (!isDemoPayment(paymentId, u)) throw httpErr(404, 'not found');
+        return { amount: (req.body || {}).amount, user_uid: u.uid, metadata: (req.body || {}).metadata || {} };
+      })()
+    : await piPayment(paymentId);
   const m = pay.metadata || {}, amount = Number(pay.amount), uid = String(pay.user_uid || '');
   const bad = () => httpErr(400, 'amount does not match the expected Pi amount');
   const lid = m.listingId === undefined || m.listingId === null ? '' : String(m.listingId);
@@ -55,6 +64,7 @@ module.exports = wrap(async (req, res) => {
 
   // The ledger row is written before approval: if this write fails, the payment is never approved.
   await db.rest('POST', 'payments', { body: { pi_payment_id: paymentId, uid, kind, listing_ref: ref, amount, status: 'approved' }, prefer: 'resolution=ignore-duplicates' });
+  if (demo) return res.json({ ok: true, demo: true });   // nothing to approve at Pi: there is no Pi payment
   const r = await piFetch(`/payments/${paymentId}/approve`, { method: 'POST' });
   const out = await r.json().catch(() => ({}));
   if (!r.ok) console.error('[pi/approve] Pi refused to approve:', r.status, JSON.stringify(out).slice(0, 200));
