@@ -7,7 +7,6 @@ create table if not exists profiles (
   pi_uid     text primary key,
   username   text,
   role       text not null default 'user' check (role in ('user','agent','admin')),
-  verified   boolean not null default false,          -- set to true by you after checking the seller
   created_at timestamptz not null default now(),
   last_seen  timestamptz
 );
@@ -27,7 +26,6 @@ create table if not exists listings (
   photos      text[] not null default '{}',
   status      text not null default 'pending_payment'
               check (status in ('pending_payment','active','hidden','sold','deleted','flagged')),
-  verified    boolean not null default false,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
@@ -38,13 +36,18 @@ create table if not exists payments (
   pi_payment_id text primary key,
   uid           text not null,
   kind          text not null check (kind in ('listing_fee','reservation')),
-  listing_ref   text,                                   -- listing uuid, or 'sample:<n>' in the sandbox
+  listing_ref   text,                                   -- listing uuid
   amount        numeric not null,
-  status        text not null default 'approved' check (status in ('approved','completed','cancelled')),
+  status        text not null default 'approved' check (status in ('approved','completed','cancelled','unapplied')),
   txid          text,
+  note          text,                                   -- why an 'unapplied' payment needs a human: Pi took the money, the effect did not land
   created_at    timestamptz not null default now(),
   completed_at  timestamptz
 );
+-- Existing databases: widen the status check and add the note column (idempotent).
+alter table payments add column if not exists note text;
+alter table payments drop constraint if exists payments_status_check;
+alter table payments add constraint payments_status_check check (status in ('approved','completed','cancelled','unapplied'));
 
 create table if not exists reservations (
   id         uuid primary key default gen_random_uuid(),
@@ -78,3 +81,36 @@ alter table reservations enable row level security;
 -- Public bucket for listing photos (uploads happen only through the API).
 insert into storage.buckets (id, name, public) values ('listing-photos', 'listing-photos', true)
 on conflict (id) do nothing;
+
+/* ---------- Roles: buyer / seller / company (added with the three dashboards) ----------
+   profiles.role stays what it always was (the platform role: user, agent, admin). A person's own choice of how
+   they use Forsale lives in account_role, so an admin is still an admin whatever they picked. null means they
+   have not chosen yet: the app asks once, right after the first Pi sign-in.
+   A company is a profile with account_role = 'company'; company_members is its team, and a listing carries the
+   company uid in company_uid. A company is simply an account that lists properties under one name: there is no
+   verified flag anywhere, because Pi sign-in gives a uid and a username and nothing that could prove one. */
+alter table profiles add column if not exists account_role text;
+alter table profiles add column if not exists company_name text;
+alter table profiles drop constraint if exists profiles_account_role_check;
+alter table profiles add constraint profiles_account_role_check
+  check (account_role is null or account_role in ('buyer','seller','company'));
+alter table profiles drop constraint if exists profiles_company_name_check;
+alter table profiles add constraint profiles_company_name_check
+  check (company_name is null or char_length(company_name) between 2 and 120);
+
+create table if not exists company_members (
+  company_uid text not null references profiles(pi_uid),
+  member_uid  text not null references profiles(pi_uid),
+  role        text not null default 'member' check (role in ('owner','member')),
+  created_at  timestamptz not null default now(),
+  primary key (company_uid, member_uid)
+);
+create index if not exists company_members_member on company_members (member_uid);
+
+-- posted_by is the person who created the listing (a member of the company, or the owner themselves).
+-- No foreign keys on purpose: two references from listings to profiles would make the owner embed ambiguous.
+alter table listings add column if not exists posted_by text;
+alter table listings add column if not exists company_uid text;
+create index if not exists listings_company on listings (company_uid);
+
+alter table company_members enable row level security;

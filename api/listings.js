@@ -1,15 +1,16 @@
 const db = require('./_db');
 const { requireUser, optionalUser } = require('./_auth');
 const { wrap, httpErr, enc, UUID } = require('./_util');
+const { canManage, companyOf, isMember } = require('./_own');
 
 const TYPES = ['apt', 'villa', 'com', 'land'];
 const AMENITIES = ['elev', 'sec', 'park', 'view', 'smart', 'pool', 'sea', 'garden', 'balc', 'ac', 'road', 'util'];
-const FIELDS = 'id,owner_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,verified,created_at,owner:profiles(username,verified)';
+const FIELDS = 'id,owner_uid,posted_by,company_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,created_at,owner:profiles(username)';
 
 const pub = r => ({
   id: r.id, title: r.title, city: r.city, type: r.type, price_pi: Number(r.price_pi), beds: r.beds, baths: r.baths,
   area: Number(r.area), description: r.description, amenities: r.amenities || [], photos: r.photos || [], status: r.status,
-  verified: Boolean(r.verified || (r.owner && r.owner.verified)), seller: (r.owner && r.owner.username) || '', created_at: r.created_at
+  seller: (r.owner && r.owner.username) || '', created_at: r.created_at
 });
 
 function clean(b, uid, partial) {
@@ -62,15 +63,20 @@ module.exports = wrap(async (req, res) => {
     const recent = await db.rest('GET', 'listings', { query: `owner_uid=eq.${enc(user.uid)}&created_at=gte.${enc(since)}&select=id` });
     if (recent.length >= 20) throw httpErr(429, 'daily listing limit reached');
     await db.rest('POST', 'profiles', { body: { pi_uid: user.uid, username: user.username }, prefer: 'resolution=merge-duplicates' });
-    const row = (await db.rest('POST', 'listings', { body: { ...o, owner_uid: user.uid, status: 'pending_payment' }, prefer: 'return=representation' }))[0];
+    // a company account, or a member posting on its behalf, puts the listing under the company; everyone else
+    // keeps it personal. posted_by always records the person, so a company dashboard can say who posted what.
+    const company_uid = await companyOf(db, user.uid).catch(() => null);
+    const row = (await db.rest('POST', 'listings', { body: { ...o, owner_uid: user.uid, posted_by: user.uid, company_uid, status: 'pending_payment' }, prefer: 'return=representation' }))[0];
     return res.status(201).json(pub(row));
   }
 
   if (req.method === 'PATCH' || req.method === 'DELETE') {
     if (!UUID.test(String(id))) throw httpErr(400, 'invalid id');
-    const cur = (await db.rest('GET', 'listings', { query: `id=eq.${id}&select=id,owner_uid,status` }))[0];
+    const cur = (await db.rest('GET', 'listings', { query: `id=eq.${id}&select=id,owner_uid,company_uid,status` }))[0];
     if (!cur) throw httpErr(404, 'not found');
-    if (cur.owner_uid !== user.uid) throw httpErr(403, 'not your listing');
+    // the poster, or a member of the company that owns it. Nothing in the browser can widen this.
+    const member = cur.company_uid ? await isMember(db, cur.company_uid, user.uid) : false;
+    if (!canManage(user, cur, member)) throw httpErr(403, 'not your listing');
     const b = req.method === 'DELETE' ? { status: 'deleted' } : (req.body || {});
     const o = clean(b, user.uid, true);
     if (b.status !== undefined) {

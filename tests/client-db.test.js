@@ -7,9 +7,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const ID1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', ID2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const PHOTO = 'https://sb.test/storage/v1/object/public/listing-photos/u1/a.jpg';
 const row = (id, over = {}) => ({ id, title: 'Palm Residence', city: 'Alexandria, Egypt', type: 'apt', price_pi: 150, beds: 2, baths: 1, area: 95,
-  description: 'Nice flat\nSecond line', amenities: ['pool', 'sea'], photos: [PHOTO], status: 'active', verified: true, seller: 'olivia', ...over });
+  description: 'Nice flat\nSecond line', amenities: ['pool', 'sea'], photos: [PHOTO], status: 'active', seller: 'olivia', ...over });
 
-function boot({ listings = [row(ID1), row(ID2, { title: 'Garden Villa', verified: false, photos: [], type: 'villa', price_pi: 400 })], hash = '', samples = false, mine = [], piInit } = {}) {
+function boot({ listings = [row(ID1), row(ID2, { title: 'Garden Villa', photos: [], type: 'villa', price_pi: 400 })], hash = '', samples = false, mine = [], piInit } = {}) {
   const calls = [], payments = [];
   const w = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://x.test/' + hash, beforeParse(w) {
     w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
@@ -33,13 +33,13 @@ function boot({ listings = [row(ID1), row(ID2, { title: 'Garden Villa', verified
   return { w, d: w.document, calls, payments, click: el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })) };
 }
 
-test('shows database listings (no samples), real photo, verified badge', async () => {
+test('shows database listings (no samples) and the real photo', async () => {
   const { d } = boot(); await wait(350);
   const cards = [...d.querySelectorAll('#grid .card')];
   assert.equal(cards.length, 2);
-  assert.match(cards[0].textContent, /Palm Residence/); assert.match(cards[0].textContent, /Verified/);
+  assert.match(cards[0].textContent, /Palm Residence/); assert.doesNotMatch(cards[0].textContent, /Verified/);
   assert.equal(cards[0].querySelector('img').src, PHOTO);
-  assert.match(cards[1].textContent, /Listed/); assert.equal(cards[1].querySelector('img'), null);   // no photo -> illustration
+  assert.equal(cards[1].querySelector('img'), null);   // no photo -> illustration
   assert.doesNotMatch(d.getElementById('grid').textContent, /Skyline|Nile View/);                   // samples hidden
 });
 
@@ -135,4 +135,19 @@ test('a Pi.init that never answers does not freeze sign-in', async () => {
   const { d, click } = boot({ piInit: () => new Promise(() => {}) });
   await wait(300); click(d.getElementById('login')); await wait(4600);
   assert.equal(d.getElementById('login').textContent, '@sally');
+});
+
+test('a sample listing never offers a payable reservation', async () => {
+  const { d, click, payments } = boot({ samples: true }); await wait(400);
+  const card = [...d.querySelectorAll('#grid .card')].find(c => /Skyline Penthouse/.test(c.textContent));
+  assert.ok(card, 'the sample card is shown');
+  click(card); await wait(60);
+  const btn = d.querySelector('.buybox .btn');
+  assert.match(btn.textContent, /Sample listing/);          // not "Reserve in Pi"
+  assert.doesNotMatch(btn.textContent, /Reserve/);
+  click(btn); await wait(40);
+  assert.equal(payments.length, 0);                         // Pi.createPayment was never called
+  assert.match(d.getElementById('toast').textContent, /sample listing/i);
+  d.defaultView.buy('1'); await wait(20);                   // and the direct call is refused too
+  assert.equal(payments.length, 0);
 });

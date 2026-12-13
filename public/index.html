@@ -76,13 +76,12 @@ section{padding:84px 0}
 .chip{background:var(--surf);border:1px solid var(--line);border-radius:999px;padding:10px 18px;font-weight:500;color:var(--ink)}
 .chip.on{background:var(--btn);color:var(--btnink);border-color:transparent}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:26px}
+.badge{position:absolute;top:14px;inset-inline-start:14px;background:var(--glass);color:var(--ink);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:600}
 .card{background:var(--surf);border-radius:var(--r);overflow:hidden;border:1px solid var(--line);cursor:pointer;transition:.3s}
 .card:hover{transform:translateY(-6px);box-shadow:var(--sh)}
 .ph{position:relative;height:230px;overflow:hidden}
 .ph svg,.ph img{width:100%;height:100%;object-fit:cover;display:block;transition:.6s}
 .card:hover .ph svg,.card:hover .ph img{transform:scale(1.06)}
-.badge{position:absolute;top:14px;inset-inline-start:14px;background:var(--glass);color:var(--ink);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:600;display:flex;gap:6px;align-items:center}
-.badge:before{content:"✓";color:#fff;background:#0a7d54;width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:10px}
 .heart{position:absolute;top:12px;inset-inline-end:12px;width:38px;height:38px;border-radius:50%;background:var(--glass);font-size:18px;color:var(--mut)}
 .heart.on{color:#e11d48}
 .cb{padding:20px 22px 22px}
@@ -197,6 +196,30 @@ section{scroll-margin-top:76px}.chat{scroll-margin-top:86px}
 .fm textarea{border:1px solid var(--line);background:var(--surf);color:var(--ink);border-radius:14px;padding:13px 14px;font:inherit;width:100%;resize:vertical;outline:0}
 .mic{background:none;font-size:18px;padding:6px;color:var(--ink)}.sbar label{position:relative}.sbar .mic{position:absolute;inset-inline-end:8px;bottom:8px}.mic.rec{animation:pulse 1s infinite}@keyframes pulse{50%{opacity:.35}}
 .lw{position:relative}
+/* roles and the three dashboards */
+.rcard{display:block;width:100%;text-align:start;background:var(--sec);color:var(--ink);border:1.5px solid var(--line);border-radius:18px;padding:15px 16px;margin:10px 0}
+.rcard:hover{border-color:var(--gold)}
+.rcard.on{border-color:var(--gold);box-shadow:var(--sh)}
+.rcard b{display:block;font-size:16px;margin-bottom:3px}
+.rcard small{color:var(--mut);font-size:13px;line-height:1.5}
+.dhead{max-width:860px;margin:auto;padding:20px 16px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dhead h1{font-size:25px;line-height:1.15}
+.dstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,170px));gap:10px;max-width:860px;margin:16px auto 0;padding:0 16px}
+.dstat{background:var(--surf);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.dstat b{display:block;font-family:Fraunces,serif;font-size:24px;line-height:1.15}
+.dstat small{color:var(--mut);font-size:12px}
+.dsec{max-width:860px;margin:26px auto 10px;padding:0 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.dsec h2{font-size:20px;font-family:Fraunces,serif}.dw .dstats,.dw .dsec{padding:0;margin-inline:0}.dw .dstats{margin-top:4px}
+[dir=rtl] .dsec h2{font-family:Cairo,serif}
+.warn{background:var(--sec);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:11px 13px;font-size:13px;font-weight:600;line-height:1.55;max-width:860px;margin:14px auto 0}
+.mrow{display:flex;align-items:center;gap:12px;background:var(--surf);border:1px solid var(--line);border-radius:16px;padding:11px 14px;margin-bottom:10px}
+.mrow .av{width:34px;height:34px;border-radius:50%;background:var(--acc);color:var(--accink);display:grid;place-items:center;font-weight:800;font-size:14px;flex:none}
+.mrow b{font-size:14px}.mrow small{color:var(--mut);font-size:12px;display:block;margin-top:2px}
+.mrow .sp{margin-inline-start:auto;color:var(--mut);font-size:12px;font-weight:700;white-space:nowrap}.mrow>button{margin-inline-start:auto}
+.mrow button{background:var(--sec);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700}
+.addteam{display:flex;gap:8px;margin:6px 0 16px}
+.addteam input{flex:1;min-width:0;border:1px solid var(--line);background:var(--surf);color:var(--ink);border-radius:14px;padding:11px 13px;font:inherit;outline:0}
+.addteam button{background:var(--btn);color:var(--btnink);border-radius:14px;padding:0 18px;font-weight:700}
 </style>
 </head>
 <body>
@@ -225,7 +248,7 @@ section{scroll-margin-top:76px}.chat{scroll-margin-top:86px}
 </header>
 
 <section id="browse"><div class="wrap">
-  <div class="head"><div><h2 data-i="feat">Featured properties</h2><p data-i="featp">Sample listings — verified real properties are coming soon.</p></div>
+  <div class="head"><div><h2 data-i="feat">Featured properties</h2><p data-i="featp">Sample listings. Real properties are coming soon.</p></div>
   <div class="chips" id="chips"></div></div>
   <div class="bar2"><span id="count"></span><div id="favbar" class="favbar"></div><label class="sortl"><span data-i="sort">Sort</span> <select id="sort" aria-label="Sort"><option value="feat" data-i="sortF">Featured</option><option value="pa" data-i="sortA">Price: low to high</option><option value="pd" data-i="sortD">Price: high to low</option><option value="ar" data-i="sortM">Largest area</option></select></label><select id="bedsF" aria-label="Beds"></select></div>
   <div class="grid" id="grid"></div>
@@ -236,7 +259,7 @@ section{scroll-margin-top:76px}.chat{scroll-margin-top:86px}
   <div class="fg">
     <div class="f"><div class="ic">π</div><h3 data-i="f1t">Pay in Pi</h3><p data-i="f1">Settle purchases and listing fees in Pi — fast, borderless, no banks in the middle.</p></div>
     <div class="f"><div class="ic">✦</div><h3 data-i="f2t">Marwan, your AI advisor</h3><p data-i="f2">Describe your dream home in any language and get matched instantly.</p></div>
-    <div class="f"><div class="ic">✓</div><h3 data-i="f3t">Verified listings</h3><p data-i="f3">Every owner and agent will be identity-checked before a listing goes live.</p></div>
+    <div class="f"><div class="ic">🏠</div><h3 data-i="f3t">Listed by Pi accounts</h3><p data-i="f3">Every listing is posted from a signed-in Pi account, so you always see who put it up.</p></div>
   </div>
 </div></section>
 
@@ -260,6 +283,7 @@ section{scroll-margin-top:76px}.chat{scroll-margin-top:86px}
 <div id="dash" role="dialog" aria-modal="true" aria-label="My listings"></div><div id="lb" role="dialog" aria-modal="true" aria-label="Photo viewer"><button class="ib" id="lbx" style="top:16px;inset-inline-end:16px">✕</button><button class="ib" id="lbp" style="top:50%;inset-inline-start:12px">‹</button><button class="ib" id="lbn" style="top:50%;inset-inline-end:12px">›</button><div id="lbi"></div><div id="lbc"></div></div>
 <dialog id="askd" style="width:min(480px,94vw)"><button class="x" aria-label="Close" onclick="this.closest('dialog').close()">✕</button><div style="padding:24px 20px 8px"><div class="mwh"><span class="mwa">✦</span><div><b>Marwan</b><small id="askT"></small></div><button class="ncb" id="askNew" data-i="newchat" style="margin-inline-end:40px">New chat</button></div><div id="askLog" role="log" aria-live="polite"></div><div class="qs" id="askSug"></div></div><div class="in"><input type="text" id="askQ" maxlength="300"><button id="askSend" data-i="send">Send</button></div><div class="note" style="padding:0 20px 14px" id="askD"></div></dialog>
 <dialog id="acc" style="width:min(440px,94vw)"><button class="x" aria-label="Close" onclick="this.closest('dialog').close()">✕</button><div id="accb" style="padding:28px 24px"></div></dialog>
+<dialog id="roled" style="width:min(520px,94vw)"><button class="x" aria-label="Close" onclick="this.closest('dialog').close()">✕</button><div style="padding:26px 22px" id="roleb"></div></dialog>
 <dialog id="selld" style="width:min(460px,94vw)"><button class="x" aria-label="Close" onclick="this.closest('dialog').close()">✕</button><div style="padding:28px 24px"><h2 id="selT" style="font-size:26px;margin-bottom:6px" data-i="sell">Sell your property</h2><p id="selP" class="loc" style="margin-bottom:16px;line-height:1.6" data-i="sellp">Pay a 1 π listing fee to publish. Demo: your listing stays until you refresh the page.</p>
 <div class="fm"><input type="text" id="sT" data-ph="sT" placeholder="Title" maxlength="80"><input type="text" id="sC" data-ph="sC" placeholder="City, country" maxlength="80"><select id="sTy"><option value="apt" data-i="apt">Apartment</option><option value="villa" data-i="villa">Villa</option><option value="com" data-i="com">Commercial</option><option value="land" data-i="land">Land</option></select><input id="sP" type="number" inputmode="numeric" min="1" data-ph="sP" placeholder="Price in π">
 <div class="two"><input id="sB" type="number" min="0" data-ph="sB" placeholder="Beds"><input id="sBa" type="number" min="0" data-ph="sBa" placeholder="Baths"><input id="sA" type="number" min="0" data-ph="sA" placeholder="Area m²"></div>
@@ -272,8 +296,8 @@ section{scroll-margin-top:76px}.chat{scroll-margin-top:86px}
 <script>
 const $=id=>document.getElementById(id);
 const I={
-en:{n1:'Properties',n2:'Why Forsale',n3:'Ask Marwan',login:'Connect Pi',eyebrow:'The global property marketplace',h1:'Find your place <em>anywhere</em> on Earth.',sub:'Homes, villas and commercial spaces from around the world — reserve and pay in Pi.',where:'Where',wph:'City or country',type:'Type',any:'Any type',apt:'Apartment',villa:'Villa',com:'Commercial',land:'Land',budget:'Budget',anyp:'Any price',search:'Search',s1:'Pay in Pi',s2:'Property advisor',s3:'Two languages',feat:'Featured properties',featp:'Sample listings — verified real properties are coming soon.',all:'All',why:'Built for a borderless market',f1t:'Pay in Pi',f1:'Settle purchases and listing fees in Pi — fast, borderless, no banks in the middle.',f2t:'Marwan, your AI advisor',f2:'Describe your dream home in any language and get matched instantly.',f3t:'Verified listings',f3:'Every owner and agent will be identity-checked before a listing goes live.',aiE:'Meet Marwan',aiH:'Tell Marwan what you dream of. He’ll find it.',aiP:'Ask in plain language — budget, city, style. Our advisor compares listings and explains the trade-offs.',aiph:'Describe your dream home',send:'Send',t1:'Home',n4:'Sell',vfd:'Verified',listed:'Listed',unv:'Not verified yet',mine:'My listings',myres:'My reservations',addl:'Add listing',st_pending:'Awaiting payment',st_active:'Live',st_hidden:'Hidden',st_sold:'Sold',act_edit:'Edit',act_hide:'Hide',act_show:'Show',act_sold:'Mark sold',act_del:'Delete',act_pay:'Pay to publish',act_view:'View',confirmDel:'Delete this listing?',resCount:'reservations',noRes:'No reservations yet',noMine:'You have no listings yet.',noMyRes:'You have no reservations.',sD:'Description (optional)',sPh:'Photos (up to 10)',addPh:'+ Add photos',uploading:'Uploading…',photoFail:'Photo upload failed',saveCh:'Save changes',edTitle:'Edit listing',saved2:'Saved ✔',bedsAny:'Any beds',novoice:'Voice input is not supported here',reservedOk:'Reserved ✔ The seller can now see your reservation.',ownRes:'You cannot reserve your own listing.',dbsellp:'Add your property with photos. You pay a 1 π listing fee when you publish.',cover:'Tap a photo to make it the cover',dbOff:'This needs the database to be set up.',loadFail:'Could not load. Please try again.',noneDb:'No listings yet. Be the first to add one!',skip:'Skip to content',newchat:'New chat',newok:'New conversation started',showAll:'Show all',sort:'Sort',sortF:'Featured',sortA:'Price: low to high',sortD:'Price: high to low',sortM:'Largest area',signout:'Sign out',signedout:'Signed out',privacy:'Privacy',terms:'Terms',resFee:'Reservation fee:',resNote:'paid in Pi · the final price is agreed with the seller',slow:'Marwan is taking too long. Please try again.',askm:'Ask Marwan',askph:'Ask about this property',askhi:'Hi, I’m Marwan. Ask me anything about this property.',takeIntro:'Get a quick, balanced take from Marwan on this property.',takeBtn:'Get Marwan’s take',thinking:'Marwan is thinking…',advisor:'AI advisor',disc:'AI can make mistakes. Sample data.',q1:'Who is this property best for?',q2:'What are the pros and cons?',q3:'Compare it with the other listings',about:'About this property',feats:'Features',locn:'Location',mapsoon:'Interactive map coming soon',seller:'Listed by',sowner:'Sample owner',vsoon:'Verification coming soon',similar:'Similar properties',share:'Share',copied:'Link copied',contact:'Contact owner',ph_ext:'Exterior',ph_liv:'Living room',ph_kit:'Kitchen',ph_bed:'Bedroom',ph_bat:'Bathroom',ph_view:'View',ph_lobby:'Lobby',ph_aer:'Aerial',illus:'Illustrative images — real photos coming soon',noteS:'Sample listing: photos and details are illustrative.',back:'Back',guest:'Guest',conn:'Connected with Pi',notconn:'Not connected',saved:'Saved homes',sell:'Sell your property',lang:'Language',theme:'Theme',signin:'Connect Pi',close:'Close',sellp:'Pay a 1 π listing fee to publish. Demo: your listing stays until you refresh the page.',sT:'Title',sC:'City, country',sP:'Price in π',sB:'Beds',sBa:'Baths',sA:'Area m²',sGo:'Pay 1 π & publish',errF:'Please enter a title, city and a price.',pub:'Listing published ✔',soon:'Offers are coming soon.',demoBuy:'This is a demo listing — reservation is disabled.',t2:'Explore',t3:'Marwan',t4:'Saved',t5:'Account',nosaved:'No saved homes yet — tap ♥ on a listing.',hi:'Hi! I\'m Marwan, your Forsale advisor. What kind of place are you looking for?',s_1:'Villa by the sea',s_2:'Best value per m²',s_3:'Cheapest apartment',beds:'Beds',baths:'Baths',area:'m²',buy:'Reserve with Pi',offer:'Make an offer',none:'No properties match.',login1:'Connect Pi first (open in Pi Browser)',ok:'Done ✔',cancel:'Cancelled',err:'Something went wrong',verified:'Sample',report:'Report this listing',rptTitle:'Why are you reporting it?',rptSpam:'Spam',rptScam:'Scam or fraud',rptWrong:'Wrong information',rptOff:'Offensive content',rptOther:'Something else',rptCancel:'Close',rptThanks:'Thanks, we will review it',rptOwn:'You cannot report your own listing'},
-ar:{n1:'العقارات',n2:'لماذا Forsale',n3:'اسأل مروان',login:'اتصل بـ Pi',eyebrow:'سوق العقارات العالمي',h1:'اعثر على مكانك في <em>أي مكان</em> بالعالم.',sub:'منازل وفلل ومساحات تجارية من حول العالم، احجز وادفع بعملة Pi.',where:'الموقع',wph:'مدينة أو دولة',type:'النوع',any:'كل الأنواع',apt:'شقة',villa:'فيلا',com:'تجاري',land:'أرض',budget:'الميزانية',anyp:'أي سعر',search:'بحث',s1:'ادفع بـ Pi',s2:'مستشار عقاري',s3:'لغتان',feat:'عقارات مميزة',featp:'عقارات تجريبية، والعقارات الحقيقية الموثّقة قريبًا.',all:'الكل',why:'مصمم لسوق بلا حدود',f1t:'ادفع بعملة Pi',f1:'سدّد المشتريات ورسوم الإدراج بـ Pi، بسرعة وبدون حدود أو وسطاء بنكيين.',f2t:'مروان، مستشارك الذكي',f2:'صف منزل أحلامك بأي لغة واحصل على الترشيحات فورًا.',f3t:'إعلانات موثّقة',f3:'سيتم التحقق من هوية كل مالك ووسيط قبل نشر أي إعلان.',aiE:'تعرّف على مروان',aiH:'قل لمروان ما تحلم به، وهو يجده لك.',aiP:'اسأل بلغتك: الميزانية، المدينة، الطراز. المستشار يقارن العقارات ويشرح لك الفروقات.',aiph:'صف منزل أحلامك',send:'إرسال',t1:'الرئيسية',n4:'بيع',vfd:'موثّق',listed:'منشور',unv:'لم يتم التوثيق بعد',mine:'إعلاناتي',myres:'حجوزاتي',addl:'أضف إعلانًا',st_pending:'بانتظار الدفع',st_active:'منشور',st_hidden:'مخفي',st_sold:'مباع',act_edit:'تعديل',act_hide:'إخفاء',act_show:'إظهار',act_sold:'تم البيع',act_del:'حذف',act_pay:'ادفع للنشر',act_view:'عرض',confirmDel:'حذف هذا الإعلان؟',resCount:'حجوزات',noRes:'لا حجوزات بعد',noMine:'ليس لديك إعلانات بعد.',noMyRes:'ليس لديك حجوزات.',sD:'الوصف (اختياري)',sPh:'الصور (حتى 10)',addPh:'+ أضف صورًا',uploading:'جارٍ الرفع…',photoFail:'فشل رفع الصورة',saveCh:'حفظ التعديلات',edTitle:'تعديل الإعلان',saved2:'تم الحفظ ✔',bedsAny:'أي عدد غرف',novoice:'الإدخال الصوتي غير مدعوم هنا',reservedOk:'تم الحجز ✔ سيرى البائع حجزك.',ownRes:'لا يمكنك حجز إعلانك.',dbsellp:'أضف عقارك بالصور. تدفع رسم إدراج 1 π عند النشر.',cover:'اضغط على صورة لتصبح الغلاف',dbOff:'هذا يحتاج إعداد قاعدة البيانات.',loadFail:'تعذّر التحميل. حاول مرة أخرى.',noneDb:'لا توجد إعلانات بعد. كن أول من يضيف إعلانًا!',skip:'تخطَّ إلى المحتوى',newchat:'محادثة جديدة',newok:'بدأنا محادثة جديدة',showAll:'عرض الكل',sort:'ترتيب',sortF:'المميّزة',sortA:'السعر: الأقل أولًا',sortD:'السعر: الأعلى أولًا',sortM:'الأكبر مساحة',signout:'تسجيل الخروج',signedout:'تم تسجيل الخروج',privacy:'الخصوصية',terms:'الشروط',resFee:'رسم الحجز:',resNote:'يُدفع بـ Pi · والسعر النهائي يُتفق عليه مع البائع',slow:'مروان يستغرق وقتًا طويلًا. حاول مرة أخرى.',askm:'اسأل مروان',askph:'اسأل عن هذا العقار',askhi:'أهلًا، أنا مروان. اسألني عن هذا العقار.',takeIntro:'احصل على رأي مروان السريع والمتوازن في هذا العقار.',takeBtn:'اعرف رأي مروان',thinking:'مروان يفكّر…',advisor:'مستشار ذكي',disc:'قد يخطئ الذكاء الاصطناعي. بيانات تجريبية.',q1:'لمن يناسب هذا العقار؟',q2:'ما الإيجابيات والسلبيات؟',q3:'قارنه بالعقارات الأخرى',about:'عن العقار',feats:'المميزات',locn:'الموقع',mapsoon:'الخريطة التفاعلية قريبًا',seller:'المُعلِن',sowner:'مالك تجريبي',vsoon:'التحقق قريبًا',similar:'عقارات مشابهة',share:'مشاركة',copied:'تم نسخ الرابط',contact:'تواصل مع المالك',ph_ext:'الواجهة',ph_liv:'غرفة المعيشة',ph_kit:'المطبخ',ph_bed:'غرفة النوم',ph_bat:'الحمام',ph_view:'الإطلالة',ph_lobby:'المدخل',ph_aer:'منظر علوي',illus:'صور توضيحية — الصور الحقيقية قريبًا',noteS:'إعلان تجريبي: الصور والتفاصيل توضيحية.',back:'رجوع',guest:'زائر',conn:'متصل بـ Pi',notconn:'غير متصل',saved:'العقارات المحفوظة',sell:'بِع عقارك',lang:'اللغة',theme:'المظهر',signin:'اتصل بـ Pi',close:'إغلاق',sellp:'ادفع رسوم إدراج 1 π للنشر. تجريبي: يظهر إعلانك حتى تحدّث الصفحة.',sT:'العنوان',sC:'المدينة، الدولة',sP:'السعر بـ π',sB:'غرف',sBa:'حمامات',sA:'المساحة م²',sGo:'ادفع 1 π وانشر',errF:'اكتب العنوان والمدينة والسعر.',pub:'تم نشر الإعلان ✔',soon:'العروض قريبًا.',demoBuy:'إعلان تجريبي — الحجز غير متاح.',t2:'استكشف',t3:'مروان',t4:'المفضلة',t5:'حسابي',nosaved:'لا توجد عقارات محفوظة — اضغط ♥ على أي عقار.',hi:'أهلًا! أنا مروان، مستشارك في Forsale. ما نوع المكان الذي تبحث عنه؟',s_1:'فيلا على البحر',s_2:'أفضل سعر للمتر',s_3:'أرخص شقة',beds:'غرف',baths:'حمامات',area:'م²',buy:'احجز بـ Pi',offer:'قدّم عرضًا',none:'لا توجد نتائج.',login1:'اتصل بـ Pi أولًا (افتح من متصفح Pi)',ok:'تمت العملية ✔',cancel:'أُلغيت العملية',err:'حدث خطأ',verified:'تجريبي',report:'الإبلاغ عن هذا الإعلان',rptTitle:'ما سبب الإبلاغ؟',rptSpam:'محتوى مزعج',rptScam:'احتيال',rptWrong:'معلومات غير صحيحة',rptOff:'محتوى مسيء',rptOther:'سبب آخر',rptCancel:'إغلاق',rptThanks:'شكرًا، سنراجع البلاغ',rptOwn:'لا يمكنك الإبلاغ عن إعلانك'}};
+en:{n1:'Properties',n2:'Why Forsale',n3:'Ask Marwan',login:'Connect Pi',eyebrow:'The global property marketplace',h1:'Find your place <em>anywhere</em> on Earth.',sub:'Homes, villas and commercial spaces from around the world — reserve and pay in Pi.',where:'Where',wph:'City or country',type:'Type',any:'Any type',apt:'Apartment',villa:'Villa',com:'Commercial',land:'Land',budget:'Budget',anyp:'Any price',search:'Search',s1:'Pay in Pi',s2:'Property advisor',s3:'Two languages',feat:'Featured properties',featp:'Sample listings. Real properties are coming soon.',all:'All',why:'Built for a borderless market',f1t:'Pay in Pi',f1:'Settle purchases and listing fees in Pi — fast, borderless, no banks in the middle.',f2t:'Marwan, your AI advisor',f2:'Describe your dream home in any language and get matched instantly.',f3t:'Listed by Pi accounts',f3:'Every listing is posted from a signed-in Pi account, so you always see who put it up.',aiE:'Meet Marwan',aiH:'Tell Marwan what you dream of. He’ll find it.',aiP:'Ask in plain language — budget, city, style. Our advisor compares listings and explains the trade-offs.',aiph:'Describe your dream home',send:'Send',t1:'Home',n4:'Sell',mine:'My listings',myres:'My reservations',addl:'Add listing',st_pending:'Awaiting payment',st_active:'Live',st_hidden:'Hidden',st_sold:'Sold',act_edit:'Edit',act_hide:'Hide',act_show:'Show',act_sold:'Mark sold',act_del:'Delete',act_pay:'Pay to publish',act_view:'View',confirmDel:'Delete this listing?',resCount:'reservations',resCount1:'reservation',noRes:'No reservations yet',noMine:'You have no listings yet.',noMyRes:'You have no reservations.',sD:'Description (optional)',sPh:'Photos (up to 10)',addPh:'+ Add photos',uploading:'Uploading…',photoFail:'Photo upload failed',saveCh:'Save changes',edTitle:'Edit listing',saved2:'Saved ✔',bedsAny:'Any beds',novoice:'Voice input is not supported here',reservedOk:'Reserved ✔ The seller can now see your reservation.',ownRes:'You cannot reserve your own listing.',dbsellp:'Add your property with photos. You pay a 1 π listing fee when you publish.',cover:'Tap a photo to make it the cover',dbOff:'This needs the database to be set up.',loadFail:'Could not load. Please try again.',noneDb:'No listings yet. Be the first to add one!',skip:'Skip to content',newchat:'New chat',newok:'New conversation started',showAll:'Show all',sort:'Sort',sortF:'Featured',sortA:'Price: low to high',sortD:'Price: high to low',sortM:'Largest area',signout:'Sign out',signedout:'Signed out',privacy:'Privacy',terms:'Terms',resFee:'Reservation fee:',resNote:'paid in Pi · the final price is agreed with the seller',slow:'Marwan is taking too long. Please try again.',askm:'Ask Marwan',askph:'Ask about this property',askhi:'Hi, I’m Marwan. Ask me anything about this property.',takeIntro:'Get a quick, balanced take from Marwan on this property.',takeBtn:'Get Marwan’s take',thinking:'Marwan is thinking…',advisor:'AI advisor',disc:'AI can make mistakes. Sample data.',q1:'Who is this property best for?',q2:'What are the pros and cons?',q3:'Compare it with the other listings',about:'About this property',feats:'Features',locn:'Location',mapsoon:'Interactive map coming soon',seller:'Listed by',sowner:'Sample owner',similar:'Similar properties',share:'Share',copied:'Link copied',contact:'Contact owner',ph_ext:'Exterior',ph_liv:'Living room',ph_kit:'Kitchen',ph_bed:'Bedroom',ph_bat:'Bathroom',ph_view:'View',ph_lobby:'Lobby',ph_aer:'Aerial',illus:'Illustrative images — real photos coming soon',noteS:'Sample listing: photos and details are illustrative.',back:'Back',guest:'Guest',conn:'Connected with Pi',notconn:'Not connected',saved:'Saved homes',sell:'Sell your property',lang:'Language',theme:'Theme',signin:'Connect Pi',close:'Close',sellp:'Pay a 1 π listing fee to publish. Demo: your listing stays until you refresh the page.',sT:'Title',sC:'City, country',sP:'Price in π',sB:'Beds',sBa:'Baths',sA:'Area m²',sGo:'Pay 1 π & publish',errF:'Please enter a title, city and a price.',pub:'Listing published ✔',soon:'Offers are coming soon.',demoBuy:'This is a demo listing — reservation is disabled.',sampleBtn:'Sample listing',sampleBuy:'This is a sample listing, so it cannot be reserved. Real listings are coming soon.',sampleNote:'Illustrative listing. Reservations open when real listings go live.',sampleTag:'Sample',t2:'Explore',t3:'Marwan',t4:'Saved',t5:'Account',nosaved:'No saved homes yet — tap ♥ on a listing.',hi:'Hi! I\'m Marwan, your Forsale advisor. What kind of place are you looking for?',s_1:'Villa by the sea',s_2:'Best value per m²',s_3:'Cheapest apartment',beds:'Beds',baths:'Baths',area:'m²',buy:'Reserve with Pi',offer:'Make an offer',none:'No properties match.',login1:'Connect Pi first (open in Pi Browser)',ok:'Done ✔',cancel:'Cancelled',err:'Something went wrong',report:'Report this listing',rptTitle:'Why are you reporting it?',rptSpam:'Spam',rptScam:'Scam or fraud',rptWrong:'Wrong information',rptOff:'Offensive content',rptOther:'Something else',rptCancel:'Close',rptThanks:'Thanks, we will review it',rptOwn:'You cannot report your own listing',demoTitle:'Demo: look around as',demoBuyer:'Enter as a buyer',demoSeller:'Enter as a seller',demoCompany:'Enter as a company',demoNote:'A demo on a preview build only. No Pi sign-in, no payments, sample data.',demoOff:'Could not start the demo.',roleTitle:'How will you use Forsale?',roleSub:'Pick one now. You can change it later from your account.',roleBuyer:'I want to buy',roleBuyerD:'Save homes, reserve with Pi, and follow the requests you make.',roleSeller:'I am selling a property',roleSellerD:'List your property and answer the reservation requests on it.',roleCompany:'A real-estate company',roleCompanyD:'A team listing many properties under one name.',roleCoName:'Company name',roleCoPh:'e.g. Nile Realty',roleGo:'Continue',roleNeedName:'Enter the company name (2-120 characters).',roleSaved:'Role saved ✔',roleSavedErr:'Could not save the role.',roleLabel:'Role',roleChange:'Change role',rolePick:'Choose a role',rBuyer:'Buyer',rSeller:'Seller',rCompany:'Company',dash:'Dashboard',dashBuyer:'Buyer dashboard',dashSeller:'Seller dashboard',dashCompany:'Company dashboard',stats:'At a glance',savedHomes:'Saved homes',savedSearch:'Saved searches',savedSoon:'Saved searches arrive with search v2.',myReq:'My requests',noReq:'No requests yet.',reqCount:'requests',reqCount1:'request',buyerEmpty:'You have not reserved anything yet.',savedEmpty:'No saved homes yet — tap ♥ on a listing.',waiting:'Waiting on you',wNeedsPay:'awaiting payment',wNewReq:'reservations to answer',wNewReq1:'reservation to answer',allClear:'Nothing is waiting on you.',team:'Team',teamAdd:'Add a teammate',teamPh:'Their Pi username',teamAddBtn:'Add',teamAdded:'Teammate added ✔',teamRemoved:'Teammate removed',noTeam:'No teammates yet — you are listing on your own.',teamSelf:'You are the company.',teamUnknown:'That Pi user has not signed in to Forsale yet.',postedBy:'posted by',posts:'listings posted',posts1:'listing posted',mOwner:'owner',mMember:'member',coListings:'Company listings',coRequests:'Requests across the company',coNone:'No listings yet. Add the first one.',viewListing:'View',reqOn:'on',changeRoleWarn:'A company with listings or a team cannot switch away from the company role.'},
+ar:{n1:'العقارات',n2:'لماذا Forsale',n3:'اسأل مروان',login:'اتصل بـ Pi',eyebrow:'سوق العقارات العالمي',h1:'اعثر على مكانك في <em>أي مكان</em> بالعالم.',sub:'منازل وفلل ومساحات تجارية من حول العالم، احجز وادفع بعملة Pi.',where:'الموقع',wph:'مدينة أو دولة',type:'النوع',any:'كل الأنواع',apt:'شقة',villa:'فيلا',com:'تجاري',land:'أرض',budget:'الميزانية',anyp:'أي سعر',search:'بحث',s1:'ادفع بـ Pi',s2:'مستشار عقاري',s3:'لغتان',feat:'عقارات مميزة',featp:'عقارات تجريبية، والعقارات الحقيقية قريبًا.',all:'الكل',why:'مصمم لسوق بلا حدود',f1t:'ادفع بعملة Pi',f1:'سدّد المشتريات ورسوم الإدراج بـ Pi، بسرعة وبدون حدود أو وسطاء بنكيين.',f2t:'مروان، مستشارك الذكي',f2:'صف منزل أحلامك بأي لغة واحصل على الترشيحات فورًا.',f3t:'إعلانات من حسابات Pi',f3:'كل إعلان يُنشر من حساب Pi مسجّل الدخول، فتعرف دائمًا من نشره.',aiE:'تعرّف على مروان',aiH:'قل لمروان ما تحلم به، وهو يجده لك.',aiP:'اسأل بلغتك: الميزانية، المدينة، الطراز. المستشار يقارن العقارات ويشرح لك الفروقات.',aiph:'صف منزل أحلامك',send:'إرسال',t1:'الرئيسية',n4:'بيع',mine:'إعلاناتي',myres:'حجوزاتي',addl:'أضف إعلانًا',st_pending:'بانتظار الدفع',st_active:'منشور',st_hidden:'مخفي',st_sold:'مباع',act_edit:'تعديل',act_hide:'إخفاء',act_show:'إظهار',act_sold:'تم البيع',act_del:'حذف',act_pay:'ادفع للنشر',act_view:'عرض',confirmDel:'حذف هذا الإعلان؟',resCount:'حجوزات',resCount1:'حجز',noRes:'لا حجوزات بعد',noMine:'ليس لديك إعلانات بعد.',noMyRes:'ليس لديك حجوزات.',sD:'الوصف (اختياري)',sPh:'الصور (حتى 10)',addPh:'+ أضف صورًا',uploading:'جارٍ الرفع…',photoFail:'فشل رفع الصورة',saveCh:'حفظ التعديلات',edTitle:'تعديل الإعلان',saved2:'تم الحفظ ✔',bedsAny:'أي عدد غرف',novoice:'الإدخال الصوتي غير مدعوم هنا',reservedOk:'تم الحجز ✔ سيرى البائع حجزك.',ownRes:'لا يمكنك حجز إعلانك.',dbsellp:'أضف عقارك بالصور. تدفع رسم إدراج 1 π عند النشر.',cover:'اضغط على صورة لتصبح الغلاف',dbOff:'هذا يحتاج إعداد قاعدة البيانات.',loadFail:'تعذّر التحميل. حاول مرة أخرى.',noneDb:'لا توجد إعلانات بعد. كن أول من يضيف إعلانًا!',skip:'تخطَّ إلى المحتوى',newchat:'محادثة جديدة',newok:'بدأنا محادثة جديدة',showAll:'عرض الكل',sort:'ترتيب',sortF:'المميّزة',sortA:'السعر: الأقل أولًا',sortD:'السعر: الأعلى أولًا',sortM:'الأكبر مساحة',signout:'تسجيل الخروج',signedout:'تم تسجيل الخروج',privacy:'الخصوصية',terms:'الشروط',resFee:'رسم الحجز:',resNote:'يُدفع بـ Pi · والسعر النهائي يُتفق عليه مع البائع',slow:'مروان يستغرق وقتًا طويلًا. حاول مرة أخرى.',askm:'اسأل مروان',askph:'اسأل عن هذا العقار',askhi:'أهلًا، أنا مروان. اسألني عن هذا العقار.',takeIntro:'احصل على رأي مروان السريع والمتوازن في هذا العقار.',takeBtn:'اعرف رأي مروان',thinking:'مروان يفكّر…',advisor:'مستشار ذكي',disc:'قد يخطئ الذكاء الاصطناعي. بيانات تجريبية.',q1:'لمن يناسب هذا العقار؟',q2:'ما الإيجابيات والسلبيات؟',q3:'قارنه بالعقارات الأخرى',about:'عن العقار',feats:'المميزات',locn:'الموقع',mapsoon:'الخريطة التفاعلية قريبًا',seller:'المُعلِن',sowner:'مالك تجريبي',similar:'عقارات مشابهة',share:'مشاركة',copied:'تم نسخ الرابط',contact:'تواصل مع المالك',ph_ext:'الواجهة',ph_liv:'غرفة المعيشة',ph_kit:'المطبخ',ph_bed:'غرفة النوم',ph_bat:'الحمام',ph_view:'الإطلالة',ph_lobby:'المدخل',ph_aer:'منظر علوي',illus:'صور توضيحية — الصور الحقيقية قريبًا',noteS:'إعلان تجريبي: الصور والتفاصيل توضيحية.',back:'رجوع',guest:'زائر',conn:'متصل بـ Pi',notconn:'غير متصل',saved:'العقارات المحفوظة',sell:'بِع عقارك',lang:'اللغة',theme:'المظهر',signin:'اتصل بـ Pi',close:'إغلاق',sellp:'ادفع رسوم إدراج 1 π للنشر. تجريبي: يظهر إعلانك حتى تحدّث الصفحة.',sT:'العنوان',sC:'المدينة، الدولة',sP:'السعر بـ π',sB:'غرف',sBa:'حمامات',sA:'المساحة م²',sGo:'ادفع 1 π وانشر',errF:'اكتب العنوان والمدينة والسعر.',pub:'تم نشر الإعلان ✔',soon:'العروض قريبًا.',demoBuy:'إعلان تجريبي — الحجز غير متاح.',sampleBtn:'إعلان تجريبي',sampleBuy:'هذا إعلان تجريبي فلا يمكن حجزه. الإعلانات الحقيقية قريبًا.',sampleNote:'إعلان توضيحي. الحجز يفتح مع الإعلانات الحقيقية.',sampleTag:'تجريبي',t2:'استكشف',t3:'مروان',t4:'المفضلة',t5:'حسابي',nosaved:'لا توجد عقارات محفوظة — اضغط ♥ على أي عقار.',hi:'أهلًا! أنا مروان، مستشارك في Forsale. ما نوع المكان الذي تبحث عنه؟',s_1:'فيلا على البحر',s_2:'أفضل سعر للمتر',s_3:'أرخص شقة',beds:'غرف',baths:'حمامات',area:'م²',buy:'احجز بـ Pi',offer:'قدّم عرضًا',none:'لا توجد نتائج.',login1:'اتصل بـ Pi أولًا (افتح من متصفح Pi)',ok:'تمت العملية ✔',cancel:'أُلغيت العملية',err:'حدث خطأ',report:'الإبلاغ عن هذا الإعلان',rptTitle:'ما سبب الإبلاغ؟',rptSpam:'محتوى مزعج',rptScam:'احتيال',rptWrong:'معلومات غير صحيحة',rptOff:'محتوى مسيء',rptOther:'سبب آخر',rptCancel:'إغلاق',rptThanks:'شكرًا، سنراجع البلاغ',rptOwn:'لا يمكنك الإبلاغ عن إعلانك',demoTitle:'تجربة: تصفّح باسم',demoBuyer:'ادخل كمشترٍ',demoSeller:'ادخل كبائع',demoCompany:'ادخل كشركة',demoNote:'تجربة على نسخة المعاينة فقط. بدون تسجيل Pi وبدون مدفوعات، وبيانات تجريبية.',demoOff:'تعذّر بدء التجربة.',roleTitle:'كيف ستستخدم Forsale؟',roleSub:'اختر الآن، ويمكنك تغييره لاحقًا من حسابك.',roleBuyer:'أريد الشراء',roleBuyerD:'احفظ العقارات، احجز بـ Pi، وتابع طلباتك.',roleSeller:'أبيع عقارًا',roleSellerD:'أضف عقارك وتابع طلبات الحجز عليه.',roleCompany:'شركة عقارات',roleCompanyD:'فريق ينشر عدة عقارات باسم واحد.',roleCoName:'اسم الشركة',roleCoPh:'مثال: نايل للعقارات',roleGo:'متابعة',roleNeedName:'اكتب اسم الشركة (٢ إلى ١٢٠ حرفًا).',roleSaved:'تم حفظ الدور ✔',roleSavedErr:'تعذّر حفظ الدور.',roleLabel:'الدور',roleChange:'تغيير الدور',rolePick:'اختر دورًا',rBuyer:'مشترٍ',rSeller:'بائع',rCompany:'شركة',dash:'لوحة التحكم',dashBuyer:'لوحة المشتري',dashSeller:'لوحة البائع',dashCompany:'لوحة الشركة',stats:'نظرة سريعة',savedHomes:'العقارات المحفوظة',savedSearch:'عمليات البحث المحفوظة',savedSoon:'البحث المحفوظ يأتي مع النسخة الثانية من البحث.',myReq:'طلباتي',noReq:'لا طلبات بعد.',reqCount:'طلبات',reqCount1:'طلب',buyerEmpty:'لم تحجز شيئًا بعد.',savedEmpty:'لا عقارات محفوظة — اضغط ♥ على أي عقار.',waiting:'بانتظارك',wNeedsPay:'بانتظار الدفع',wNewReq:'حجوزات تحتاج ردًا',wNewReq1:'حجز يحتاج ردًا',allClear:'لا شيء بانتظارك.',team:'الفريق',teamAdd:'أضف عضوًا',teamPh:'اسم المستخدم في Pi',teamAddBtn:'إضافة',teamAdded:'تمت الإضافة ✔',teamRemoved:'تمت الإزالة',noTeam:'لا أعضاء بعد — أنت تنشر وحدك.',teamSelf:'أنت الشركة.',teamUnknown:'هذا المستخدم لم يسجل الدخول إلى Forsale بعد.',postedBy:'نشره',posts:'إعلانات نشَرها',posts1:'إعلان نشَره',mOwner:'المالك',mMember:'عضو',coListings:'إعلانات الشركة',coRequests:'الطلبات على إعلانات الشركة',coNone:'لا إعلانات بعد. أضف الأول.',viewListing:'عرض',reqOn:'في',changeRoleWarn:'شركة لديها إعلانات أو فريق لا يمكنها تغيير دورها.'}};
 const ST={get(k,d){try{const v=localStorage.getItem(k);return v===null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 let lang=ST.get('fs-lang',(navigator.language||'').toLowerCase().startsWith('ar')?'ar':'en'),cat='',user=null,onlyFav=false,sortBy='feat';
 const chat={main:[],ask:[]}; // conversation memory sent to Marwan (kept in memory only, never stored)
@@ -337,7 +361,7 @@ function applyLang(){
 }
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtAI=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/(^|\n)\s*[-*•]\s+/g,'$1• ').replace(/\n/g,'<br>');
-const CFG={reserve:5,fee:1,db:false,samples:true,contact:''};
+const CFG={reserve:5,fee:1,db:false,samples:true,contact:'',demo:false};
 const A={token:null};
 async function api(path,o={}){const h={...(o.headers||{})};if(A.token)h.Authorization='Bearer '+A.token;if(o.body!==undefined&&!(o.body instanceof Blob)){h['Content-Type']='application/json'}
  const r=await fetch(path,{method:o.method||'GET',headers:h,body:o.body===undefined?undefined:(o.body instanceof Blob?o.body:JSON.stringify(o.body))});let d=null;try{d=await r.json()}catch(e){}
@@ -347,9 +371,9 @@ const piReady=(async()=>{let c={};try{c=await (await fetch('/api/config')).json(
  for(let i=0;i<100&&!window.Pi;i++)await new Promise(r=>setTimeout(r,50)); // the Pi SDK loads with defer
  try{if(window.Pi)await Promise.race([Promise.resolve(Pi.init({version:'2.0'})),new Promise(r=>setTimeout(r,4000))])}catch(e){} // sandbox is detected automatically; PI_SANDBOX only affects the server
  return c})();
-const fromDb=r=>({id:r.id,pal:seedOf(r.id)%6,ty:r.type,t:{en:r.title,ar:r.title},c:{en:r.city,ar:r.city},p:r.price_pi,b:r.beds,ba:r.baths,a:r.area,desc:r.description||'',am:r.amenities||[],photos:r.photos||[],verified:!!r.verified,seller:r.seller||'',db:true});
+const fromDb=r=>({id:r.id,pal:seedOf(r.id)%6,ty:r.type,t:{en:r.title,ar:r.title},c:{en:r.city,ar:r.city},p:r.price_pi,b:r.beds,ba:r.baths,a:r.area,desc:r.description||'',am:r.amenities||[],photos:r.photos||[],seller:r.seller||'',db:true});
 async function reloadListings(){if(!CFG.db)return;try{const d=await api('/api/listings');L.length=0;if(CFG.samples)L.push(...SAMPLES);L.unshift(...d.listings.map(fromDb));render();if(!window.curPg)route()}catch(e){}}
-piReady.then(c=>{CFG.reserve=c.reserve_pi||CFG.reserve;CFG.fee=c.listing_fee_pi||CFG.fee;CFG.db=!!c.db;CFG.samples=c.show_samples!==false;CFG.contact=c.contact_email||'';
+piReady.then(c=>{CFG.reserve=c.reserve_pi||CFG.reserve;CFG.fee=c.listing_fee_pi||CFG.fee;CFG.db=!!c.db;CFG.samples=c.show_samples!==false;CFG.contact=c.contact_email||'';CFG.demo=!!c.demo;
  if(c.prices)SAMPLES.forEach(x=>{if(c.prices[x.id]!=null)x.p=c.prices[x.id]});
  if(CFG.db&&!CFG.samples)L.length=0;
  render();if(window.curPg)showPg(window.curPg);if(CFG.db)reloadListings()});
@@ -358,7 +382,6 @@ const fmt=n=>n.toLocaleString(lang==='ar'?'ar-EG':'en-US');
 const priceTag=x=>`${fmt(x.p)} <span>π</span>`;
 const propLabel=n=>lang==='ar'?(n===1?'عقار':n===2?'عقاران':n<=10?'عقارات':'عقارًا'):(n===1?'property':'properties');
 function photoCount(x){return x.photos&&x.photos.length?x.photos.length:x.ty==='land'?3:x.ty==='com'?4:6}
-const badge=x=>x.db?(x.verified?T('vfd'):T('listed')):T('verified');
 function render(){
  const q=$('q').value.trim().toLowerCase(),t=$('t').value||cat,p=+$('p').value,beds=+$('bedsF').value||0;
  let r=L.filter(x=>(!q||(x.t.en+x.t.ar+x.c.en+x.c.ar).toLowerCase().includes(q))&&(!t||x.ty===t)&&(!p||x.p<=p)&&(!beds||x.b>=beds)&&(!onlyFav||isFav(x)));
@@ -366,7 +389,7 @@ function render(){
  $('count').textContent=r.length+' '+propLabel(r.length);
  $('favbar').innerHTML=onlyFav?`<span>♥ ${T('saved')}</span><button id="favAll">${T('showAll')}</button>`:'';
  if($('favAll'))$('favAll').onclick=()=>{onlyFav=false;mark('home');render()};
- $('grid').innerHTML=r.map(x=>{const p0=(x.photos&&x.photos[0])||x.photo;return `<article class="card" data-id="${esc(x.id)}" tabindex="0" aria-label="${esc(x.t[lang])}"><div class="ph">${p0?`<img src="${esc(p0)}" alt="${esc(x.t[lang])}" loading="lazy" onerror="this.outerHTML=window.scene(window.L.find(v=>String(v.id)==='${esc(x.id)}'))">`:scene(x)}<span class="badge">${badge(x)}</span><span class="pc">📷 ${photoCount(x)}</span><button class="heart ${isFav(x)?'on':''}" data-h="${esc(x.id)}" aria-label="${T('t4')}" aria-pressed="${isFav(x)}">♥</button></div>
+ $('grid').innerHTML=r.map(x=>{const p0=(x.photos&&x.photos[0])||x.photo;return `<article class="card" data-id="${esc(x.id)}" tabindex="0" aria-label="${esc(x.t[lang])}"><div class="ph">${p0?`<img src="${esc(p0)}" alt="${esc(x.t[lang])}" loading="lazy" onerror="this.outerHTML=window.scene(window.L.find(v=>String(v.id)==='${esc(x.id)}'))">`:scene(x)}${x.db?'':`<span class="badge">${esc(T('sampleTag'))}</span>`}<span class="pc">📷 ${photoCount(x)}</span><button class="heart ${isFav(x)?'on':''}" data-h="${esc(x.id)}" aria-label="${T('t4')}" aria-pressed="${isFav(x)}">♥</button></div>
  <div class="cb"><div class="price">${priceTag(x)}</div><h3>${esc(x.t[lang])}</h3><div class="loc">📍 ${esc(x.c[lang])}</div>
  <div class="spec"><span>🛏 ${x.b} ${T('beds')}</span><span>🛁 ${x.ba}</span><span>📐 ${fmt(x.a)} ${T('area')}</span></div></div></article>`}).join('')||`<p>${T(onlyFav?'nosaved':(CFG.db&&!CFG.samples&&!L.length?'noneDb':'none'))}</p>`;
 }
@@ -394,9 +417,10 @@ const onInc=p=>{const txid=p.transaction&&p.transaction.txid;return fetch(txid?'
 async function connect(silent){let st='sdk';try{if(!silent)toast('…');await piReady;if(!window.Pi)throw new Error('Pi SDK missing');st='auth';const a=await Promise.race([Pi.authenticate(['username','payments'],onInc),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),60000))]);
  st='login';const r=await fetch('/api/login',J({accessToken:a.accessToken}));if(!r.ok){let j=null;try{j=await r.json()}catch(e){}st='login '+r.status+(j&&j.upstream?' / upstream '+j.upstream:'');throw new Error('login '+r.status)}const d=await r.json();
  if(!d||!d.sessionToken||!d.user||!d.user.uid){st='login bad reply';throw new Error('bad reply')}
- user=d.user;A.token=d.sessionToken;ST.set('fs-auth','1');$('login').textContent='@'+user.username;if(!silent)toast('@'+user.username)}catch(e){if(!silent)toast(T('login1')+' ['+st+(st==='auth'?': '+String((e&&e.message)||e).slice(0,60):'')+']')}}
+ user=d.user;A.token=d.sessionToken;ST.set('fs-auth','1');$('login').textContent='@'+user.username;if(!silent)toast('@'+user.username);
+ if(CFG.db){await loadMe();if(needRole())openRolePicker()}}catch(e){if(!silent)toast(T('login1')+' ['+st+(st==='auth'?': '+String((e&&e.message)||e).slice(0,60):'')+']')}}
 $('login').onclick=()=>user?openAcc():connect(false);
-function signOut(){user=null;A.token=null;ST.del('fs-auth');$('login').textContent=T('login');toast(T('signedout'));if(window.curPg)showPg(window.curPg)}
+function signOut(){user=null;A.token=null;me={profile:null,company:null,memberships:[]};dashData={role:'seller',ls:[],rs:[],co:null};ST.del('fs-auth');$('login').textContent=T('login');toast(T('signedout'));if(window.curPg)showPg(window.curPg)}
 if(ST.get('fs-auth','')==='1')connect(true); // returning user: restore the session quietly
 function pay(amount,memo,meta,done,fail){
  if(!user)return toast(T('login1'));
@@ -412,7 +436,7 @@ window.report=id=>{
  o.onclick=async e=>{const b=e.target.closest('button'),bg=e.target===o;if(!b&&!bg)return;const r=b?b.dataset.r:'';o.remove();if(!r)return;
   try{await api('/api/report',{method:'POST',body:{listing_id:id,reason:r}});toast(T('rptThanks'))}catch(er){toast(er.status===400?T('rptOwn'):T('err'))}};
  document.body.appendChild(o)};
-window.buy=id=>{const x=findL(id);if(!x)return;if(x.demo)return toast(T('demoBuy'));if(x.db&&user&&x.seller===user.username)return toast(T('ownRes'));
+window.buy=id=>{const x=findL(id);if(!x)return;if(x.demo)return toast(T('demoBuy'));if(!x.db)return toast(T('sampleBuy'));if(x.db&&user&&x.seller===user.username)return toast(T('ownRes'));
  pay(CFG.reserve,'Reservation: '+x.t.en,{type:'reserve',listingId:String(id)},()=>{toast(T('reservedOk'));reloadListings()})};
 let ed={id:null,photos:[],busy:false};
 const AMK=['elev','sec','park','view','smart','pool','sea','garden','balc','ac','road','util'];
@@ -451,37 +475,137 @@ $('sGo').onclick=async()=>{if(ed.busy)return;
    pay(CFG.fee,'Listing fee',{type:'listing',listingId:c.id},()=>{toast(T('pub'));reloadListings()},()=>{window._fromDash=true;location.hash='dash'})}
  }catch(err){toast(err.message||T('err'))}finally{ed.busy=false;$('sGo').disabled=false}};
 
-/* ===== Seller dashboard ===== */
-let dashData={ls:[],rs:[]};
+/* ===== Dashboards: buyer, seller, company ===== */
+let dashData={role:'seller',ls:[],rs:[],co:null};
+let me={profile:null,company:null,memberships:[]};
 const STC={pending_payment:'pend',active:'live',hidden:'',sold:''},STK={pending_payment:'st_pending',active:'st_active',hidden:'st_hidden',sold:'st_sold'};
+const myRole=()=>((me.profile&&me.profile.account_role)||'');
+const needRole=()=>Boolean(me.profile)&&!myRole();
+const roleShort=()=>myRole()==='company'?T('rCompany'):myRole()==='buyer'?T('rBuyer'):myRole()==='seller'?T('rSeller'):'—';
+const dashTitle=r=>r==='company'?T('dashCompany'):r==='buyer'?T('dashBuyer'):T('dashSeller');
+const day=d=>new Date(d).toLocaleDateString(lang==='ar'?'ar-EG':'en-US');
+const stat=(n,l)=>`<div class="dstat"><b>${esc(String(n))}</b><small>${esc(l)}</small></div>`;
+const dsec=(t,right='')=>`<div class="dsec"><h2>${esc(t)}</h2>${right||''}</div>`;
+const empty=t=>`<p class="note" style="margin:4px 0 0">${esc(t)}</p>`;
+const resN=n=>`${n} ${n===1?T('resCount1'):T('resCount')}`;
+
+// The profile carries the role. The browser asks; the server decides and answers with what it stored.
+async function demoIn(role){
+ try{const d=await api('/api/login',{method:'POST',body:{demo:role}});
+  if(!d||!d.sessionToken||!d.user)throw new Error('no session');
+  user=d.user;A.token=d.sessionToken;ST.set('fs-auth','1');$('login').textContent='@'+user.username;
+  await loadMe();toast('@'+user.username);goDash();
+ }catch(e){toast(T('demoOff'))}}
+
+async function loadMe(){
+ me={profile:null,company:null,memberships:[]};
+ if(!CFG.db||!user)return me;
+ try{const d=await api('/api/my?what=me');me={profile:(d&&d.profile)||null,company:(d&&d.company)||null,memberships:(d&&d.memberships)||[]}}catch(e){}
+ return me}
+
+let rolePick='';
+function openRolePicker(cur){
+ if(!user)return toast(T('login1'));
+ rolePick=cur||myRole()||'';
+ const b=$('roleb'),card=(k,t,d)=>`<button type="button" class="rcard ${rolePick===k?'on':''}" data-role="${k}"><b>${esc(t)}</b><small>${esc(d)}</small></button>`;
+ b.innerHTML=`<h2 style="font-size:24px;margin-bottom:6px">${esc(T('roleTitle'))}</h2><p class="loc" style="margin-bottom:10px;line-height:1.6">${esc(T('roleSub'))}</p>
+ ${card('buyer',T('roleBuyer'),T('roleBuyerD'))}${card('seller',T('roleSeller'),T('roleSellerD'))}${card('company',T('roleCompany'),T('roleCompanyD'))}
+ <div id="coWrap" ${rolePick==='company'?'':'hidden'} style="margin-top:4px"><input id="coName" maxlength="120" placeholder="${esc(T('roleCoPh'))}" value="${esc((me.profile&&me.profile.company_name)||'')}" style="width:100%;border:1px solid var(--line);background:var(--surf);color:var(--ink);border-radius:14px;padding:12px 14px;font:inherit;outline:0"><div class="note" style="margin:6px 0 0">${esc(T('roleCoName'))}</div></div>
+ <button class="btn" id="roleGo" style="background:var(--btn);color:var(--btnink)">${esc(T('roleGo'))}</button>
+ ${myRole()?`<button class="btn" style="background:none;color:var(--mut)" onclick="this.closest('dialog').close()">${esc(T('close'))}</button>`:''}`;
+ b.querySelectorAll('[data-role]').forEach(el=>el.onclick=()=>{rolePick=el.dataset.role;b.querySelectorAll('[data-role]').forEach(x=>x.classList.toggle('on',x===el));$('coWrap').hidden=rolePick!=='company'});
+ b.querySelector('#roleGo').onclick=()=>saveRole();
+ $('roled').showModal()}
+
+async function saveRole(){
+ if(!rolePick)return;
+ const body={account_role:rolePick};
+ if(rolePick==='company'){const n=(($('coName')&&$('coName').value)||'').trim();if(n.length<2||n.length>120)return toast(T('roleNeedName'));body.company_name=n}
+ const go=$('roleGo');if(go)go.disabled=true;
+ try{const r=await api('/api/my',{method:'POST',body:{...body,action:'role'}});me.profile=r.profile;$('roled').close();toast(T('roleSaved'));
+  if(rolePick==='company')goDash();else if(location.hash==='#dash')openDash();}
+ catch(e){toast(e.message||T('roleSavedErr'))}
+ finally{if(go)go.disabled=false}}
+
 function goDash(){window._fromDash=true;location.hash='dash'}
 function closeDash(){$('dash').classList.remove('on');if(!window.curPg)document.body.style.overflow=''}
 function dashBack(){if(window._fromDash)history.back();else{history.replaceState(null,'',location.pathname+location.search);route()}}
+
 async function openDash(){
  if(!CFG.db)return toast(T('dbOff'));
  if(!user){await connect(false);if(!user){if(location.hash==='#dash')dashBack();return}}
+ if(!me.profile)await loadMe();
+ const role=myRole()||'seller';
  const el=$('dash');el.classList.add('on');document.body.style.overflow='hidden';
- el.innerHTML=`<div class="pgbar"><button class="ib" id="dBack" aria-label="${T('back')}">${lang==='ar'?'→':'←'}</button><b>${T('mine')}</b><button class="ncb" id="dAdd" style="margin:0">${T('addl')}</button></div><div class="dw"><p>${T('thinking')}</p></div>`;
- try{const [a,b]=await Promise.all([api('/api/my?what=listings'),api('/api/my?what=reservations')]);dashData={ls:a.listings.map(r=>({...fromDb(r),status:r.status,res:r.reservations||[]})),rs:b.reservations||[]};renderDash()}
- catch(e){el.querySelector('.dw').innerHTML=`<p>${esc(e.message||T('loadFail'))}</p>`}}
-function renderDash(){const {ls,rs}=dashData,el=$('dash').querySelector('.dw'),day=d=>new Date(d).toLocaleDateString(lang==='ar'?'ar-EG':'en-US');
- el.innerHTML=(ls.length?ls.map(l=>{const th=l.photos[0]?`<img src="${esc(l.photos[0])}" alt="">`:scene(l,160,120,'d'+String(l.id).replace(/\W/g,'')),pend=l.status==='pending_payment';
-  return `<div class="dl" data-id="${esc(l.id)}"><div class="th">${th}</div><div><b>${esc(l.t.en)}</b><div class="loc">📍 ${esc(l.c.en)} · ${fmt(l.p)} π</div><span class="chip2 ${STC[l.status]||''}">${T(STK[l.status])}</span> <span class="loc">${l.res.length} ${T('resCount')}</span>
+ el.innerHTML=`<div class="pgbar"><button class="ib" id="dBack" aria-label="${T('back')}">${lang==='ar'?'→':'←'}</button><b>${esc(dashTitle(role))}</b><button class="ncb" id="dRole" style="margin:0">${esc(myRole()?T('roleChange'):T('rolePick'))}</button>${role==='buyer'?'':`<button class="ncb" id="dAdd">${T('addl')}</button>`}</div><div class="dw"><p>${T('thinking')}</p></div>`;
+ try{
+  if(role==='company'){const [co,mr]=await Promise.all([api('/api/my?what=company'),api('/api/my?what=reservations')]);dashData={role,co,rs:(mr&&mr.reservations)||[],ls:[]}}
+  else if(role==='buyer'){const mr=await api('/api/my?what=reservations');dashData={role,co:null,rs:(mr&&mr.reservations)||[],ls:[]}}
+  else{const [a,b]=await Promise.all([api('/api/my?what=listings'),api('/api/my?what=reservations')]);
+   dashData={role,co:null,ls:((a&&a.listings)||[]).map(r=>({...fromDb(r),status:r.status,res:r.reservations||[]})),rs:(b&&b.reservations)||[]}}
+  renderDash();
+ }catch(e){el.querySelector('.dw').innerHTML=`<p>${esc(e.message||T('loadFail'))}</p>`}}
+
+function renderDash(){const {role,ls,rs,co}=dashData,el=$('dash').querySelector('.dw');
+ if(role==='company')return renderCompany(el,co,rs);
+ if(role==='buyer')return renderBuyer(el,rs);
+ return renderSeller(el,ls,rs)}
+
+/* seller: my listings and their state, who reserved each, and what is waiting on me */
+function renderSeller(el,ls,rs){
+ const pending=ls.filter(l=>l.status==='pending_payment').length,reqs=ls.reduce((n,l)=>n+l.res.length,0);
+ const wait=[pending?`${pending} ${T('wNeedsPay')}`:'',reqs?`${reqs} ${reqs===1?T('wNewReq1'):T('wNewReq')}`:''].filter(Boolean);
+ el.innerHTML=`<div class="dstats">${stat(ls.length,T('mine'))}${stat(ls.filter(l=>l.status==='active').length,T('st_active'))}${stat(reqs,T('resCount'))}${stat(pending,T('st_pending'))}</div>`
+ +(wait.length?`<div class="warn">${esc(T('waiting'))}: ${esc(wait.join(' · '))}</div>`:`<p class="note" style="margin:12px 0 0">${esc(T('allClear'))}</p>`)
+ +(ls.length?ls.map(l=>{const th=l.photos[0]?`<img src="${esc(l.photos[0])}" alt="">`:scene(l,160,120,'d'+String(l.id).replace(/\W/g,'')),pend=l.status==='pending_payment';
+  return `<div class="dl" data-id="${esc(l.id)}"><div class="th">${th}</div><div><b>${esc(l.t.en)}</b><div class="loc">📍 ${esc(l.c.en)} · ${fmt(l.p)} π</div><span class="chip2 ${STC[l.status]||''}">${T(STK[l.status])}</span> <span class="loc">${resN(l.res.length)}</span>
   ${l.res.length?`<div class="loc">${l.res.map(x=>'@'+esc(x.buyer||'?')).join(' · ')}</div>`:''}
   <div class="acts">${pend?`<button class="pri" data-act="pay">${T('act_pay')}</button>`:`<button data-act="view">${T('act_view')}</button>`}<button data-act="edit">${T('act_edit')}</button>${l.status==='active'?`<button data-act="hidden">${T('act_hide')}</button>`:l.status==='hidden'?`<button data-act="active">${T('act_show')}</button>`:''}${l.status==='active'||l.status==='hidden'?`<button data-act="sold">${T('act_sold')}</button>`:''}<button class="dng" data-act="deleted">${T('act_del')}</button></div></div></div>`}).join(''):`<p>${T('noMine')}</p>`)
- +`<h3 class="serif" style="font-size:24px;margin:28px 0 12px">${T('myres')}</h3>`+(rs.length?rs.map(r=>`<div class="dl"><div class="th">${r.listing&&r.listing.photos&&r.listing.photos[0]?`<img src="${esc(r.listing.photos[0])}" alt="">`:''}</div><div><b>${esc(r.listing?r.listing.title:'')}</b><div class="loc">📍 ${esc(r.listing?r.listing.city:'')} · ${day(r.created_at)}</div>${r.listing?`<div class="acts"><button data-act="viewres" data-lid="${esc(r.listing.id)}">${T('act_view')}</button></div>`:''}</div></div>`).join(''):`<p>${T('noMyRes')}</p>`)}
+ +`<h3 class="serif" style="font-size:24px;margin:28px 0 12px">${T('myres')}</h3>`+(rs.length?rs.map(r=>`<div class="dl"><div class="th">${r.listing&&r.listing.photos&&r.listing.photos[0]?`<img src="${esc(r.listing.photos[0])}" alt="">`:scene({id:r.listing?r.listing.id:'r',pal:2,ty:'apt'},160,120,'mr'+String(r.id).replace(/\W/g,''))}</div><div><b>${esc(r.listing?r.listing.title:'')}</b><div class="loc">📍 ${esc(r.listing?r.listing.city:'')} · ${day(r.created_at)}</div>${r.listing?`<div class="acts"><button data-act="viewres" data-lid="${esc(r.listing.id)}">${T('act_view')}</button></div>`:''}</div></div>`).join(''):`<p>${T('noMyRes')}</p>`)
+}
+
+/* buyer: saved homes, the requests made, and a place for saved searches when search v2 lands */
+function renderBuyer(el,rs){
+ const saved=L.filter(x=>isFav(x));
+ el.innerHTML=`<div class="dstats">${stat(favs.size,T('savedHomes'))}${stat(rs.length,T('myReq'))}</div>`
+ +dsec(T('savedHomes'))+(saved.length?saved.map(x=>`<div class="mrow"><div class="av">🏠</div><div><b>${esc(x.t[lang])}</b><small>📍 ${esc(x.c[lang])} · ${fmt(x.p)} π</small></div><button data-act="view" data-lid="${esc(x.id)}">${esc(T('viewListing'))}</button></div>`).join(''):empty(T('savedEmpty')))
+ +dsec(T('myReq'))+(rs.length?rs.map(r=>`<div class="mrow"><div class="av">π</div><div><b>${esc(r.listing?r.listing.title:'')}</b><small>📍 ${esc(r.listing?r.listing.city:'')} · ${day(r.created_at)}</small></div>${r.listing?`<button data-act="viewres" data-lid="${esc(r.listing.id)}">${esc(T('viewListing'))}</button>`:''}</div>`).join(''):empty(T('buyerEmpty')))
+ +dsec(T('savedSearch'))+empty(T('savedSoon'))
+}
+
+/* company: every listing the company owns, who posted what, the requests across them, simple counts */
+function renderCompany(el,co,rs){
+ if(!co||!co.company)return el.innerHTML=`<p class="note">${esc(T('loadFail'))}</p>`;
+ const holder=myRole()==='company',c=co.counts;
+ const team=co.members.length?co.members.map(m=>`<div class="mrow"><div class="av">${esc((m.username||'?').charAt(0).toUpperCase())}</div><div><b>@${esc(m.username||'?')}</b><small>${m.posted} ${esc(m.posted===1?T('posts1'):T('posts'))} · ${esc(m.role==='owner'?T('mOwner'):T('mMember'))}</small></div>${holder?`<button data-act="rmmember" data-uid="${esc(m.uid)}">✕</button>`:''}</div>`).join(''):empty(T('noTeam'));
+ const add=holder?`<div class="addteam"><input id="mName" maxlength="40" placeholder="${esc(T('teamPh'))}"><button data-act="addmember">${esc(T('teamAddBtn'))}</button></div>`:'';
+ const rows=co.listings.length?co.listings.map(l=>{const x={...fromDb(l),status:l.status,res:l.reservations||[]},th=x.photos[0]?`<img src="${esc(x.photos[0])}" alt="">`:scene(x,160,120,'c'+String(x.id).replace(/\W/g,'')),pend=x.status==='pending_payment';
+  return `<div class="dl" data-id="${esc(x.id)}"><div class="th">${th}</div><div><b>${esc(x.t.en)}</b><div class="loc">📍 ${esc(x.c.en)} · ${fmt(x.p)} π · ${esc(T('postedBy'))} @${esc(l.posted_by_name||'?')}</div><span class="chip2 ${STC[x.status]||''}">${T(STK[x.status])}</span> <span class="loc">${resN(x.res.length)}</span>
+  <div class="acts">${pend?`<button class="pri" data-act="pay">${T('act_pay')}</button>`:`<button data-act="view">${T('act_view')}</button>`}<button data-act="edit">${T('act_edit')}</button>${x.status==='active'?`<button data-act="hidden">${T('act_hide')}</button>`:x.status==='hidden'?`<button data-act="active">${T('act_show')}</button>`:''}<button class="dng" data-act="deleted">${T('act_del')}</button></div></div></div>`}).join(''):empty(T('coNone'));
+ const reqs=co.requests.length?co.requests.map(r=>`<div class="mrow"><div class="av">π</div><div><b>${esc(r.listing||'')}</b><small>@${esc(r.buyer||'?')} · ${day(r.created_at)}</small></div><button data-act="viewres" data-lid="${esc(r.listing_id)}">${esc(T('viewListing'))}</button></div>`).join(''):empty(T('noReq'));
+ el.innerHTML=`<div class="dhead" style="padding:0"><h1>${esc(co.company.name||T('dashCompany'))}</h1></div>`
+ +`<div class="dstats">${stat(c.listings,T('coListings'))}${stat(c.active,T('st_active'))}${stat(c.requests,c.requests===1?T('reqCount1'):T('reqCount'))}${stat(c.team,T('team'))}</div>`
+ +dsec(T('team'))+team+add
+ +dsec(T('coListings'))+rows
+ +dsec(T('coRequests'))+reqs
+}
+
 $('dash').onclick=async e=>{
  if(e.target.closest('#dBack'))return dashBack();
+ if(e.target.closest('#dRole'))return openRolePicker();
  if(e.target.closest('#dAdd'))return sellEntry();
  const b=e.target.closest('[data-act]');if(!b)return;const act=b.dataset.act;
  if(act==='viewres'){window._fromCard=true;location.hash='p'+b.dataset.lid;return}
+ if(act==='addmember'){const i=$('mName'),u=((i&&i.value)||'').trim().replace(/^@/,'');if(!u)return toast(T('teamPh'));
+  try{const r=await api('/api/my',{method:'POST',body:{action:'team-add',username:u}});dashData.co=r;renderDash();toast(T('teamAdded'))}catch(err){toast(err.message||T('err'))}return}
+ if(act==='rmmember'){try{const r=await api('/api/my',{method:'POST',body:{action:'team-remove',uid:b.dataset.uid}});dashData.co=r;renderDash();toast(T('teamRemoved'))}catch(err){toast(err.message||T('err'))}return}
+ if(act==='view'&&b.dataset.lid){window._fromCard=true;location.hash='p'+b.dataset.lid;return}
  const row=b.closest('.dl'),id=row&&row.dataset.id,l=dashData.ls.find(x=>String(x.id)===id);if(!l)return;
  if(act==='view'){window._fromCard=true;location.hash='p'+id;return}
  if(act==='edit')return openEditor(l);
  if(act==='pay')return pay(CFG.fee,'Listing fee',{type:'listing',listingId:id},()=>{toast(T('pub'));reloadListings();openDash()});
  if(act==='deleted'&&!confirm(T('confirmDel')))return;
  try{await api('/api/listings?id='+encodeURIComponent(id),{method:'PATCH',body:{status:act}});reloadListings();openDash()}catch(err){toast(err.message||T('err'))}};
-
 
 /* ===== Property details page ===== */
 const AMS={1:['elev','sec','park','view','smart'],2:['pool','sea','park','sec','garden','smart'],3:['elev','view','sec','park'],4:['elev','smart','balc'],5:['elev','park','sec','ac'],6:['road','util']};
@@ -511,22 +635,24 @@ addEventListener('keydown',e=>{if($('lb').classList.contains('on')){if(e.key==='
 function showPg(id){id=String(id);const x=findL(id);if(!x){if(CFG.db&&/^[0-9a-f-]{36}$/i.test(id)){api('/api/listings?id='+id).then(r=>{if(!findL(id))L.push(fromDb(r));showPg(id)}).catch(hidePg)}else hidePg();return}
  if(!window.curPg)window._lastFocus=document.activeElement;window.curPg=id;const ph=photosOf(x,'p'+id+'_'),n=ph.length,fav=favs.has(id),am=x.am||AMS[x.id]||[],sim=L.filter(v=>String(v.id)!==id).slice(0,3);lbList=photosOf(x,'q'+id+'_');
  const ppm=x.a?fmt2(Math.round(x.p/x.a*100)/100)+' π':'—',own=x.db?(x.seller?'@'+esc(x.seller):T('sowner')):(x.demo?'@'+esc(user?user.username:'you'):T('sowner'));
- const buy=`<button class="btn" style="background:var(--btn);color:var(--btnink)" onclick="buy('${id}')">π ${T('buy')} · ${CFG.reserve} π</button>`;
+ const buy=x.db?`<button class="btn" style="background:var(--btn);color:var(--btnink)" onclick="buy('${id}')">π ${T('buy')} · ${CFG.reserve} π</button>`
+  :`<button class="btn" id="sampleBtn" style="background:var(--sec);color:var(--mut)" aria-disabled="true">${T('sampleBtn')}</button>`;
  $('pg').innerHTML=`<div class="pgbar"><button class="ib" id="pgBack" aria-label="${T('back')}">${lang==='ar'?'→':'←'}</button><b>${esc(x.t[lang])}</b><button class="ib" id="pgShare" aria-label="${T('share')}">⤴</button><button class="ib ${fav?'on':''}" id="pgFav" aria-label="Save">♥</button></div>
  <div class="pgw"><div class="gal"><div class="cnt" id="cnt">1 / ${n}</div><button class="arr p" id="aP">‹</button><button class="arr n" id="aN">›</button><div class="trk" id="trk">${ph.map((p,i)=>`<div class="sl" data-i="${i}">${p.h}${p.lab?`<span>${p.lab}</span>`:''}</div>`).join('')}</div></div>
  <div class="thumbs" id="thumbs">${ph.map((p,i)=>`<button class="${i?'':'on'}" data-i="${i}">${p.h.replace(/id="([^"]+)"/g,'id="T$1"').replace(/url\(#([^)]+)\)/g,'url(#T$1)')}</button>`).join('')}</div>
  <div class="note">${x.photos&&x.photos.length?'':T('illus')}</div>
- <div class="pgcols"><div class="pgmain"><span class="badge" style="position:static;display:inline-flex">${badge(x)}</span><h1 style="margin-top:10px">${esc(x.t[lang])}</h1><div class="loc" style="margin-top:6px">📍 ${esc(x.c[lang])}</div>
+ <div class="pgcols"><div class="pgmain"><h1 style="margin-top:10px">${esc(x.t[lang])}</h1><div class="loc" style="margin-top:6px">📍 ${esc(x.c[lang])}</div>
  <div class="facts">${x.b?`<div><b>🛏 ${x.b}</b><small>${T('beds')}</small></div>`:''}${x.ba?`<div><b>🛁 ${x.ba}</b><small>${T('baths')}</small></div>`:''}<div><b>📐 ${fmt(x.a)}</b><small>${T('area')}</small></div><div><b>🏷 ${T(TYN[x.ty])}</b></div><div><b>${ppm}</b><small>/ ${T('area')}</small></div></div>
  <div class="mw"><div class="mwh"><span class="mwa">✦</span><div><b>Marwan</b><small>${T('advisor')}</small></div></div><div id="take"><p>${T('takeIntro')}</p><button class="btn" style="background:var(--btn);color:var(--btnink)" id="takeBtn">✦ ${T('takeBtn')}</button></div><div class="qs">${[1,2,3].map(n=>`<button class="mwq">${T('q'+n)}</button>`).join('')}</div></div>
  <h3>${T('about')}</h3><p>${x.desc?esc(x.desc).replace(/\n/g,'<br>'):desc(x)}</p>${x.db?'':`<p class="note">${T('noteS')}</p>`}
  ${am.length?`<h3>${T('feats')}</h3><div class="am">${am.map(a=>`<span>✓ ${AM[lang][a]}</span>`).join('')}</div>`:''}
  <h3>${T('locn')}</h3><div class="map"><svg viewBox="0 0 600 210" preserveAspectRatio="xMidYMid slice"><rect width="600" height="210" fill="#FFF4E6"/>${Array.from({length:10},(_,i)=>`<line x1="${i*70}" y1="0" x2="${i*70-60}" y2="210" stroke="#FFE2C4" stroke-width="10"/>`).join('')}<path d="M0 150 Q150 90 300 130 T600 90" stroke="#BFE6F0" stroke-width="26" fill="none"/><circle cx="300" cy="100" r="28" fill="#E55B00" opacity=".18"/><path d="M300 118 l-14 -26 a16 16 0 1 1 28 0z" fill="#E55B00"/><circle cx="300" cy="88" r="6" fill="#fff"/></svg><div>📍 ${esc(x.c[lang])} · ${T('mapsoon')}</div></div>
- <h3>${T('seller')}</h3><div class="owner"><div style="width:48px;height:48px;border-radius:50%;background:var(--acc);color:var(--accink);display:grid;place-items:center;font-weight:800">${x.db&&x.seller?esc(x.seller.charAt(0).toUpperCase()):(x.demo?'@':'S')}</div><div><b>${own}</b><div class="loc">${x.db?(x.verified?T('vfd'):T('unv')):T('vsoon')}</div></div></div></div>
- <aside class="pgside"><div class="buybox"><div class="price">${fmt(x.p)} <span>π</span></div>${buy}<div class="note" style="margin:8px 0 12px">${T('resFee')} ${CFG.reserve} π · ${T('resNote')}</div><button class="btn" style="background:var(--acc);color:var(--accink)" id="askBtn">✦ ${T('askm')}</button><button class="btn" style="background:var(--sec);color:var(--ink)" onclick="toast(T('soon'))">${T('offer')}</button><button class="btn" style="background:var(--sec);color:var(--ink)" onclick="toast(T('soon'))">${T('contact')}</button>${x.db?`<button class="btn" style="background:none;color:var(--mut);font-size:13px" onclick="report('${id}')">⚑ ${T('report')}</button>`:''}</div></aside></div>
+ <h3>${T('seller')}</h3><div class="owner"><div style="width:48px;height:48px;border-radius:50%;background:var(--acc);color:var(--accink);display:grid;place-items:center;font-weight:800">${x.db&&x.seller?esc(x.seller.charAt(0).toUpperCase()):(x.demo?'@':'S')}</div><div><b>${own}</b></div></div></div>
+ <aside class="pgside"><div class="buybox"><div class="price">${fmt(x.p)} <span>π</span></div>${buy}<div class="note" style="margin:8px 0 12px">${x.db?`${T('resFee')} ${CFG.reserve} π · ${T('resNote')}`:T('sampleNote')}</div><button class="btn" style="background:var(--acc);color:var(--accink)" id="askBtn">✦ ${T('askm')}</button><button class="btn" style="background:var(--sec);color:var(--ink)" onclick="toast(T('soon'))">${T('offer')}</button><button class="btn" style="background:var(--sec);color:var(--ink)" onclick="toast(T('soon'))">${T('contact')}</button>${x.db?`<button class="btn" style="background:none;color:var(--mut);font-size:13px" onclick="report('${id}')">⚑ ${T('report')}</button>`:''}</div></aside></div>
  <h3 class="serif" style="font-size:26px;margin:36px 0 14px">${T('similar')}</h3><div class="sim">${sim.map(v=>`<article class="card" data-id="${v.id}" tabindex="0" aria-label="${esc(v.t[lang])}"><div class="ph">${scene(v,400,260,'s'+id+'_'+v.id)}</div><div class="cb"><div class="price">${priceTag(v)}</div><h3>${esc(v.t[lang])}</h3><div class="loc">📍 ${esc(v.c[lang])}</div></div></article>`).join('')}</div></div>
  <div class="pgcta"><div class="price">${fmt(x.p)} <span>π</span></div><button class="ib ai" id="ctaAsk" aria-label="${T('askm')}">✦</button>${buy}</div>`;
  const g=q=>$('pg').querySelector(q),trk=g('#trk'),th=[...$('pg').querySelectorAll('#thumbs button')],dir=document.documentElement.dir==='rtl'?-1:1;
+ const sbBtn=g('#sampleBtn');if(sbBtn)sbBtn.onclick=()=>toast(T('sampleBuy'));
  const idx=()=>Math.round(Math.abs(trk.scrollLeft)/Math.max(trk.clientWidth,1)),to=i=>trk.scrollTo({left:dir*Math.max(0,Math.min(n-1,i))*trk.clientWidth,behavior:'smooth'});
  trk.addEventListener('scroll',()=>{const i=idx();g('#cnt').textContent=(i+1)+' / '+n;th.forEach((b,j)=>b.classList.toggle('on',j===i))},{passive:true});
  th.forEach(b=>b.onclick=()=>to(+b.dataset.i));g('#aP').onclick=()=>to(idx()-1);g('#aN').onclick=()=>to(idx()+1);
@@ -561,14 +687,17 @@ addEventListener('hashchange',route);
 function openAcc(){
  $('accb').innerHTML=`<div style="display:flex;gap:14px;align-items:center"><div style="width:56px;height:56px;border-radius:50%;background:var(--acc);color:var(--accink);display:grid;place-items:center;font-size:24px;font-weight:800">${user?esc(user.username.charAt(0).toUpperCase()):'π'}</div><div><b style="font-size:19px">${user?'@'+esc(user.username):T('guest')}</b><div class="loc">${user?T('conn'):T('notconn')}</div></div></div>
  ${user?'':`<button class="btn" style="background:var(--btn);color:var(--btnink)" id="aLogin">π ${T('signin')}</button>`}
- <div class="rows"><button class="row" id="aSaved"><span>♥ ${T('saved')}</span><b>${favs.size}</b></button><button class="row" id="aSell"><span>🏷 ${T('sell')}</span><b>›</b></button>${CFG.db&&user?`<button class="row" id="aMine"><span>🏠 ${T('mine')}</span><b>›</b></button>`:''}
+ ${CFG.demo&&!user?`<div class="dsec" style="margin:18px 0 6px;padding:0"><h2 style="font-size:18px">${esc(T('demoTitle'))}</h2></div><div class="rows"><button class="row" id="dBuyer"><span>🛒 ${esc(T('demoBuyer'))}</span><b>›</b></button><button class="row" id="dSeller"><span>🏷 ${esc(T('demoSeller'))}</span><b>›</b></button><button class="row" id="dCompany"><span>🏢 ${esc(T('demoCompany'))}</span><b>›</b></button></div><div class="note" style="margin:-6px 0 14px">${esc(T('demoNote'))}</div>`:''}
+ <div class="rows"><button class="row" id="aSaved"><span>♥ ${T('saved')}</span><b>${favs.size}</b></button><button class="row" id="aSell"><span>🏷 ${T('sell')}</span><b>›</b></button>${CFG.db&&user?`<button class="row" id="aMine"><span>🏠 ${T('dash')}</span><b>${esc(roleShort())} ›</b></button><button class="row" id="aRole"><span>👤 ${T('roleLabel')}</span><b>${esc(roleShort())} ›</b></button>`:''}
  <button class="row" id="aLang"><span>🌐 ${T('lang')}</span><b>${lang==='ar'?'English':'العربية'}</b></button><button class="row" id="aTheme"><span>🌓 ${T('theme')}</span><b>${theme==='dark'?'☀️':'🌙'}</b></button></div>
  ${user?`<button class="btn" id="aOut" style="background:none;color:#b42318;border:1px solid #f1c4c0">${T('signout')}</button>`:''}<div class="note" style="text-align:center;margin:14px 0 8px"><a href="/privacy" style="text-decoration:underline">${T('privacy')}</a> · <a href="/terms" style="text-decoration:underline">${T('terms')}</a> · v2.0</div><button class="btn" style="background:var(--sec);color:var(--ink)" onclick="this.closest('dialog').close()">${T('close')}</button>`;
  const g=id=>$(id);
  if(g('aLogin'))g('aLogin').onclick=()=>{$('acc').close();$('login').click()};
+ [['dBuyer','buyer'],['dSeller','seller'],['dCompany','company']].forEach(([id,role])=>{const b=g(id);if(b)b.onclick=()=>{$('acc').close();demoIn(role)}});
  g('aSaved').onclick=()=>{$('acc').close();onlyFav=true;render();if(!favs.size)toast(T('nosaved'));mark('saved');$('browse').scrollIntoView({behavior:'smooth'})};
  g('aSell').onclick=()=>{$('acc').close();openSell()};
  if(g('aMine'))g('aMine').onclick=()=>{$('acc').close();goDash()};
+ if(g('aRole'))g('aRole').onclick=()=>{$('acc').close();openRolePicker()};
  if(g('aOut'))g('aOut').onclick=()=>{$('acc').close();signOut()};
  g('aLang').onclick=()=>{$('lang').click();openAcc()};
  g('aTheme').onclick=()=>{$('theme').click();openAcc()};

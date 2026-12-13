@@ -3,48 +3,58 @@ const { LISTINGS, LISTING_FEE, cfg } = require('../_data');
 const { piPayment } = require('../_pay');
 const db = require('../_db');
 const { wrap, httpErr, enc, UUID } = require('../_util');
-const sandbox = () => process.env.PI_SANDBOX !== 'false';
 
-// Called when a payment is created. We read it from Pi (never trust the browser) and only approve exact, valid payments.
+// Called when a payment is created. We read it from Pi (never trust the browser) and only approve
+// exact, valid payments.
+//
+// One rule: never approve a payment whose effect this server cannot record.
+// Every check below runs before Pi's /approve call, so a payment we cannot honour is refused while
+// the user is still looking at the Pi payment sheet: the Pi SDK shows them the error and no Pi moves.
+// The only Pi call before the decision is the read of the payment itself, which is how we learn what
+// is being paid for. With no database there is nothing to read for, so we refuse without calling Pi.
+const NO_DB = 'the marketplace database is not configured, so this payment cannot be taken';
+const SAMPLE = 'this is a sample listing, not a real property, so it cannot be reserved';
+
 module.exports = wrap(async (req, res) => {
   if (req.method !== 'POST') throw httpErr(405, 'POST only');
   if (!piKey()) throw httpErr(503, 'PI_NETWORK_API_KEY is not configured');
   const { paymentId } = req.body || {};
   if (!validId(paymentId)) throw httpErr(400, 'invalid paymentId');
+
+  // No database means no listing and no reservation can be recorded for any payment: refuse first.
+  // Answered directly, not through wrap, so the reason reaches the page instead of a generic 500.
+  if (!db.configured()) return res.status(503).json({ error: NO_DB, configured: false });
+
   const pay = await piPayment(paymentId);
   const m = pay.metadata || {}, amount = Number(pay.amount), uid = String(pay.user_uid || '');
   const bad = () => httpErr(400, 'amount does not match the expected Pi amount');
-  let kind, ref = null;
+  const lid = m.listingId === undefined || m.listingId === null ? '' : String(m.listingId);
+  let kind, ref;
 
   if (m.type === 'listing') {
     if (amount !== LISTING_FEE) throw bad();
-    kind = 'listing_fee';
-    if (db.configured()) {
-      if (!UUID.test(String(m.listingId))) throw httpErr(400, 'invalid listing');
-      const l = (await db.rest('GET', 'listings', { query: `id=eq.${m.listingId}&select=id,owner_uid,status` }))[0];
-      if (!l || l.owner_uid !== uid || l.status !== 'pending_payment') throw httpErr(400, 'this listing cannot be paid for');
-      ref = l.id;
-    }
+    if (!UUID.test(lid)) throw httpErr(400, 'invalid listing');
+    const l = (await db.rest('GET', 'listings', { query: `id=eq.${lid}&select=id,owner_uid,status` }))[0];
+    if (!l) throw httpErr(400, 'this listing no longer exists, so it cannot be published');
+    if (l.owner_uid !== uid) throw httpErr(400, 'this listing belongs to another user, so it cannot be paid for here');
+    if (l.status !== 'pending_payment') throw httpErr(400, 'this listing is not waiting for payment, so it cannot be paid for again');
+    kind = 'listing_fee'; ref = l.id;
   } else if (m.type === 'reserve') {
     if (amount !== cfg().reserve_pi) throw bad();
-    kind = 'reservation';
-    const lid = String(m.listingId);
-    if (UUID.test(lid)) {
-      if (!db.configured()) throw httpErr(400, 'listing is not available');
-      const l = (await db.rest('GET', 'listings', { query: `id=eq.${lid}&select=id,owner_uid,status` }))[0];
-      if (!l || l.status !== 'active') throw httpErr(400, 'listing is not available');
-      if (l.owner_uid === uid) throw httpErr(400, 'you cannot reserve your own listing');
-      const dup = await db.rest('GET', 'reservations', { query: `listing_id=eq.${lid}&buyer_uid=eq.${enc(uid)}&select=id` });
-      if (dup.length) throw httpErr(400, 'you already reserved this listing');
-      ref = lid;
-    } else if (/^\d+$/.test(lid) && LISTINGS.some(l => String(l.id) === lid)) {
-      // Sample listings are fake: only allowed for test-network payments (Pi says which network the payment is on) or when PI_SANDBOX is on.
-      if (!sandbox() && pay.network !== 'Pi Testnet') throw httpErr(400, 'sample listings cannot be reserved');
-      ref = 'sample:' + lid;
-    } else throw httpErr(400, 'invalid listing');
+    // Sample listings are illustrations, never real inventory: no payment may ever be taken for one.
+    if (/^\d+$/.test(lid) && LISTINGS.some(l => String(l.id) === lid)) throw httpErr(400, SAMPLE);
+    if (!UUID.test(lid)) throw httpErr(400, 'invalid listing');
+    const l = (await db.rest('GET', 'listings', { query: `id=eq.${lid}&select=id,owner_uid,status` }))[0];
+    if (!l) throw httpErr(400, 'this listing no longer exists, so it cannot be reserved');
+    if (l.status !== 'active') throw httpErr(400, 'this listing is not available for reservation');
+    if (l.owner_uid === uid) throw httpErr(400, 'you cannot reserve your own listing');
+    const dup = await db.rest('GET', 'reservations', { query: `listing_id=eq.${lid}&buyer_uid=eq.${enc(uid)}&select=id` });
+    if (dup.length) throw httpErr(400, 'you already reserved this listing');
+    kind = 'reservation'; ref = l.id;
   } else throw httpErr(400, 'unknown payment type');
 
-  if (db.configured()) await db.rest('POST', 'payments', { body: { pi_payment_id: paymentId, uid, kind, listing_ref: ref, amount, status: 'approved' }, prefer: 'resolution=ignore-duplicates' });
+  // The ledger row is written before approval: if this write fails, the payment is never approved.
+  await db.rest('POST', 'payments', { body: { pi_payment_id: paymentId, uid, kind, listing_ref: ref, amount, status: 'approved' }, prefer: 'resolution=ignore-duplicates' });
   const r = await piFetch(`/payments/${paymentId}/approve`, { method: 'POST' });
   const out = await r.json().catch(() => ({}));
   if (!r.ok) console.error('[pi/approve] Pi refused to approve:', r.status, JSON.stringify(out).slice(0, 200));

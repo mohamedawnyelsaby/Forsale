@@ -1,11 +1,18 @@
+// RETIRED BACKEND - DO NOT READ A GREEN RUN AS PROOF OF THE CURRENT PATH.
+//
+// These tests exercise the Supabase PostgREST client that api/_db.js used to be. The data layer now speaks
+// Postgres directly (api/_db.js + api/_pg.js), so this file covers code that production no longer runs.
+// It is kept because it documents the route contracts, and it is excluded from `npm test`.
+// Run it with: npm run test:legacy
+//
 // An in-memory stand-in for Supabase (REST + Storage) and the Pi API, so the server logic can be tested without any account.
 const crypto = require('crypto');
-const { issue } = require('../api/_session');
+const { issue } = require('../../api/_session');
 const SB = 'https://sb.test';
 
 function createBackend() {
   const db = { profiles: [], listings: [], payments: [], reservations: [], reports: [] };
-  const storage = [], tokens = {}, payments = {};
+  const storage = [], tokens = {}, payments = {}, piCalls = [];
   let seq = 0;
   const now = () => new Date(Date.now() + (seq++)).toISOString();
   Object.assign(process.env, { SESSION_SECRET: 'test-session-secret', SUPABASE_URL: SB, SUPABASE_SERVICE_KEY: 'service-key', PI_API_KEY: 'pi-key' });
@@ -93,6 +100,7 @@ function createBackend() {
       return tokens[t] ? reply({ sessionToken: 'appstudio-own-token', user: tokens[t] }) : reply({ error: 'unauthorized' }, 401);
     }
     if (u.origin === 'https://api.minepi.com') {
+      piCalls.push({ path: u.pathname, method });
       if (u.pathname === '/v2/me') be.meCalls++;
       const m = u.pathname.match(/^\/v2\/(me|payments\/([^/]+)(?:\/(approve|complete|cancel))?)$/);
       if (!m) return reply({ error: 'not found' }, 404);
@@ -112,7 +120,8 @@ function createBackend() {
   const be = { strict: null, loginCalls: [], meCalls: 0 };
 
   return Object.assign(be, {
-    db, storage, SB,
+    db, storage, SB, piCalls,
+    piApprovals: () => piCalls.filter(c => /\/approve$/.test(c.path)).length,
     addUser: (token, uid, username) => { tokens[token] = { uid, username }; known[token] = { uid, username }; },
     addPayment: (id, uid, amount, metadata, extra = {}) => { payments[id] = { identifier: id, user_uid: uid, amount, metadata, status: { developer_approved: false, developer_completed: false, cancelled: false, user_cancelled: false }, transaction: null, ...extra }; return payments[id]; },
     payment: id => payments[id]

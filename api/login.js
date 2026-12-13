@@ -37,12 +37,59 @@ const originOf = req => {
   return /^[\w.-]{3,100}$/.test(String(h.host || '')) ? `https://${h.host}` : '';
 };
 
+/* ---------- the preview-only demo entry ----------
+   He needs to walk the three dashboards on his phone, and Pi sign-in does not work on a preview deployment
+   (the Pi keys are Production-only, and Pi requires its own SDK anyway). So a preview build can hand out a
+   fixture session. It is keyed to VERCEL_ENV, which Vercel sets to "preview" on preview deployments and to
+   "production" on production ones: anywhere else - production, a laptop, a test - this branch refuses before it
+   looks at the request, so the deployed app never offers another way in. */
+const DEMO_ACCOUNTS = {
+  buyer: { uid: 'demo_buyer', username: 'demo_buyer', role: 'buyer' },
+  seller: { uid: 'demo_seller', username: 'demo_seller', role: 'seller' },
+  company: { uid: 'demo_company', username: 'demo_company', role: 'company', company_name: 'Demo Realty' }
+};
+const DEMO_MEMBER = { uid: 'demo_agent', username: 'demo_agent', role: 'seller' };
+const L = (id, owner, posted, company, title, city, type, price, beds, baths, area, status) =>
+  ({ id, owner_uid: owner, posted_by: posted, company_uid: company, title, city, type, price_pi: price, beds, baths, area, status, description: '' });
+const DEMO_LISTINGS = [
+  L('d0000000-0000-4000-8000-000000000001', 'demo_seller', 'demo_seller', null, 'Nile View Residence', 'Cairo, Egypt', 'apt', 120, 3, 2, 180, 'active'),
+  L('d0000000-0000-4000-8000-000000000002', 'demo_company', 'demo_agent', 'demo_company', 'Palm Villa, New Cairo', 'Cairo, Egypt', 'villa', 480, 5, 4, 420, 'active'),
+  L('d0000000-0000-4000-8000-000000000003', 'demo_company', 'demo_agent', 'demo_company', 'Alexandria Corniche Flat', 'Alexandria, Egypt', 'apt', 95, 2, 1, 110, 'pending_payment'),
+  L('d0000000-0000-4000-8000-000000000004', 'demo_seller', 'demo_seller', null, 'Sheikh Zayed Office Floor', 'Giza, Egypt', 'com', 720, 0, 2, 340, 'sold')
+];
+
+const demoEnabled = () => process.env.VERCEL_ENV === 'preview';
+
+async function seedDemo() {
+  const upsert = (table, body) => db.rest('POST', table, { body, prefer: 'resolution=merge-duplicates' });
+  for (const a of [...Object.values(DEMO_ACCOUNTS), DEMO_MEMBER]) {
+    await upsert('profiles', { pi_uid: a.uid, username: a.username, account_role: a.role, ...(a.company_name ? { company_name: a.company_name } : {}) });
+  }
+  await upsert('company_members', { company_uid: 'demo_company', member_uid: 'demo_agent', role: 'member' });
+  for (const l of DEMO_LISTINGS) await upsert('listings', l);
+  await upsert('payments', { pi_payment_id: 'demo_payment_1', uid: 'demo_buyer', kind: 'reservation', listing_ref: DEMO_LISTINGS[0].id, amount: 5, status: 'completed' });
+  await upsert('reservations', { id: 'd0000000-0000-4000-8000-000000000011', listing_id: DEMO_LISTINGS[0].id, buyer_uid: 'demo_buyer', payment_id: 'demo_payment_1', status: 'paid' });
+}
+
 const handler = wrap(async (req, res) => {
   if (req.method !== 'POST') throw httpErr(405, 'POST only');
   if (!secret()) throw httpErr(503, 'server session secret is not configured');
+  res.setHeader('Cache-Control', 'no-store');
+
+  const demo = req.body && req.body.demo;
+  if (demo !== undefined) {
+    // preview only. In production this is a 404 before anything else happens.
+    if (!demoEnabled()) throw httpErr(404, 'not found');
+    const account = DEMO_ACCOUNTS[String(demo)];
+    if (!account) throw httpErr(400, 'unknown demo account');
+    if (!db.configured()) throw httpErr(503, 'database not configured');
+    await seedDemo().catch(() => {});
+    const user = { uid: account.uid, username: account.username };
+    return res.json({ sessionToken: issue(user), user, demo: true });
+  }
+
   const accessToken = req.body && req.body.accessToken;
   if (typeof accessToken !== 'string' || !/^\S{10,4000}$/.test(accessToken)) throw httpErr(400, 'invalid accessToken');
-  res.setHeader('Cache-Control', 'no-store');
   const studio = await viaAppStudio(accessToken, originOf(req));
   const user = studio.user || await viaPi(accessToken);
   if (!user) {
@@ -55,4 +102,6 @@ const handler = wrap(async (req, res) => {
   res.json({ sessionToken: issue(user), user });
 });
 handler.resetStudio = () => { studioSkipUntil = 0; };   // used by the tests
+handler.demoEnabled = demoEnabled;                      // used by the tests
+handler.DEMO_ACCOUNTS = DEMO_ACCOUNTS;
 module.exports = handler;

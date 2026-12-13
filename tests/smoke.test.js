@@ -39,15 +39,16 @@ test('every translation key used in the page exists', () => {
   for (const k of used) assert.ok(k in I.en, 'missing key ' + k);
 });
 
-test('payment approval only accepts the exact Pi amounts', async () => {
+test('with no database a payment is never approved and Pi is never asked', async () => {
   process.env.PI_API_KEY = 'k'; delete process.env.RESERVATION_PI;
-  let pay; global.fetch = async u => u.endsWith('/approve') ? { status: 200, json: async () => ({}) } : { ok: true, json: async () => pay };
+  for (const k of ['SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_KEY']) delete process.env[k];
+  const seen = []; let pay;
+  global.fetch = async u => { seen.push(String(u)); return String(u).endsWith('/approve') ? { status: 200, json: async () => ({}) } : { ok: true, json: async () => pay }; };
   const approve = fresh('api/pi/approve.js');
   const run = async p => { pay = p; const r = res(); await approve({ method: 'POST', body: { paymentId: 'abcdef123' } }, r); return r.c; };
-  assert.equal(await run({ amount: 5, metadata: { type: 'reserve', listingId: 3 } }), 200);
-  assert.equal(await run({ amount: 1, metadata: { type: 'reserve', listingId: 3 } }), 400);   // cheating
-  assert.equal(await run({ amount: 5, metadata: { type: 'reserve', listingId: 999 } }), 400); // unknown listing
-  assert.equal(await run({ amount: 1, metadata: { type: 'listing' } }), 200);
+  assert.equal(await run({ amount: 1, metadata: { type: 'listing', listingId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } }), 503);
+  assert.equal(await run({ amount: 5, metadata: { type: 'reserve', listingId: 3 } }), 503);
+  assert.deepEqual(seen, []);   // Pi was never contacted, so no payment can be approved
 });
 
 test('stuck payments can be cancelled', async () => {

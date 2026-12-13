@@ -9,17 +9,49 @@ async function piPayment(id) {
   return r.json();
 }
 
+// A payment whose money Pi has already taken but whose effect could not be recorded. It is never 'completed':
+// 'unapplied' with a note is a state a human (or a later retry) can act on, and reconcile leaves it alone
+// instead of retrying it forever.
+async function unapplied(led, reason) {
+  await db.rest('PATCH', 'payments', {
+    query: `pi_payment_id=eq.${enc(led.pi_payment_id)}`,
+    body: { status: 'unapplied', note: String(reason).slice(0, 300) }
+  }).catch(() => {});
+  console.error('[pay] payment needs attention:', led.pi_payment_id, reason);   // never keys, never the txid
+  return { applied: false, reason };
+}
+
 // A completed payment becomes: a published listing (listing fee) or a reservation row.
+// The effect lands first and is verified; only then is the payment marked completed. If the effect does not
+// land, the payment is left 'unapplied' with the reason, so nothing is ever marked completed that delivered nothing.
 async function applyEffects(led, txid) {
   const now = new Date().toISOString();
-  await db.rest('PATCH', 'payments', { query: `pi_payment_id=eq.${enc(led.pi_payment_id)}`, body: { status: 'completed', txid: txid || led.txid || null, completed_at: now } });
-  if (led.kind === 'listing_fee' && led.listing_ref) {
-    await db.rest('PATCH', 'listings', { query: `id=eq.${enc(led.listing_ref)}&owner_uid=eq.${enc(led.uid)}&status=eq.pending_payment`, body: { status: 'active', updated_at: now } });
-  }
-  if (led.kind === 'reservation' && led.listing_ref && !String(led.listing_ref).startsWith('sample:')) {
+  if (led.kind === 'listing_fee') {
+    if (!led.listing_ref) return unapplied(led, 'this payment has no listing attached to it');
+    const rows = await db.rest('PATCH', 'listings', {
+      query: `id=eq.${enc(led.listing_ref)}&owner_uid=eq.${enc(led.uid)}&status=eq.pending_payment`,
+      body: { status: 'active', updated_at: now }, prefer: 'return=representation'
+    });
+    if (!Array.isArray(rows) || !rows.length) return unapplied(led, 'the listing was no longer waiting for payment, so it could not be published');
+  } else if (led.kind === 'reservation') {
+    if (!led.listing_ref) return unapplied(led, 'this payment has no listing attached to it');
+    if (String(led.listing_ref).startsWith('sample:')) return unapplied(led, 'sample listings are not real properties, so no reservation can exist for this payment');
     await db.rest('POST', 'profiles', { body: { pi_uid: led.uid }, prefer: 'resolution=ignore-duplicates' });
-    await db.rest('POST', 'reservations', { body: { listing_id: led.listing_ref, buyer_uid: led.uid, payment_id: led.pi_payment_id }, prefer: 'resolution=ignore-duplicates' });
+    // ignore-duplicates keeps a retry safe; return=representation is how we tell a real insert from a duplicate
+    // (a lost race for the same listing and buyer answers with an empty list, not an error).
+    const made = await db.rest('POST', 'reservations', {
+      body: { listing_id: led.listing_ref, buyer_uid: led.uid, payment_id: led.pi_payment_id },
+      prefer: 'resolution=ignore-duplicates,return=representation'
+    });
+    if (!Array.isArray(made) || !made.length) return unapplied(led, 'this buyer already has a reservation for this listing, so a second one could not be recorded');
+  } else {
+    return unapplied(led, 'unknown payment kind');
   }
+  await db.rest('PATCH', 'payments', {
+    query: `pi_payment_id=eq.${enc(led.pi_payment_id)}`,
+    body: { status: 'completed', txid: txid || led.txid || null, completed_at: now, note: null }
+  });
+  return { applied: true };
 }
 
 // If our server missed the confirmation (crash, network), recover from Pi's own record.
