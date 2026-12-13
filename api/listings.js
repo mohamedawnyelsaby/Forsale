@@ -1,7 +1,7 @@
 const db = require('./_db');
 const { requireUser, optionalUser } = require('./_auth');
 const { wrap, httpErr, enc, UUID } = require('./_util');
-const { canManage, companyOf, isMember, NOT_DEMO } = require('./_own');
+const { canManage, companyOf, isMember, NOT_DEMO, DEMO_UIDS } = require('./_own');
 
 const TYPES = ['apt', 'villa', 'com', 'land'];
 const AMENITIES = ['elev', 'sec', 'park', 'view', 'smart', 'pool', 'sea', 'garden', 'balc', 'ac', 'road', 'util'];
@@ -44,10 +44,11 @@ module.exports = wrap(async (req, res) => {
   if (req.method === 'GET') {
     if (id) {
       if (!UUID.test(id)) throw httpErr(400, 'invalid id');
-      const r = (await db.rest('GET', 'listings', { query: `id=eq.${id}&${NOT_DEMO}&select=${FIELDS}` }))[0];
+      const r = (await db.rest('GET', 'listings', { query: `id=eq.${id}&select=${FIELDS}` }))[0];
       if (!r) throw httpErr(404, 'not found');
-      if (r.status !== 'active') {
-        // a listing that is not live is visible only to whoever may manage it: the poster, or its company's team
+      // A listing that is not live, or one a demo account owns, is visible only to whoever may manage it: the
+      // poster, or its company's team. A visitor gets the same 404 either way, so a fixture can never be opened.
+      if (r.status !== 'active' || DEMO_UIDS.includes(String(r.owner_uid))) {
         const u = await optionalUser(req);
         const member = u && r.company_uid ? await isMember(db, r.company_uid, u.uid) : false;
         if (!canManage(u, r, member)) throw httpErr(404, 'not found');
