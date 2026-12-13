@@ -48,6 +48,12 @@ async function rest(method, table, { query = '', body, prefer } = {}) {
   }
 }
 
+// Escape hatch for maintenance scripts only (scripts/db-check.js cleanup). Never called from a route.
+async function raw(text, values) {
+  if (!configured()) throw Object.assign(new Error('database not configured'), { status: 503 });
+  return (await db().query(text, values)).rows;
+}
+
 // Used by /api/health?test=1 to prove the connection and the schema are there.
 async function ping() {
   await db().query('select 1');
@@ -77,4 +83,4 @@ async function bucketExists() {
   return r.ok;
 }
 
-module.exports = { configured, rest, upload, publicUrl, BUCKET, ping, bucketExists };
+module.exports = { configured, rest, raw, upload, publicUrl, BUCKET, ping, bucketExists };

@@ -1,0 +1,139 @@
+// Proves the data layer against a real database, through the same api/_db.js the routes use.
+//
+//   DATABASE_URL='postgres://...' node scripts/db-check.js
+//
+// It writes a few rows with a "probe-" prefix, exercises every query shape the app issues, then removes them
+// again. It prints one line per shape and never prints the connection string or any value from it.
+const db = require('../api/_db');
+
+const LISTING = '11111111-1111-4111-8111-111111111111';
+const BUYER = 'probe-buyer', SELLER = 'probe-seller', PAY = 'probe-payment-1';
+const rows = [];
+const ok = (name, detail = '') => rows.push([true, name, detail]);
+const bad = (name, detail) => rows.push([false, name, detail]);
+
+async function check(name, fn) {
+  try { const detail = await fn(); ok(name, detail == null ? '' : String(detail)); }
+  catch (e) { bad(name, `${e.status || ''} ${e.message}`.trim()); }
+}
+
+async function cleanup() {
+  await db.rest('PATCH', 'listings', { query: `id=eq.${LISTING}`, body: { status: 'deleted' } }).catch(() => {});
+  for (const sql of [
+    `delete from reservations where buyer_uid='${BUYER}'`,
+    `delete from payments where pi_payment_id='${PAY}'`,
+    `delete from listings where id='${LISTING}'`,
+    `delete from profiles where pi_uid in ('${BUYER}','${SELLER}')`
+  ]) { try { await db.raw(sql); } catch (e) { /* best effort */ } }
+}
+
+(async () => {
+  if (!db.configured()) {
+    console.error('DATABASE_URL is not set. Nothing to check.');
+    process.exit(2);
+  }
+  await cleanup();
+
+  await check('ping (connection + schema)', async () => (await db.ping()) && 'listings table reachable');
+
+  await check('POST profiles (merge-duplicates upsert)', async () => {
+    await db.rest('POST', 'profiles', { body: { pi_uid: SELLER, username: 'probe_seller' }, prefer: 'resolution=merge-duplicates' });
+    await db.rest('POST', 'profiles', { body: { pi_uid: SELLER, username: 'probe_seller2' }, prefer: 'resolution=merge-duplicates' });
+    const r = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${SELLER}&select=username` });
+    if (r.length !== 1 || r[0].username !== 'probe_seller2') throw new Error('upsert did not update in place');
+    return 'one row, updated in place';
+  });
+
+  await check('POST listing (return=representation)', async () => {
+    const r = await db.rest('POST', 'listings', {
+      body: { id: LISTING, owner_uid: SELLER, title: 'Probe Flat', city: 'Cairo, Egypt', type: 'apt', price_pi: 120, beds: 2, baths: 1, area: 90, status: 'pending_payment' },
+      prefer: 'return=representation'
+    });
+    if (!r || !r.length || r[0].id !== LISTING) throw new Error('no row returned');
+    return 'row returned with its id';
+  });
+
+  await check('GET embed owner:profiles(username,verified)', async () => {
+    const r = await db.rest('GET', 'listings', { query: `id=eq.${LISTING}&select=id,title,owner:profiles(username,verified)` });
+    if (!r[0] || !r[0].owner || r[0].owner.username !== 'probe_seller2') throw new Error('embed missing or wrong');
+    return `owner=${r[0].owner.username}`;
+  });
+
+  await check('PATCH listing (filter + return=representation)', async () => {
+    const r = await db.rest('PATCH', 'listings', {
+      query: `id=eq.${LISTING}&owner_uid=eq.${SELLER}&status=eq.pending_payment`,
+      body: { status: 'active' }, prefer: 'return=representation'
+    });
+    if (!r || r.length !== 1 || r[0].status !== 'active') throw new Error('update did not land');
+    return 'one row, status active';
+  });
+
+  await check('PATCH with a filter that matches nothing returns no rows', async () => {
+    const r = await db.rest('PATCH', 'listings', { query: `id=eq.${LISTING}&status=eq.pending_payment`, body: { status: 'active' }, prefer: 'return=representation' });
+    if (r.length !== 0) throw new Error('expected no rows');
+    return 'zero rows, as the payment fix relies on';
+  });
+
+  await check('GET in.(...) list', async () => {
+    const r = await db.rest('GET', 'listings', { query: `status=in.(active,hidden)&select=id` });
+    if (!r.length) throw new Error('in-list returned nothing');
+    return `${r.length} row(s)`;
+  });
+
+  await check('GET order + limit', async () => {
+    const r = await db.rest('GET', 'listings', { query: 'status=eq.active&select=id&order=created_at.desc&limit=1' });
+    if (r.length !== 1) throw new Error('limit not applied');
+    return 'one row';
+  });
+
+  await check('GET gte filter', async () => {
+    const r = await db.rest('GET', 'listings', { query: `owner_uid=eq.${SELLER}&created_at=gte.2000-01-01&select=id` });
+    if (!r.length) throw new Error('gte returned nothing');
+    return `${r.length} row(s)`;
+  });
+
+  await check('POST payment (ignore-duplicates)', async () => {
+    await db.rest('POST', 'payments', { body: { pi_payment_id: PAY, uid: BUYER, kind: 'reservation', listing_ref: LISTING, amount: 5, status: 'approved' }, prefer: 'resolution=ignore-duplicates' });
+    await db.rest('POST', 'payments', { body: { pi_payment_id: PAY, uid: BUYER, kind: 'reservation', listing_ref: LISTING, amount: 5, status: 'approved' }, prefer: 'resolution=ignore-duplicates' });
+    const r = await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${PAY}&select=pi_payment_id` });
+    if (r.length !== 1) throw new Error('duplicate insert was not ignored');
+    return 'second insert ignored';
+  });
+
+  await check('POST reservation twice: the race is a no-op, not an error', async () => {
+    const one = await db.rest('POST', 'reservations', { body: { listing_id: LISTING, buyer_uid: BUYER, payment_id: PAY }, prefer: 'resolution=ignore-duplicates,return=representation' });
+    const two = await db.rest('POST', 'reservations', { body: { listing_id: LISTING, buyer_uid: BUYER, payment_id: PAY }, prefer: 'resolution=ignore-duplicates,return=representation' });
+    if (one.length !== 1 || two.length !== 0) throw new Error(`expected 1 then 0 rows, got ${one.length} then ${two.length}`);
+    return 'first inserted, second returned no rows';
+  });
+
+  await check('GET embed buyer + listing on reservations', async () => {
+    const r = await db.rest('GET', 'reservations', { query: `buyer_uid=eq.${BUYER}&select=id,status,listing:listings(id,title,city,price_pi,photos)` });
+    if (!r[0] || !r[0].listing || r[0].listing.title !== 'Probe Flat') throw new Error('listing embed missing');
+    return `listing=${r[0].listing.title}`;
+  });
+
+  await check('GET select=* on payments', async () => {
+    const r = await db.rest('GET', 'payments', { query: `uid=eq.${BUYER}&status=eq.approved&order=created_at.desc&limit=5&select=*` });
+    if (!r.length) throw new Error('no rows');
+    return `${r.length} row(s)`;
+  });
+
+  await check('the translator refuses what it cannot express', async () => {
+    let threw = false;
+    try { await db.rest('GET', 'listings', { query: 'id=like.x' }); } catch (e) { threw = true; }
+    if (!threw) throw new Error('unsupported operator did not throw');
+    return 'unknown operator rejected';
+  });
+
+  await cleanup();
+
+  const width = Math.max(...rows.map(r => r[1].length));
+  let failed = 0;
+  for (const [pass, name, detail] of rows) {
+    if (!pass) failed++;
+    console.log(`${pass ? 'PASS' : 'FAIL'}  ${name.padEnd(width)}  ${detail}`);
+  }
+  console.log(`\n${rows.length - failed}/${rows.length} passed`);
+  process.exit(failed ? 1 : 0);
+})().catch(e => { console.error('db-check crashed:', e.message); process.exit(1); });
