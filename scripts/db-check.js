@@ -92,6 +92,15 @@ async function cleanup() {
     return `${r.length} row(s)`;
   });
 
+  await check('POST buyer profile (what applyEffects does before a reservation)', async () => {
+    // the real payment path inserts the buyer's profile before the reservation, because reservations.buyer_uid
+    // is a foreign key into profiles. The check has to follow the same order or it tests a sequence we never run.
+    await db.rest('POST', 'profiles', { body: { pi_uid: BUYER, username: 'probe_buyer' }, prefer: 'resolution=ignore-duplicates' });
+    const r = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${BUYER}&select=pi_uid` });
+    if (r.length !== 1) throw new Error('buyer profile missing');
+    return 'one row';
+  });
+
   await check('POST payment (ignore-duplicates)', async () => {
     await db.rest('POST', 'payments', { body: { pi_payment_id: PAY, uid: BUYER, kind: 'reservation', listing_ref: LISTING, amount: 5, status: 'approved' }, prefer: 'resolution=ignore-duplicates' });
     await db.rest('POST', 'payments', { body: { pi_payment_id: PAY, uid: BUYER, kind: 'reservation', listing_ref: LISTING, amount: 5, status: 'approved' }, prefer: 'resolution=ignore-duplicates' });

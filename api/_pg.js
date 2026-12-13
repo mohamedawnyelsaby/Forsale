@@ -142,11 +142,15 @@ function translate(method, table, { query = '', body, prefer } = {}) {
     for (const c of cols) params.push(row[c]);
     let text = `insert into ${q(name)} (${cols.map(q).join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')})`;
     if (ignoreDupes || mergeDupes) {
-      const target = parsed.onConflict || (PRIMARY_KEY[name] ? [PRIMARY_KEY[name]] : null);
-      if (!target) fail(`no conflict target for ${name}`);
+      // ignore-duplicates means "this insert must never fail on a uniqueness rule", which is PostgREST's
+      // behaviour: with no explicit target it catches ANY unique violation, not just the primary key. The
+      // duplicate reservation is exactly that case (unique on listing_id + buyer_uid), so a primary-key
+      // target here would raise 23505 and take the money for nothing.
+      const target = parsed.onConflict || (ignoreDupes ? null : (PRIMARY_KEY[name] ? [PRIMARY_KEY[name]] : null));
+      if (mergeDupes && !target) fail(`no conflict target for ${name}`);
       if (mergeDupes && target.some(c => !cols.includes(c))) fail(`merge-duplicates needs ${target.join(', ')} in the body`);
-      const conflict = `(${target.map(q).join(', ')})`;
-      if (ignoreDupes) text += ` on conflict ${conflict} do nothing`;
+      const conflict = target ? `(${target.map(q).join(', ')})` : '';
+      if (ignoreDupes) text += ` on conflict${conflict ? ' ' + conflict : ''} do nothing`;
       else {
         const sets = cols.filter(c => !target.includes(c)).map(c => `${q(c)} = excluded.${q(c)}`);
         text += sets.length ? ` on conflict ${conflict} do update set ${sets.join(', ')}` : ` on conflict ${conflict} do nothing`;

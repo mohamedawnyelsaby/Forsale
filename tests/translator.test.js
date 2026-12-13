@@ -55,9 +55,13 @@ test('POST: plain insert returns nothing unless representation is asked for', ()
   assert.equal(rep.rows, 'always');
 });
 
-test('POST: ignore-duplicates infers the primary key when no conflict target is given', () => {
-  const t = translate('POST', 'payments', { body: { pi_payment_id: 'p1', uid: 'u1' }, prefer: 'resolution=ignore-duplicates' });
-  assert.match(t.text, /on conflict \("pi_payment_id"\) do nothing$/);
+test('POST: ignore-duplicates catches any unique violation, not just the primary key', () => {
+  // the duplicate reservation is a unique (listing_id, buyer_uid) conflict, so a primary-key target would raise
+  // 23505 after Pi had already taken the money. PostgREST uses a bare target here, and so do we.
+  const t = translate('POST', 'reservations', { body: { listing_id: 'l1', buyer_uid: 'u1', payment_id: 'p1' }, prefer: 'resolution=ignore-duplicates' });
+  assert.match(t.text, /on conflict do nothing$/);
+  const keyed = translate('POST', 'payments', { body: { pi_payment_id: 'p1', uid: 'u1' }, prefer: 'resolution=ignore-duplicates' });
+  assert.match(keyed.text, /on conflict do nothing$/);
   const explicit = translate('POST', 'reports', { query: 'on_conflict=listing_id,reporter_uid', body: { listing_id: 'l1', reporter_uid: 'u1', reason: 'spam' }, prefer: 'resolution=ignore-duplicates,return=representation' });
   assert.match(explicit.text, /on conflict \("listing_id", "reporter_uid"\) do nothing returning \*$/);
 });
