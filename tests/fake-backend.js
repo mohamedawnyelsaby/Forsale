@@ -5,7 +5,7 @@ const SB = 'https://sb.test';
 
 function createBackend() {
   const db = { profiles: [], listings: [], payments: [], reservations: [], reports: [] };
-  const storage = [], tokens = {}, payments = {};
+  const storage = [], tokens = {}, payments = {}, piCalls = [];
   let seq = 0;
   const now = () => new Date(Date.now() + (seq++)).toISOString();
   Object.assign(process.env, { SESSION_SECRET: 'test-session-secret', SUPABASE_URL: SB, SUPABASE_SERVICE_KEY: 'service-key', PI_API_KEY: 'pi-key' });
@@ -93,6 +93,7 @@ function createBackend() {
       return tokens[t] ? reply({ sessionToken: 'appstudio-own-token', user: tokens[t] }) : reply({ error: 'unauthorized' }, 401);
     }
     if (u.origin === 'https://api.minepi.com') {
+      piCalls.push({ path: u.pathname, method });
       if (u.pathname === '/v2/me') be.meCalls++;
       const m = u.pathname.match(/^\/v2\/(me|payments\/([^/]+)(?:\/(approve|complete|cancel))?)$/);
       if (!m) return reply({ error: 'not found' }, 404);
@@ -112,7 +113,8 @@ function createBackend() {
   const be = { strict: null, loginCalls: [], meCalls: 0 };
 
   return Object.assign(be, {
-    db, storage, SB,
+    db, storage, SB, piCalls,
+    piApprovals: () => piCalls.filter(c => /\/approve$/.test(c.path)).length,
     addUser: (token, uid, username) => { tokens[token] = { uid, username }; known[token] = { uid, username }; },
     addPayment: (id, uid, amount, metadata, extra = {}) => { payments[id] = { identifier: id, user_uid: uid, amount, metadata, status: { developer_approved: false, developer_completed: false, cancelled: false, user_cancelled: false }, transaction: null, ...extra }; return payments[id]; },
     payment: id => payments[id]

@@ -16,6 +16,13 @@ async function publish(be, over, id = 'pay-fee-' + Math.random().toString(36).sl
   assert.equal((await call(h('pi/complete'), { method: 'POST', body: { paymentId: id, txid: 'tx-' + id } })).status, 200);
   return c.body.id;
 }
+// a listing already on sale, created straight in the fake database (no payment flow)
+function onSale(be, owner = SELLER.uid) {
+  const id = require('crypto').randomUUID();
+  be.db.listings.push({ id, owner_uid: owner, title: 'Ready Flat', city: 'Cairo, Egypt', type: 'apt', price_pi: 120, beds: 2, baths: 1, area: 90,
+    description: '', amenities: [], photos: [], status: 'active', verified: false, created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+  return id;
+}
 
 test('config reports the database and the sandbox flag', async () => {
   setup(); const r = await call(h('config'));
@@ -85,14 +92,60 @@ test('reservation: exact fee, not on your own listing, once per buyer, recorded 
   assert.equal(dash.body.listings[0].reservations[0].buyer, 'bob');
 });
 
-test('sample listings can only be reserved in the sandbox', async () => {
-  setup(); delete process.env.PI_SANDBOX;
-  const be = createBackend(); be.addPayment('sample-001', BUYER.uid, 5, { type: 'reserve', listingId: 3 });
-  assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'sample-001' } })).status, 200);
-  process.env.PI_SANDBOX = 'false';
-  be.addPayment('sample-002', BUYER.uid, 5, { type: 'reserve', listingId: 3 });
-  assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'sample-002' } })).status, 400);
-  delete process.env.PI_SANDBOX;
+test('a sample listing is never reservable, and never reaches Pi', async () => {
+  const be = setup();
+  for (const [id, lid] of [['smp-num-001', 3], ['smp-str-001', '3']]) {
+    be.addPayment(id, BUYER.uid, 5, { type: 'reserve', listingId: lid });
+    const r = await call(h('pi/approve'), { method: 'POST', body: { paymentId: id } });
+    assert.equal(r.status, 400);
+    assert.match(r.body.error, /sample listing/);          // it says sample, not "payment failed"
+  }
+  assert.equal(be.piApprovals(), 0);                       // Pi was never asked to approve anything
+  assert.equal(be.db.payments.length, 0);                  // nothing was written to the ledger
+  assert.equal(be.db.reservations.length, 0);
+});
+
+test('no database: a payment is refused before Pi is called at all', async () => {
+  const be = setup();
+  const saved = { url: process.env.SUPABASE_URL, secret: process.env.SUPABASE_SECRET_KEY, service: process.env.SUPABASE_SERVICE_KEY };
+  delete process.env.SUPABASE_URL; delete process.env.SUPABASE_SECRET_KEY; delete process.env.SUPABASE_SERVICE_KEY;
+  try {
+    be.addPayment('nodb-fee-001', SELLER.uid, 1, { type: 'listing', listingId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' });
+    const fee = await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'nodb-fee-001' } });
+    assert.equal(fee.status, 503);
+    assert.match(fee.body.error, /database is not configured/);   // a listing fee is never taken with nowhere to publish
+    be.addPayment('nodb-res-001', BUYER.uid, 5, { type: 'reserve', listingId: '1' });
+    assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'nodb-res-001' } })).status, 503);
+    assert.equal(be.piCalls.length, 0);                    // not even a read of the payment
+    assert.equal(be.db.payments.length, 0);
+  } finally {
+    for (const [k, v] of [['SUPABASE_URL', saved.url], ['SUPABASE_SECRET_KEY', saved.secret], ['SUPABASE_SERVICE_KEY', saved.service]]) {
+      if (v) process.env[k] = v; else delete process.env[k];
+    }
+  }
+});
+
+test('a payment whose effect cannot be recorded is refused before Pi approves it', async () => {
+  const be = setup(), lid = await publish(be);            // active, owned by the seller
+  const approved = be.piApprovals();                       // the one from publish()
+  // a second listing fee for a listing that is already published
+  be.addPayment('again-001', SELLER.uid, 1, { type: 'listing', listingId: lid });
+  let r = await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'again-001' } });
+  assert.equal(r.status, 400); assert.match(r.body.error, /not waiting for payment/);
+  // a listing that no longer exists
+  be.addPayment('gone-0001', BUYER.uid, 5, { type: 'reserve', listingId: 'ffffffff-ffff-4fff-8fff-ffffffffffff' });
+  r = await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'gone-0001' } });
+  assert.equal(r.status, 400); assert.match(r.body.error, /no longer exists/);
+  // a listing taken off the market
+  assert.equal((await call(h('listings'), { method: 'PATCH', token: SELLER.token, query: { id: lid }, body: { status: 'hidden' } })).status, 200);
+  be.addPayment('hidden-001', BUYER.uid, 5, { type: 'reserve', listingId: lid });
+  r = await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'hidden-001' } });
+  assert.equal(r.status, 400); assert.match(r.body.error, /not available for reservation/);
+  // a listing fee paid by someone who does not own the listing
+  be.addPayment('notmine-01', BUYER.uid, 1, { type: 'listing', listingId: lid });
+  r = await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'notmine-01' } });
+  assert.equal(r.status, 400); assert.match(r.body.error, /belongs to another user/);
+  assert.equal(be.piApprovals(), approved);                 // none of the four reached Pi
 });
 
 test('only the owner can edit, hide, mark sold or delete a listing', async () => {
@@ -209,7 +262,7 @@ test('the Pi key can be provided as PI_NETWORK_API_KEY (PI_API_KEY still works)'
   try {
     assert.equal(piKey(), 'net-key');
     delete process.env.PI_API_KEY;                                   // only the new name is set
-    be.addPayment('alias-pay-01', BUYER.uid, 5, { type: 'reserve', listingId: '1' });
+    be.addPayment('alias-pay-01', BUYER.uid, 5, { type: 'reserve', listingId: onSale(be) });
     assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'alias-pay-01' } })).status, 200);
     delete process.env.PI_NETWORK_API_KEY;
     assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'alias-pay-01' } })).status, 503);
@@ -231,25 +284,27 @@ test('payments: with two Pi apps the key that owns the payment is used', async (
   try {
     for (const key of ['studio-key', 'portal-key']) {
       const id = 'two-app-' + key.slice(0, 6);
-      be.addPayment(id, BUYER.uid, 5, { type: 'reserve', listingId: '1' }, { key });
+      be.addPayment(id, BUYER.uid, 5, { type: 'reserve', listingId: onSale(be) }, { key });
       assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: id } })).status, 200);
       assert.equal((await call(h('pi/complete'), { method: 'POST', body: { paymentId: id, txid: 'tx-0123456789' } })).status, 200);
     }
-    be.addPayment('two-app-other', BUYER.uid, 5, { type: 'reserve', listingId: '1' }, { key: 'someone-elses' });
+    be.addPayment('two-app-other', BUYER.uid, 5, { type: 'reserve', listingId: onSale(be) }, { key: 'someone-elses' });
     assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'two-app-other' } })).status, 502);   // neither key owns it
   } finally { delete process.env.PI_NETWORK_API_KEY; process.env.PI_API_KEY = 'pi-key'; }
 });
 
-test('sample listings: reservable on the test network even when PI_SANDBOX=false, never on mainnet', async () => {
-  const be = setup(); process.env.PI_SANDBOX = 'false';
-  try {
-    be.addPayment('sample-test-01', BUYER.uid, 5, { type: 'reserve', listingId: '1' }, { network: 'Pi Testnet' });
-    assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'sample-test-01' } })).status, 200);
-    be.addPayment('sample-main-01', BUYER.uid, 5, { type: 'reserve', listingId: '1' }, { network: 'Pi Network' });
-    assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'sample-main-01' } })).status, 400);
-    be.addPayment('sample-none-01', BUYER.uid, 5, { type: 'reserve', listingId: '1' });                      // no network info: stay strict
-    assert.equal((await call(h('pi/approve'), { method: 'POST', body: { paymentId: 'sample-none-01' } })).status, 400);
-  } finally { delete process.env.PI_SANDBOX; }
+test('sample listings are never reservable, whatever the network or the sandbox flag', async () => {
+  const be = setup();
+  for (const sandbox of ['false', undefined]) {
+    if (sandbox) process.env.PI_SANDBOX = sandbox; else delete process.env.PI_SANDBOX;
+    for (const [id, network] of [['smp-net-01', 'Pi Testnet'], ['smp-net-02', 'Pi Network'], ['smp-net-03', undefined]]) {
+      be.addPayment(id, BUYER.uid, 5, { type: 'reserve', listingId: '1' }, network ? { network } : {});
+      const r = await call(h('pi/approve'), { method: 'POST', body: { paymentId: id } });
+      assert.equal(r.status, 400); assert.match(r.body.error, /sample listing/);
+    }
+  }
+  delete process.env.PI_SANDBOX;
+  assert.equal(be.piApprovals(), 0);            // Pi was never asked to approve a sample
 });
 
 test('report: 3 different reporters flag a listing; duplicates, own listing, bad input and anonymous are handled', async () => {

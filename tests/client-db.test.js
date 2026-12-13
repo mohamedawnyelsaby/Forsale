@@ -136,3 +136,18 @@ test('a Pi.init that never answers does not freeze sign-in', async () => {
   await wait(300); click(d.getElementById('login')); await wait(4600);
   assert.equal(d.getElementById('login').textContent, '@sally');
 });
+
+test('a sample listing never offers a payable reservation', async () => {
+  const { d, click, payments } = boot({ samples: true }); await wait(400);
+  const card = [...d.querySelectorAll('#grid .card')].find(c => /Skyline Penthouse/.test(c.textContent));
+  assert.ok(card, 'the sample card is shown');
+  click(card); await wait(60);
+  const btn = d.querySelector('.buybox .btn');
+  assert.match(btn.textContent, /Sample listing/);          // not "Reserve in Pi"
+  assert.doesNotMatch(btn.textContent, /Reserve/);
+  click(btn); await wait(40);
+  assert.equal(payments.length, 0);                         // Pi.createPayment was never called
+  assert.match(d.getElementById('toast').textContent, /sample listing/i);
+  d.defaultView.buy('1'); await wait(20);                   // and the direct call is refused too
+  assert.equal(payments.length, 0);
+});
