@@ -1,6 +1,13 @@
+// RETIRED BACKEND - DO NOT READ A GREEN RUN AS PROOF OF THE CURRENT PATH.
+//
+// These tests exercise the Supabase PostgREST client that api/_db.js used to be. The data layer now speaks
+// Postgres directly (api/_db.js + api/_pg.js), so this file covers code that production no longer runs.
+// It is kept because it documents the route contracts, and it is excluded from `npm test`.
+// Run it with: npm run test:legacy
+//
 // An in-memory stand-in for Supabase (REST + Storage) and the Pi API, so the server logic can be tested without any account.
 const crypto = require('crypto');
-const { issue } = require('../api/_session');
+const { issue } = require('../../api/_session');
 const SB = 'https://sb.test';
 
 function createBackend() {

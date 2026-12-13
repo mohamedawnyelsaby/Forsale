@@ -1,0 +1,105 @@
+// The translator that turns the app's PostgREST-shaped queries into SQL. Every shape the routes issue is
+// covered here, plus the cases that must throw rather than guess.
+const test = require('node:test'), assert = require('node:assert/strict');
+const { translate } = require('../api/_pg');
+
+const sql = (m, t, o) => translate(m, t, o).text.replace(/\s+/g, ' ').trim();
+
+// the real select strings from api/listings.js and api/my.js
+const FIELDS = 'id,owner_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,verified,created_at,owner:profiles(username,verified)';
+
+test('GET: select star, filters, order and limit', () => {
+  const t = translate('GET', 'payments', { query: 'uid=eq.u1&status=eq.approved&order=created_at.desc&limit=5&select=*' });
+  assert.equal(t.text.replace(/\s+/g, ' ').trim(),
+    'select t.* from "payments" t where t."uid" = $1 and t."status" = $2 order by t."created_at" desc limit $3');
+  assert.deepEqual(t.values, ['u1', 'approved', 5]);
+  assert.equal(t.rows, 'always');
+});
+
+test('GET: neq and gte filters', () => {
+  const t = translate('GET', 'listings', { query: 'owner_uid=eq.u1&status=neq.deleted&created_at=gte.2026-01-01&select=id' });
+  assert.match(t.text, /t\."owner_uid" = \$1 and t\."status" <> \$2 and t\."created_at" >= \$3/);
+  assert.deepEqual(t.values, ['u1', 'deleted', '2026-01-01']);
+});
+
+test('GET: in.(...) becomes a parameterised array, never inlined', () => {
+  const t = translate('GET', 'reservations', { query: 'listing_id=in.(a,b,c)&select=id' });
+  assert.match(t.text, /t\."listing_id" = any\(\$1\)/);
+  assert.deepEqual(t.values, [['a', 'b', 'c']]);
+  assert.doesNotMatch(t.text, /a,b,c/);
+});
+
+test('GET: the real FIELDS select with the owner embed', () => {
+  const t = translate('GET', 'listings', { query: `id=eq.abc&select=${FIELDS}` });
+  assert.match(t.text, /t\."id", t\."owner_uid"/);
+  assert.match(t.text, /\(select json_build_object\('username', e\."username", 'verified', e\."verified"\) from "profiles" e where e\."pi_uid" = t\."owner_uid"\) as "owner"/);
+  assert.deepEqual(t.values, ['abc']);
+});
+
+test('GET: the two reservation embeds, buyer and listing', () => {
+  const buyer = translate('GET', 'reservations', { query: 'listing_id=in.(x)&select=id,listing_id,created_at,buyer:profiles(username)' });
+  assert.match(buyer.text, /as "buyer"/);
+  assert.match(buyer.text, /where e\."pi_uid" = t\."buyer_uid"/);
+  const listing = translate('GET', 'reservations', { query: 'buyer_uid=eq.u1&select=id,status,created_at,listing:listings(id,title,city,price_pi,photos)&order=created_at.desc' });
+  assert.match(listing.text, /as "listing"/);
+  assert.match(listing.text, /json_build_object\('id', e\."id", 'title', e\."title", 'city', e\."city", 'price_pi', e\."price_pi", 'photos', e\."photos"\)/);
+  assert.match(listing.text, /order by t\."created_at" desc/);
+});
+
+test('POST: plain insert returns nothing unless representation is asked for', () => {
+  const plain = translate('POST', 'payments', { body: { pi_payment_id: 'p1', uid: 'u1', amount: 5 } });
+  assert.equal(plain.text.replace(/\s+/g, ' ').trim(), 'insert into "payments" ("pi_payment_id", "uid", "amount") values ($1, $2, $3)');
+  assert.equal(plain.rows, 'never');
+  const rep = translate('POST', 'listings', { body: { title: 'x' }, prefer: 'return=representation' });
+  assert.match(rep.text, /returning \*$/);
+  assert.equal(rep.rows, 'always');
+});
+
+test('POST: ignore-duplicates infers the primary key when no conflict target is given', () => {
+  const t = translate('POST', 'payments', { body: { pi_payment_id: 'p1', uid: 'u1' }, prefer: 'resolution=ignore-duplicates' });
+  assert.match(t.text, /on conflict \("pi_payment_id"\) do nothing$/);
+  const explicit = translate('POST', 'reports', { query: 'on_conflict=listing_id,reporter_uid', body: { listing_id: 'l1', reporter_uid: 'u1', reason: 'spam' }, prefer: 'resolution=ignore-duplicates,return=representation' });
+  assert.match(explicit.text, /on conflict \("listing_id", "reporter_uid"\) do nothing returning \*$/);
+});
+
+test('POST: merge-duplicates becomes an upsert on the primary key', () => {
+  const t = translate('POST', 'profiles', { body: { pi_uid: 'u1', username: 'sally' }, prefer: 'resolution=merge-duplicates' });
+  assert.match(t.text, /on conflict \("pi_uid"\) do update set "username" = excluded\."username"$/);
+});
+
+test('PATCH: updates one row set by filter, representation optional', () => {
+  const plain = translate('PATCH', 'payments', { query: 'pi_payment_id=eq.p1&status=eq.approved', body: { status: 'cancelled' } });
+  assert.equal(plain.text.replace(/\s+/g, ' ').trim(), 'update "payments" t set "status" = $1 where t."pi_payment_id" = $2 and t."status" = $3');
+  assert.deepEqual(plain.values, ['cancelled', 'p1', 'approved']);
+  assert.equal(plain.rows, 'never');
+  const rep = translate('PATCH', 'listings', { query: 'id=eq.l1&owner_uid=eq.u1&status=eq.pending_payment', body: { status: 'active' }, prefer: 'return=representation' });
+  assert.match(rep.text, /returning \*$/);
+  assert.equal(rep.rows, 'always');
+});
+
+test('values are always parameters, never inlined', () => {
+  const t = translate('GET', 'listings', { query: `id=eq.${encodeURIComponent("x' or 1=1 --")}` });
+  assert.deepEqual(t.values, ["x' or 1=1 --"]);
+  assert.doesNotMatch(t.text, /or 1=1/);
+  // a statement smuggled in as a value is data, not SQL: it is bound, never executed
+  const smuggled = translate('GET', 'listings', { query: 'id=eq.x;drop table listings' });
+  assert.deepEqual(smuggled.values, ['x;drop table listings']);
+  assert.doesNotMatch(smuggled.text, /drop table/);
+});
+
+test('it throws instead of guessing', () => {
+  const cases = [
+    () => translate('GET', 'listings', { query: 'id=like.x' }),                        // unknown operator
+    () => translate('GET', 'listings', { query: 'select=owner:agents(username)' }),     // unknown embed
+    () => translate('GET', 'listings', { query: 'select=id', prefer: 'return=minimal' }),// unknown prefer token
+    () => translate('DELETE', 'listings', { query: 'id=eq.x' }),                        // unsupported method
+    () => translate('GET', 'listings', { query: 'id;drop=eq.x' }),                     // identifier injection
+    () => translate('POST', 'listings', { body: { a: 1 }, prefer: 'resolution=ignore-duplicates,resolution=merge-duplicates' }),
+    () => translate('PATCH', 'listings', { body: { status: 'active' } }),               // no filter: would touch every row
+    () => translate('GET', 'listings', { body: { a: 1 } }),                             // body on a GET
+    () => translate('POST', 'listings', { body: {} }),                                  // empty body
+    () => translate('GET', 'listings', { query: 'select=id&order=created_at.sideways' }),
+    () => translate('POST', 'profiles', { body: { username: 'x' }, prefer: 'resolution=merge-duplicates' }) // no pk, no target
+  ];
+  for (const run of cases) assert.throws(run, /query not supported/, String(run));
+});

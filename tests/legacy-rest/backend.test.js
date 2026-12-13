@@ -1,6 +1,13 @@
+// RETIRED BACKEND - DO NOT READ A GREEN RUN AS PROOF OF THE CURRENT PATH.
+//
+// These tests exercise the Supabase PostgREST client that api/_db.js used to be. The data layer now speaks
+// Postgres directly (api/_db.js + api/_pg.js), so this file covers code that production no longer runs.
+// It is kept because it documents the route contracts, and it is excluded from `npm test`.
+// Run it with: npm run test:legacy
+//
 const test = require('node:test'), assert = require('node:assert/strict');
 const { createBackend, call, jpeg, SB } = require('./fake-backend');
-const h = n => require('../api/' + n);
+const h = n => require('../../api/' + n);
 
 const SELLER = { token: 'tok-seller-0123456789', uid: 'seller-uid-0001', name: 'sally' };
 const BUYER = { token: 'tok-buyer-0123456789x', uid: 'buyer-uid-00002', name: 'bob' };
@@ -186,8 +193,8 @@ test('Marwan reads real listings and only active ones', async () => {
   Object.assign(process.env, { GROQ_API_KEY: 'g' }); delete process.env.GEMINI_API_KEY; let prompt = '';
   const inner = global.fetch;
   global.fetch = async (u, o) => { if (u.includes('groq.com')) { if (u.endsWith('/models')) return { json: async () => ({ data: [{ id: 'openai/gpt-oss-20b' }] }) }; prompt = JSON.parse(o.body).messages[1].content; return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'hi' } }] }) }; } return inner(u, o); };
-  const ai = require('../api/ai.js'); delete require.cache[require.resolve('../api/ai.js')];
-  const r = await call(require('../api/ai.js'), { method: 'POST', headers: { 'x-forwarded-for': 'ai-test' }, body: { q: 'anything cheap?', listingId: be.db.listings[0].id } });
+  const ai = require('../../api/ai.js'); delete require.cache[require.resolve('../../api/ai.js')];
+  const r = await call(require('../../api/ai.js'), { method: 'POST', headers: { 'x-forwarded-for': 'ai-test' }, body: { q: 'anything cheap?', listingId: be.db.listings[0].id } });
   assert.equal(r.status, 200); assert.match(prompt, /Palm Residence/); assert.doesNotMatch(prompt, /Hidden Draft/); assert.doesNotMatch(prompt, /"id"/);
   global.fetch = inner; void ai;
 });
@@ -201,19 +208,19 @@ test('validation key is served per project', async () => {
 test('works with both Supabase key styles (legacy JWT and new sb_secret_ keys)', async () => {
   for (const [key, strict] of [['sb_secret_example123', 'sb'], ['eyJlegacy.jwt.example', 'legacy']]) {
     const be = createBackend(); be.strict = strict; process.env.SUPABASE_SERVICE_KEY = key;
-    const p = require.resolve('../api/_db.js'); delete require.cache[p]; const db = require('../api/_db.js');
+    const p = require.resolve('../../api/_db.js'); delete require.cache[p]; const db = require('../../api/_db.js');
     assert.equal(await db.ping(), true, key);
     assert.equal(await db.bucketExists(), true, key);
     assert.equal((await db.upload('u1/a.jpg', Buffer.alloc(10), 'image/jpeg')).startsWith(SB), true);
   }
   // and a key style that the server rejects both ways is reported, not hidden
   const be = createBackend(); be.strict = 'sb'; process.env.SUPABASE_SERVICE_KEY = 'eyJwrong'; // legacy-looking key, but this fake only accepts apikey-only
-  const p = require.resolve('../api/_db.js'); delete require.cache[p];
-  assert.equal(await require('../api/_db.js').ping(), true); // falls back to apikey-only after the first 401
+  const p = require.resolve('../../api/_db.js'); delete require.cache[p];
+  assert.equal(await require('../../api/_db.js').ping(), true); // falls back to apikey-only after the first 401
 });
 
 test('login: App Studio validates the Pi token, we answer with our own session and only its identity', async () => {
-  const be = setup(); const { verify } = require('../api/_session');
+  const be = setup(); const { verify } = require('../../api/_session');
   const r = await call(h('login'), { method: 'POST', body: { accessToken: SELLER.token, uid: 'forged-uid', username: 'forged' } });
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.user, { uid: SELLER.uid, username: SELLER.name });                  // body-supplied uid/username ignored
@@ -236,7 +243,7 @@ test('login: bad or missing Pi tokens are refused; GET is not allowed', async ()
 });
 
 test('sessions: forged, tampered, expired and raw Pi tokens are rejected', async () => {
-  setup(); const { issue } = require('../api/_session');
+  setup(); const { issue } = require('../../api/_session');
   const good = issue({ uid: 'u-1', username: 'a' }), [v, body, sig] = good.split('.');
   const forged = 'v1.' + Buffer.from(JSON.stringify({ uid: 'admin', username: 'x', exp: Date.now() + 1e6 })).toString('base64url') + '.' + sig;
   assert.equal((await call(h('my'), { token: forged, raw: true })).status, 401);
@@ -257,7 +264,7 @@ test('the Pi validation file is static, exact, and not routed', async () => {
 });
 
 test('the Pi key can be provided as PI_NETWORK_API_KEY (PI_API_KEY still works)', async () => {
-  const be = setup(); const { piKey } = require('../api/_pi');
+  const be = setup(); const { piKey } = require('../../api/_pi');
   process.env.PI_NETWORK_API_KEY = 'net-key';
   try {
     assert.equal(piKey(), 'net-key');
