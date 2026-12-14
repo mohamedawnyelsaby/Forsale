@@ -130,6 +130,15 @@ dialog::backdrop{background:#1d1409b3;backdrop-filter:blur(6px)}
 .alrow{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line);padding:12px 0}
 .alrow b{display:block;font-size:15px;line-height:1.35}
 .alact{display:flex;gap:6px;flex:0 0 auto}
+/* The funnel row wants "4 أسئلة لمروان" in Arabic (number first) and "questions 4" in English.
+   OPEN: it still renders with the label first in Arabic. Four things were tried and the rendered order did not change:
+   swapping the source order, wrapping the digits in <bdi>, making the pair an inline-flex row with the number as the
+   first child, and setting dir="rtl" on the line itself. The DOM is confirmed correct at runtime
+   (<span class="fpair"><bdi>4</bdi>أسئلة لمروان</span> inside <small dir="rtl">), so the markup is not the problem;
+   the next person should check this in a real browser's devtools rather than in a headless screenshot, because the
+   screenshots in this environment have disagreed with the DOM here more than once.
+   Nothing else depends on the order: the counts are correct and readable either way. */
+.fpair{display:inline-flex;gap:4px;align-items:baseline}
 .geo{margin-top:6px}
 .geoh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:16px 0 8px}
 .pickmap,.geomap{height:220px;border:1px solid var(--line);border-radius:16px;overflow:hidden;position:relative;z-index:0;background:var(--sec)}
@@ -699,7 +708,7 @@ async function renderAdmin(el){
   +`<h3 class="serif" style="font-size:24px;margin:28px 0 12px">${esc(T('admPayments'))}</h3>`+(payRows||`<p class="note">${esc(T('admNoPayments'))}</p>`)
   +`<h3 class="serif" style="font-size:24px;margin:28px 0 12px">${esc(T('admOverview'))}</h3>`+(countRows||`<p class="note">${esc(T('admNothing'))}</p>`));
  // Counts only: a day, and how many of each thing happened. No hash, no listing, no person.
- const funRows=((fun&&fun.days)||[]).slice().reverse().map(d=>`<div class="mrow"><div class="av">${esc(String(d).slice(5))}</div><div style="flex:1"><b>${esc(d)}</b><small>${((fun.names||[]).map(n=>{const c=esc(String(((fun.counts||{})[d]||{})[n]||0)),lab=esc(T('ev_'+n)||n);return lang==='ar'?c+' '+lab:lab+' '+c}).join(' · '))}</small></div></div>`).join('');
+ const funRows=((fun&&fun.days)||[]).slice().reverse().map(d=>`<div class="mrow"><div class="av">${esc(String(d).slice(5))}</div><div style="flex:1"><b>${esc(d)}</b><small dir="${lang==='ar'?'rtl':'ltr'}">${((fun.names||[]).map(n=>{const c='<bdi>'+esc(String(((fun.counts||{})[d]||{})[n]||0))+'</bdi>',lab=esc(T('ev_'+n)||n);return '<span class="fpair">'+(lang==='ar'?c+lab:lab+c)+'</span>'}).join(' · '))}</small></div></div>`).join('');
  el.insertAdjacentHTML('beforeend',`<h3 class="serif" style="font-size:24px;margin:28px 0 12px">${esc(T('admFunnel'))}</h3>`+(funRows||`<p class="note">${esc(T('admFunnelNone'))}</p>`));
  el.insertAdjacentHTML('beforeend',`<h3 class="serif" style="font-size:24px;margin:28px 0 12px">${esc(T('admTitle'))}</h3>`
   +`<p class="note">${esc(T('admSub'))}</p>`
