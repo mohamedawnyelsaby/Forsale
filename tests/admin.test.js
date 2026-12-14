@@ -152,3 +152,19 @@ test('with the badge migration missing, the console still lists companies and sa
   assert.equal(r.body.migrated, false);
   assert.equal(r.body.companies.length, 3);
 });
+
+test('an admin action with no session at all is refused before anything else', async () => {
+  const db = fake(); const api = routes(db);
+  const r = await call(api, { method: 'POST', uid: null, body: { action: 'admin-company-verify', uid: CO, note: 'no session here' } });
+  assert.equal(r.c, 401);
+  assert.equal(db.tables.profiles.find(p => p.pi_uid === CO).company_verified, undefined);
+});
+
+test('a non-admin cannot reach the owner console by asking for it directly', async () => {
+  const db = fake(); const api = routes(db);
+  for (const uid of [USER, CO]) {
+    const r = await call(api, { method: 'GET', uid, query: { what: 'admin-companies' } });
+    assert.equal(r.c, 403, uid + ' must not read the console');
+  }
+  assert.equal(db.tables.admin_audit.length, 0);
+});
