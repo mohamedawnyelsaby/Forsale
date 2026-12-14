@@ -150,7 +150,7 @@ test('every tab is in the tab bar, in both languages', async () => {
   const w = page(true, []);
   await wait(150); await open(w, 'overview');
   const tabs = [...w.document.querySelectorAll('#adm [data-admtab]')].map(b => b.dataset.admtab);
-  assert.deepEqual(tabs, ['overview', 'reports', 'money', 'companies', 'funnel']);
+  assert.deepEqual(tabs, ['overview', 'reports', 'money', 'users', 'companies', 'funnel']);
   const I = w.eval('I');
   for (const k of ['admConsole', 'admTab_overview', 'admTab_reports', 'admTab_money', 'admTab_companies', 'admTab_funnel', 'admTab_users', 'admTab_audit', 'admNo']) {
     assert.ok(I.en[k] && I.ar[k], k + ' is in both languages');
@@ -228,4 +228,44 @@ test('a long description is truncated rather than printed whole', async () => {
   assert.equal(t.includes('x'.repeat(200)), false, 'and not all of it');
   assert.match(t, /No reports recorded/, 'a listing with no report says so');
   flagged = [];
+});
+
+test('the users tab searches, opens one account, and offers suspend with a note', async () => {
+  const w = page(true, []);
+  await wait(150);
+  const base = w.fetch;   // everything that is not the user search still answers as before
+  w.fetch = async (u, o) => {
+    const p = String(u);
+    if (!p.includes('what=admin-users')) return base(u, o);
+    let b = { results: [], min: 3 };
+    if (p.includes('&q=nile')) b = { results: [{ uid: 'u-nile', username: 'niletrader', role: 'user', company_name: null, suspended: false }], min: 3 };
+    else if (p.includes('&uid=u-nile')) b = {
+      user: { uid: 'u-nile', username: 'niletrader', role: 'user', account_role: 'seller', company_name: null, joined: '2026-12-01T00:00:00Z', suspended: false, suspended_at: null, suspended_note: null },
+      listings: { active: 2, hidden: 1 }, reservations: { paid: 1 }, payments: { completed: 3 }, reports: { scam: 2 }
+    };
+    return { ok: true, json: async () => b, text: async () => JSON.stringify(b) };
+  };
+  await open(w, 'users');
+  const d = w.document;
+  assert.match(view(w), /Type at least 3 letters/, 'an empty search says what it needs');
+  d.querySelector('#admUserQ').value = 'nile';
+  d.querySelector('[data-aact="user-search"]').click();
+  await wait(200);
+  assert.match(view(w), /niletrader/, 'the result appears');
+  d.querySelector('[data-admuser]').click();
+  await wait(200);
+  const t = view(w);
+  assert.match(t, /Listings by status/, 'the counts are labelled');
+  assert.match(t, /active 2/, 'with their numbers');
+  assert.match(t, /scam 2/, 'including reports against their listings');
+  assert.doesNotMatch(t, /payer_address|wallet/i, 'and no wallet address');
+  const suspend = d.querySelector('#adm [data-aact="suspend"]');
+  assert.ok(suspend, 'a suspend button is offered');
+  // a reason is required before anything is sent
+  let posted = 0;
+  const before = w.fetch;
+  w.fetch = async (u, o) => { if (o && o.method === 'POST') posted++; return before(u, o); };
+  suspend.click(); await wait(80);
+  assert.equal(posted, 0, 'nothing was sent without a reason');
+  assert.match(d.getElementById('toast').textContent, /reason|reviewed|note/i, 'and the page says why');
 });

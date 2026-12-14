@@ -51,6 +51,16 @@ function fake({ failAudit = false, noBadgeColumns = false } = {}) {
   const raw = async (text, values = []) => {
     rawCalls.push({ text, values });
     const t = String(text);
+    // the user search: a prefix match over the profiles table, as the database would do it
+    if (/from profiles[\s\S]*ilike/.test(t)) {
+      const prefix = String((values && values[0]) || '').replace(/%$/, '').toLowerCase();
+      return tables.profiles.filter(p => String(p.username || '').toLowerCase().startsWith(prefix)).slice(0, 20);
+    }
+    // the per-account counts
+    if (/from listings where owner_uid/.test(t)) return [{ status: 'active', n: 2 }, { status: 'hidden', n: 1 }];
+    if (/from reservations where buyer_uid/.test(t)) return [{ status: 'paid', n: 1 }];
+    if (/from payments where uid/.test(t)) return [{ status: 'completed', n: 3 }];
+    if (/from reports r join listings l/.test(t)) return [{ status: 'scam', n: 2 }];
     if (/from profiles/.test(t)) return [{ day: '2026-12-14', n: 2 }];
     if (/from listings where created_at/.test(t)) return [{ day: '2026-12-14', n: 1 }];
     if (/from payments where created_at/.test(t)) return [{ status: 'completed', n: 3 }, { status: 'refund_due', n: 1 }];
@@ -414,4 +424,45 @@ test('every decision is guarded in the statement, so a race cannot act twice', a
   await call(api2, { method: 'POST', uid: ADMIN, body: { action: 'admin-listing-delete', id: FLAGGED, note: 'confirmed scam here' } });
   const lp = db2.calls.find(c => c.method === 'PATCH' && c.table === 'listings');
   assert.match(lp.query, /status=eq\.flagged/, 'the decision is not conditional on the listing still being flagged');
+});
+
+/* ---------- T5 step 4: finding a person, and their counts ---------- */
+
+test('the user search needs three letters, matches by prefix, and returns at most twenty', async () => {
+  const db = fake();
+  db.tables.profiles.push({ pi_uid: 'u-search-1', username: 'niletrader', role: 'user' }, { pi_uid: 'u-search-2', username: 'nileview', role: 'user' });
+  const api = routes(db);
+  const short = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-users', q: 'ni' } });
+  assert.equal(short.c, 200);
+  assert.deepEqual(short.body.results, [], 'two letters search for nothing');
+  assert.equal(short.body.min, 3);
+  const hit = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-users', q: 'nile' } });
+  // a prefix match: the exact name and the two that begin with it, and not a name that merely contains it
+  db.tables.profiles.push({ pi_uid: 'u-search-3', username: 'thenile', role: 'user' });
+  const after = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-users', q: 'nile' } });
+  assert.deepEqual(after.body.results.map(u => u.username).sort(), ['nile', 'niletrader', 'nileview']);
+  assert.ok(hit.body.results.every(u => u.uid), 'every row carries the uid the actions need');
+  assert.equal(hit.body.results.find(u => u.username === 'niletrader').uid, 'u-search-1');
+});
+
+test('the detail of one account is counts by status, and no private content', async () => {
+  const db = fake();
+  db.tables.profiles.push({ pi_uid: 'u-detail', username: 'seller-detail', role: 'user', account_role: 'seller', created_at: '2026-12-01T00:00:00Z' });
+  const api = routes(db);
+  const r = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-users', uid: 'u-detail' } });
+  assert.equal(r.c, 200);
+  assert.equal(r.body.user.username, 'seller-detail');
+  assert.equal(r.body.user.suspended, false);
+  assert.deepEqual(r.body.listings, { active: 2, hidden: 1 });
+  assert.deepEqual(r.body.reservations, { paid: 1 });
+  assert.deepEqual(r.body.payments, { completed: 3 });
+  assert.deepEqual(r.body.reports, { scam: 2 });
+  const text = JSON.stringify(r.body);
+  assert.equal(/payer_address|message|body/.test(text), false, 'no wallet address and no message content here');
+});
+
+test('the user views are admin only, and an unknown account is a 404', async () => {
+  const db = fake(); const api = routes(db);
+  assert.equal((await call(api, { method: 'GET', uid: USER, query: { what: 'admin-users', q: 'nile' } })).c, 403);
+  assert.equal((await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-users', uid: 'u-nobody-here' } })).c, 404);
 });

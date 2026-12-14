@@ -332,6 +332,76 @@ async function paymentRefunded(db, user, b) {
   });
   return { payment: { pi_payment_id: id, status: 'refunded', refund_txid: rawTx || null } };
 }
+/* what=admin-users: finding a person, and everything an admin needs to decide about them.
+   Two shapes, one action: ?q= searches usernames by prefix (three characters at least, twenty results at most) and
+   ?uid= shows one account. The detail is counts by status, never content: no wallet address, no message body, no
+   report text. An admin deciding whether to suspend someone needs the shape of their activity, not their private
+   conversations, and the console is not a place to read other people's messages. */
+const USER_SEARCH_MIN = 3, USER_SEARCH_MAX = 20;
+const PROFILE_COLUMNS = 'pi_uid,username,role,account_role,company_name,created_at,suspended_at,suspended_note';
+
+async function adminUsers(db, user, q) {
+  await requireAdmin(db, user);
+  const uid = String((q || {}).uid || '');
+  if (uid) {
+    if (!/^[\w.-]{3,80}$/.test(uid)) throw httpErr(400, 'invalid uid');
+    const rows = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=${PROFILE_COLUMNS}` })
+      .catch(() => db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=pi_uid,username,role,account_role,company_name,created_at` }));
+    const p = rows[0];
+    if (!p) throw httpErr(404, 'no such account');
+    // four grouped counts, all bound to this one uid
+    const count = (text, values = [uid]) => db.raw(text, values).catch(() => []);
+    const [listings, reservations, payments, reports] = await Promise.all([
+      count(`select status, count(*)::int as n from listings where owner_uid = $1 group by 1`),
+      count(`select status, count(*)::int as n from reservations where buyer_uid = $1 group by 1`),
+      count(`select status, count(*)::int as n from payments where uid = $1 group by 1`),
+      count(`select r.reason as status, count(*)::int as n from reports r join listings l on l.id = r.listing_id where l.owner_uid = $1 group by 1`)
+    ]);
+    const map = rows2 => Object.fromEntries((rows2 || []).map(r => [String(r.status), Number(r.n) || 0]));
+    return {
+      user: {
+        uid: p.pi_uid,
+        username: p.username || '',
+        role: p.role || 'user',
+        account_role: p.account_role || null,
+        company_name: p.company_name || null,
+        joined: p.created_at || null,
+        suspended: Boolean(p.suspended_at),
+        suspended_at: p.suspended_at || null,
+        suspended_note: p.suspended_note || null
+      },
+      listings: map(listings),
+      reservations: map(reservations),
+      payments: map(payments),
+      reports: map(reports)
+    };
+  }
+  const term = String((q || {}).q || '').replace(/\s+/g, ' ').trim();
+  if (term.length < USER_SEARCH_MIN) return { results: [], min: USER_SEARCH_MIN };
+  const rows = await db.raw(
+    `select pi_uid, username, role, account_role, company_name, created_at, suspended_at
+       from profiles
+      where username is not null and username ilike $1
+      order by username asc
+      limit ${USER_SEARCH_MAX}`,
+    [term.replace(/[\\%_]/g, m => '\\' + m) + '%']
+  ).catch(() => db.raw(
+    `select pi_uid, username, role, account_role, company_name, created_at
+       from profiles
+      where username is not null and username ilike $1
+      order by username asc
+      limit ${USER_SEARCH_MAX}`,
+    [term.replace(/[\\%_]/g, m => '\\' + m) + '%']
+  ).catch(() => []));
+  return {
+    results: (rows || []).map(p => ({
+      uid: p.pi_uid, username: p.username || '', role: p.role || 'user',
+      company_name: p.company_name || null, joined: p.created_at || null, suspended: Boolean(p.suspended_at)
+    })),
+    min: USER_SEARCH_MIN
+  };
+}
+
 /* Suspension: an account that may read but not write.
    The three columns are one decision, so they are written together and cleared together. Suspending hides the
    account's active listings in the same transaction - the count goes into the audit note, because "how much did this
@@ -401,5 +471,5 @@ async function funnel(db, user) {
 
 module.exports = { funnel,
   adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded,
-  verify, unverify, suspendUser, unsuspendUser, requireAdmin, setVerified, setSuspended, NOTE_MIN, NOTE_MAX
+  verify, unverify, suspendUser, unsuspendUser, adminUsers, requireAdmin, setVerified, setSuspended, NOTE_MIN, NOTE_MAX
 };
