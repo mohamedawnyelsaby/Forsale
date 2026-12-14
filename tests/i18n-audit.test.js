@@ -50,3 +50,19 @@ test('every data-i key in the page exists in both languages', async () => {
     assert.ok(new RegExp('(^|[,{])' + k + ':').test(ar), 'missing in ar: ' + k);
   }
 });
+
+test('every funnel event the server can store has a label in both languages', async () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const events = fs.readFileSync(path.join(__dirname, '../api/_events.js'), 'utf8');
+  const names = (events.match(/const NAMES = \[([^\]]+)\]/) || [])[1];
+  assert.ok(names, 'the allowlist is readable');
+  const list = names.split(',').map(x => x.trim().replace(/^'|'$/g, '')).filter(Boolean);
+  assert.ok(list.length >= 8);
+  const en = src.slice(src.indexOf('en:{'), src.indexOf('ar:{'));
+  const ar = src.slice(src.indexOf('ar:{'), src.indexOf('ar:{') + 40000);
+  for (const n of list) {
+    assert.ok(new RegExp('ev_' + n + ':').test(en), 'missing English label for ' + n);
+    assert.ok(new RegExp('ev_' + n + ':').test(ar), 'missing Arabic label for ' + n);
+  }
+});
