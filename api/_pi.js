@@ -1,4 +1,6 @@
-const PI = 'https://api.minepi.com/v2';
+// Pi's platform API. PI_API_BASE exists for the test suite, which runs a local mock of it (tests/helpers/pi-mock.js);
+// production never sets it, so this is Pi's own host unless someone deliberately points it elsewhere.
+const PI = String(process.env.PI_API_BASE || 'https://api.minepi.com/v2').replace(/\/$/, '');
 // Server keys of the Pi app(s) that use this backend. PI_NETWORK_API_KEY = the App Studio app, PI_API_KEY = the Developer Portal app.
 // Either one alone works; with both, a payment is read/approved with whichever key owns it.
 const piKeys = () => [...new Set([process.env.PI_NETWORK_API_KEY, process.env.PI_API_KEY].filter(Boolean))];

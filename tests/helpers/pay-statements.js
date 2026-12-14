@@ -58,7 +58,8 @@ module.exports = function payStatements(tables) {
       const p = pay(id);
       if (!l || !p || !payable(p.status)) return [];
       l.status = 'reserved'; l.updated_at = now;
-      const row = { id: 'res-' + (rows('reservations').length + 1), listing_id: listingId, buyer_uid: uid, payment_id: id, status: 'paid', expires_at: expires };
+      // a UUID-shaped id, because the routes validate it as one before they look the row up
+      const row = { id: '99999999-9999-4999-8999-' + String(rows('reservations').length + 1).padStart(12, '0'), listing_id: listingId, buyer_uid: uid, payment_id: id, status: 'paid', expires_at: expires };
       rows('reservations').push(row);
       complete(p, txid, now);
       return [{ pi_payment_id: p.pi_payment_id, reservation_id: row.id }];

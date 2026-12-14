@@ -6,6 +6,7 @@
     "dev": "vercel dev",
     "test": "node --test --test-force-exit tests/*.test.js",
     "test:legacy": "node --test tests/legacy-rest/",
+    "test:fuzz": "FUZZ_SEEDS=3000 node --test --test-force-exit tests/pay-fuzz.test.js",
     "prefill": "node scripts/prefill-i18n.js",
     "db:check": "node scripts/db-check.js",
     "push:verified": "sh scripts/push-verified.sh",
