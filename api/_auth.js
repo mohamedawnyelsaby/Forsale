@@ -4,7 +4,7 @@ const { httpErr } = require('./_util');
 const { verify, secret } = require('./_session');
 
 async function requireUser(req) {
-  const m = /^Bearer\s+(\S{10,4000})$/.exec(req.headers.authorization || '');
+  const m = /^Bearer\s+(\S{10,4000})$/.exec((req.headers || {}).authorization || '');
   if (!m) throw httpErr(401, 'sign in required');
   if (!secret()) throw httpErr(503, 'server session secret is not configured');
   const user = verify(m[1]);

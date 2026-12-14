@@ -51,12 +51,19 @@ test('with no database a payment is never approved and Pi is never asked', async
   assert.deepEqual(seen, []);   // Pi was never contacted, so no payment can be approved
 });
 
-test('stuck payments can be cancelled', async () => {
-  process.env.PI_API_KEY = 'k'; let url; global.fetch = async u => { url = u; return { status: 200, json: async () => ({}) }; };
-  const cancel = fresh('api/pi/cancel.js'); let r = res();
-  await cancel({ method: 'POST', body: { paymentId: 'abcdef123' } }, r);
+test('stuck payments can be cancelled, but only by a signed-in caller', async () => {
+  process.env.PI_API_KEY = 'k'; process.env.SESSION_SECRET = 'test-secret-for-smoke';
+  let url; global.fetch = async u => { url = u; return { ok: true, status: 200, json: async () => ({ user_uid: 'u-1' }) }; };
+  const { issue } = require('../api/_session.js');
+  const token = 'Bearer ' + issue({ uid: 'u-1', username: 'one' });
+  const cancel = fresh('api/pi/cancel.js');
+  // no session: refused, and Pi is never contacted
+  let r = res(); await cancel({ method: 'POST', headers: {}, body: { paymentId: 'abcdef123' } }, r);
+  assert.equal(r.c, 401); assert.equal(url, undefined);
+  // the owner: cancelled through Pi
+  r = res(); await cancel({ method: 'POST', headers: { authorization: token }, body: { paymentId: 'abcdef123' } }, r);
   assert.equal(r.c, 200); assert.ok(url.endsWith('/payments/abcdef123/cancel'));
-  r = res(); await cancel({ method: 'POST', body: { paymentId: '../x' } }, r); assert.equal(r.c, 400);
+  r = res(); await cancel({ method: 'POST', headers: { authorization: token }, body: { paymentId: '../x' } }, r); assert.equal(r.c, 400);
 });
 
 test('AI fails over to the next provider and never leaks listing ids', async () => {
