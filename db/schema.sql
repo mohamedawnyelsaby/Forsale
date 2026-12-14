@@ -284,6 +284,19 @@ create table if not exists saved_searches (
 );
 create index if not exists saved_searches_uid on saved_searches (uid, created_at desc);
 
+-- Funnel events (T12). Counts, not people: only the eight allowlisted names arrive (api/_events.js refuses
+-- anything else), no IP or user agent is stored, and the account is an HMAC of its uid under the session secret, so
+-- the rows can be counted together and cannot be read back to a person. day is the UTC day the event was recorded.
+create table if not exists events (
+  id         uuid primary key default gen_random_uuid(),
+  day        date not null default ((now() at time zone 'utc')::date),
+  name       text not null,
+  listing_id uuid,
+  uid_hash   text,
+  created_at timestamptz not null default now()
+);
+create index if not exists events_day_name on events (day, name);
+
 /* ---------- The application role ----------
    The app connects as its own role, which is NOT the owner of these tables and therefore cannot change this
    schema. It needs the grants below to read and write, and it needs them again after every new table is added

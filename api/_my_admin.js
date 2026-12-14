@@ -205,7 +205,22 @@ async function paymentRefunded(db, user, b) {
   return { payment: { pi_payment_id: id, status: 'refunded' } };
 }
 
-module.exports = {
+// what=admin-funnel: a daily table of counts, and nothing else. No uid_hash, no listing id and no per-person row
+// leaves this function: the owner sees how many of each thing happened on each day, never who did it.
+async function funnel(db, user) {
+  await requireAdmin(db, user);
+  const since = new Date(Date.now() - 13 * 864e5).toISOString().slice(0, 10);
+  const rows = await db.rest('GET', 'events', { query: `day=gte.${enc(since)}&select=day,name&limit=20000` }).catch(() => []);
+  const counts = {}, names = new Set(), days = new Set();
+  for (const r of rows) {
+    const d = String(r.day), n = String(r.name);
+    days.add(d); names.add(n);
+    (counts[d] = counts[d] || {})[n] = (counts[d][n] || 0) + 1;
+  }
+  return { days: [...days].sort(), names: [...names].sort(), counts, total: rows.length };
+}
+
+module.exports = { funnel,
   adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded,
   verify, unverify, requireAdmin, setVerified, NOTE_MIN, NOTE_MAX
 };

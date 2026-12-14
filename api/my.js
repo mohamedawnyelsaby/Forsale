@@ -16,6 +16,8 @@
 //   POST /api/my {action:'admin-company-verify'|'admin-company-unverify', uid, note}  owner only
 //   POST /api/my {action:'reservation-confirm'|'reservation-release', id}  the seller of that listing
 //   GET  /api/my?what=alerts           saved searches, each with the number of new listings since last seen
+//   POST /api/my {action:'event', events:[{name,listing_id}]}  funnel events, allowlisted, hashed, batched
+//   GET  /api/my?what=admin-funnel      the owner's daily counts (admin only)
 //   POST /api/my {action:'search-save'|'search-delete'|'search-seen'}  the person's own saved searches
 //
 // This file is only the dispatcher: authentication, the method/what/action routing, and the error wrapping.
@@ -31,7 +33,8 @@ const { companyView, team } = require('./_my_company');
 const { listingsView } = require('./_my_listings');
 const { reservationsView, reservationAction } = require('./_my_reservations');
 const { deleteAccount, exportData } = require('./_my_privacy');
-const { adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, verify, unverify } = require('./_my_admin');
+const { adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, verify, unverify, funnel } = require('./_my_admin');
+const { record: recordEvent } = require('./_events');
 const { threadsView, threadView, sendMessage, markRead } = require('./_my_messages');
 const { saveSearch, deleteSearch, alerts, seen } = require('./_my_alerts');
 
@@ -55,6 +58,7 @@ module.exports = wrap(async (req, res) => {
     if (what === 'admin-overview') return res.json(await adminOverview(db, user));
     if (what === 'export') return res.json(await exportData(db, user));
     if (what === 'alerts') return res.json(await alerts(db, user));
+    if (what === 'admin-funnel') return res.json(await funnel(db, user));
     if (what === 'threads') return res.json(await threadsView(db, user));
     if (what === 'messages') return res.json(await threadView(db, user, (req.query || {}).reservation_id));
     throw httpErr(400, 'unknown view');
@@ -67,6 +71,7 @@ module.exports = wrap(async (req, res) => {
     if (action === 'team-add' || action === 'team-remove') return res.json(await team(db, user, req.body || {}));
     if (action === 'message-send') return res.json(await sendMessage(db, user, req.body || {}));
     if (action === 'messages-seen') return res.json(await markRead(db, user, req.body || {}));
+    if (action === 'event') return res.json(await recordEvent(db, user, req.body || {}));
     if (action === 'search-save') return res.json(await saveSearch(db, user, req.body || {}));
     if (action === 'search-delete') return res.json(await deleteSearch(db, user, req.body || {}));
     if (action === 'search-seen') return res.json(await seen(db, user, req.body || {}));
