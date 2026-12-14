@@ -49,7 +49,10 @@ function fake(seed = {}) {
   };
   // the public list goes through db.raw (api/_search.js): answer it from the same tables, so a test sees the
   // rows it would see in production rather than an empty list
+  const model = require('./helpers/pay-statements')(tables);
   const raw = async (sql, values) => {
+    const out = await model(sql, values);
+    if (out !== undefined) return out;
     calls.push({ method: 'GET', table: 'listings', query: String(sql), values: values || [] });
     if (!/from listings/.test(String(sql))) return [];
     const [statuses, demoUids] = values;

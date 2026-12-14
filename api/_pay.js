@@ -25,9 +25,16 @@ async function piPayment(id) {
 // A payment whose money Pi has already taken but whose effect could not be recorded. It is never 'completed':
 // 'unapplied' with a note is a state a human (or a later retry) can act on, and reconcile leaves it alone
 // instead of retrying it forever.
+// The only statuses a payment can be moved out of by this module. Every write below carries it, so a payment that
+// is already completed, refunded, or owed back can never be overwritten by a late retry.
+const PAYABLE_SQL = "('approved','unapplied')";     // for the SQL in db.raw
+const PAYABLE_FILTER = '(approved,unapplied)';       // for the same guard sent through PostgREST
+
 async function unapplied(led, reason) {
+  // The guard is the point: a payment that is already completed, refunded or owed back is never relabelled by a
+  // late or repeated call. Only a row that is still payable can become 'unapplied'.
   await db.rest('PATCH', 'payments', {
-    query: `pi_payment_id=eq.${enc(led.pi_payment_id)}`,
+    query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&status=in.${PAYABLE_FILTER}`,
     body: { status: 'unapplied', note: String(reason).slice(0, 300) }
   }).catch(() => {});
   console.error('[pay] payment needs attention:', led.pi_payment_id, reason);   // never keys, never the txid
@@ -60,68 +67,101 @@ async function storePayer(paymentId, pay) {
 
 // Money Pi has taken for something this server could not deliver, and which needs the owner to send Pi back by
 // hand. Not 'unapplied': that state means "try again later", and this one means "a human owes this person Pi".
-async function refundDue(dbi, led, reason) {
+// `from` names the statuses this call may move a payment out of, and nothing else is ever touched. The default is
+// the classification path's rule: only a payment that never had its effect applied can become 'refund_due'. The
+// release and expiry paths pass 'completed' explicitly, because there the effect DID land and the home is being
+// given back - a deliberate, named transition, still refusing to overwrite 'refunded' or 'cancelled'.
+async function refundDue(dbi, led, reason, { from = ['approved', 'unapplied'] } = {}) {
   await dbi.rest('PATCH', 'payments', {
-    query: `pi_payment_id=eq.${enc(led.pi_payment_id)}`,
+    query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&status=in.(${from.join(',')})`,
     body: { status: 'refund_due', note: String(reason).slice(0, 300), refund_note: String(reason).slice(0, 300) }
   }).catch(() => {});
   console.error('[pay] refund due:', led.pi_payment_id, reason);   // never keys, never the txid
   return { applied: false, reason, refund_due: true };
 }
 
-// A completed payment becomes: a published listing (listing fee) or a reservation row.
-// The effect lands first and is verified; only then is the payment marked completed. If the effect does not
-// land, the payment is left 'unapplied' with the reason, so nothing is ever marked completed that delivered nothing.
+// A completed payment becomes: a published listing (listing fee) or a reservation row - and the payment is marked
+// completed in the SAME statement.
+//
+// It used to be two writes in sequence: the effect, then the status. A crash, a timeout or two callers racing left
+// the state this run exists to remove - the listing activated or the reservation inserted while the payment still
+// said 'approved', so the next reader could not tell whether the money had bought anything. Each kind is now one
+// data-modifying CTE, guarded on the payment still being payable, so the effect and the completion land together or
+// not at all.
 async function applyEffects(led, txid) {
   const now = new Date().toISOString();
+  if (!led || !led.pi_payment_id) return { applied: false, reason: 'there is no payment to apply' };
+  if (!['listing_fee', 'reservation'].includes(String(led.kind))) return unapplied(led, 'unknown payment kind');
+  if (!led.listing_ref) return unapplied(led, 'this payment has no listing attached to it');
+
+  let rows;
   if (led.kind === 'listing_fee') {
-    if (!led.listing_ref) return unapplied(led, 'this payment has no listing attached to it');
-    const rows = await db.rest('PATCH', 'listings', {
-      query: `id=eq.${enc(led.listing_ref)}&owner_uid=eq.${enc(led.uid)}&status=eq.pending_payment`,
-      body: { status: 'active', updated_at: now }, prefer: 'return=representation'
-    });
-    if (!Array.isArray(rows) || !rows.length) return unapplied(led, 'the listing was no longer waiting for payment, so it could not be published');
-  } else if (led.kind === 'reservation') {
-    if (!led.listing_ref) return unapplied(led, 'this payment has no listing attached to it');
+    rows = await db.raw(
+      `with published as (
+         update listings set status = 'active', updated_at = $3
+          where id = $4 and owner_uid = $5 and status = 'pending_payment'
+          returning id
+       )
+       update payments set status = 'completed', txid = coalesce($2, txid), completed_at = $3, note = null
+        where pi_payment_id = $1 and status in ${PAYABLE_SQL}
+          and exists (select 1 from published)
+       returning pi_payment_id`,
+      [led.pi_payment_id, txid || null, now, led.listing_ref, led.uid]
+    );
+  } else {
     if (String(led.listing_ref).startsWith('sample:')) return unapplied(led, 'sample listings are not real properties, so no reservation can exist for this payment');
     // A suspended buyer's reservation does not land. Pi has the money, so the payment is left 'unapplied' with the
     // reason: it appears in the console next to the refunds owed, which is where a human settles it.
     if (await isSuspended(led.uid)) return unapplied(led, 'account suspended');
     await db.rest('POST', 'profiles', { body: { pi_uid: led.uid }, prefer: 'resolution=ignore-duplicates' });
-    // One statement, one transaction: the listing only leaves 'active' if it still is active, and the reservation
-    // is inserted in the same breath. Two payments racing for the same home cannot both win, and a crash cannot
-    // leave a paid reservation sitting on a listing that is still advertised as available.
     const expires = new Date(Date.now() + RESERVATION_DAYS * 864e5).toISOString();
-    let made;
-    try {
-      made = await db.raw(
-        `with locked as (
-           update listings set status = 'reserved', updated_at = $3
-            where id = $1 and status = 'active'
-            returning id
-         )
+    rows = await db.raw(
+      `with locked as (
+         update listings set status = 'reserved', updated_at = $3
+          where id = $4 and status = 'active'
+          returning id
+       ), made as (
          insert into reservations (listing_id, buyer_uid, payment_id, status, expires_at)
-         select $1, $2, $4, 'paid', $5 from locked
+         select $4, $5, $1, 'paid', $6 from locked
          on conflict do nothing
-         returning id`,
-        [led.listing_ref, led.uid, now, led.pi_payment_id, expires]
-      );
-    } catch (e) {
-      return unapplied(led, 'the reservation could not be recorded: ' + String(e.message || e).slice(0, 120));
-    }
-    if (!Array.isArray(made) || !made.length) {
-      // Either this buyer already holds it (a retry) or someone else got there first. Either way Pi has the money
-      // and the reservation did not land, so it is the owner's to settle by hand.
-      return refundDue(led, 'the listing was no longer available when this payment landed, so the reservation could not be recorded');
-    }
-  } else {
-    return unapplied(led, 'unknown payment kind');
+         returning id
+       )
+       update payments set status = 'completed', txid = coalesce($2, txid), completed_at = $3, note = null
+        where pi_payment_id = $1 and status in ${PAYABLE_SQL}
+          and exists (select 1 from made)
+       returning pi_payment_id, (select id from made) as reservation_id`,
+      [led.pi_payment_id, txid || null, now, led.listing_ref, led.uid, expires]
+    );
   }
-  await db.rest('PATCH', 'payments', {
-    query: `pi_payment_id=eq.${enc(led.pi_payment_id)}`,
-    body: { status: 'completed', txid: txid || led.txid || null, completed_at: now, note: null }
-  });
-  return { applied: true };
+
+  if (Array.isArray(rows) && rows.length) return { applied: true };
+
+  // The statement changed nothing. Why decides what this is: success (someone else got there first), a payment that
+  // must not be touched again, or an effect that genuinely could not land.
+  const cur = (await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&select=pi_payment_id,status,note` }).catch(() => []))[0];
+  if (cur && cur.status === 'completed') return { applied: true };   // idempotent: a retry, a race, or reconcile
+  if (cur && ['refund_due', 'refunded', 'cancelled'].includes(String(cur.status))) {
+    return { applied: false, reason: cur.note || `this payment is ${cur.status}` };
+  }
+  if (led.kind === 'reservation') {
+    // A reservation row with this payment id means the effect DID land, whatever the ledger says. This is the state
+    // the atomic statement prevents from now on, and the one case that must never be called a refund: the money
+    // bought the home. Finish the row instead of refunding it.
+    const mine = await db.rest('GET', 'reservations', { query: `payment_id=eq.${enc(led.pi_payment_id)}&select=id` }).catch(() => []);
+    if (mine.length) {
+      const fixed = await db.raw(
+        `update payments set status = 'completed', txid = coalesce($2, txid), completed_at = $3, note = null
+          where pi_payment_id = $1 and status in ${PAYABLE_SQL}
+          returning pi_payment_id`,
+        [led.pi_payment_id, txid || null, now]
+      );
+      if (Array.isArray(fixed) && fixed.length) return { applied: true };
+      return { applied: false, reason: 'the reservation exists but this payment could not be marked completed' };
+    }
+    // Pi has the money and the home went to someone else: the owner owes this person Pi.
+    return refundDue(db, led, 'the listing was no longer available when this payment landed, so the reservation could not be recorded');
+  }
+  return unapplied(led, 'the listing was no longer waiting for payment, so it could not be published');
 }
 
 // If our server missed the confirmation (crash, network), recover from Pi's own record.

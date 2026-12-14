@@ -24,7 +24,7 @@ async function expireReservations(db, { limit = BATCH } = {}) {
     }).catch(() => []);
     if (!Array.isArray(done) || !done.length) continue;   // another runner got there first
     await db.rest('PATCH', 'listings', { query: `id=eq.${enc(r.listing_id)}&status=eq.reserved`, body: { status: 'active', updated_at: now } }).catch(() => {});
-    await refundDue(db, { pi_payment_id: r.payment_id }, 'the reservation expired without an answer from the seller').catch(() => {});
+    await refundDue(db, { pi_payment_id: r.payment_id }, 'the reservation expired without an answer from the seller', { from: ['completed', 'approved', 'unapplied'] }).catch(() => {});
     expired++;
   }
   return { expired };

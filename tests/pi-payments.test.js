@@ -24,6 +24,7 @@ const BAD_ADDRESS = 'not-an-address';
    Four tables and the subset of PostgREST the routes actually send. It is deliberately literal: if a route starts
    sending a filter this does not understand, the test fails instead of quietly matching everything. */
 const tables = { payments: [], listings: [], reservations: [], profiles: [] };
+const model = require('./helpers/pay-statements')(tables);
 
 const parseQuery = q => {
   const out = { filters: [], limit: null };
@@ -76,17 +77,11 @@ const db = {
     }
     throw new Error('unsupported method ' + method);
   },
-  // The reservation write is one statement: take the listing only while it is still active, and insert the
-  // reservation in the same breath. This mirrors that, including the "somebody else got there first" case.
+  // The effect and the payment's completion are one statement; the helper models that statement on these tables.
   raw: async (sql, params) => {
-    if (!/insert into reservations/i.test(sql)) throw new Error('unexpected raw statement');
-    const [listingId, uid, , paymentId, expires] = params;
-    const listing = tables.listings.find(l => l.id === listingId && l.status === 'active');
-    if (!listing) return [];
-    listing.status = 'reserved';
-    const row = { id: `reservations-${tables.reservations.length + 1}`, listing_id: listingId, buyer_uid: uid, payment_id: paymentId, status: 'paid', expires_at: expires };
-    tables.reservations.push(row);
-    return [{ id: row.id }];
+    const out = await model(sql, params);
+    if (out !== undefined) return out;
+    throw new Error('unexpected raw statement: ' + String(sql).slice(0, 60));
   }
 };
 require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, children: [], paths: [], exports: db };

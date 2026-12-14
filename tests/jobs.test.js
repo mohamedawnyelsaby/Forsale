@@ -35,7 +35,10 @@ function fake(seed = {}) {
     if (method === 'POST') { rows.push({ ...body }); return rep ? [body] : undefined; }
     return undefined;
   };
-  return { configured: () => true, rest, calls, tables, raw: async () => [] };
+  // reconcileAll drives the real applyEffects, which writes one statement through db.raw
+  const model = require('./helpers/pay-statements')(tables);
+  const raw = async (sql, params) => { const out = await model(sql, params); return out === undefined ? [] : out; };
+  return { configured: () => true, rest, calls, tables, raw };
 }
 
 function load(db) {

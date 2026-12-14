@@ -58,7 +58,7 @@ async function reservationAction(db, user, b) {
     await db.rest('PATCH', 'reservations', { query: `id=eq.${id}&status=eq.paid`, body: { status: 'cancelled', resolved_at: now } });
     await db.rest('PATCH', 'listings', { query: `id=eq.${enc(r.listing_id)}&status=eq.reserved`, body: { status: 'active', updated_at: now } });
     // The buyer paid and is not getting the home: the owner owes them Pi, by hand, and the ledger says so.
-    await refundDue(db, { pi_payment_id: r.payment_id }, 'the seller released the reservation');
+    await refundDue(db, { pi_payment_id: r.payment_id }, 'the seller released the reservation', { from: ['completed', 'approved', 'unapplied'] });
   } else {
     throw httpErr(400, 'unknown action');
   }

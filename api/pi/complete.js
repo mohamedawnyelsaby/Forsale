@@ -31,6 +31,9 @@ module.exports = wrap(async (req, res) => {
     if (!led) throw httpErr(400, 'unknown payment');
     if (!demo && led.uid !== String((pay || {}).user_uid)) throw httpErr(400, 'payment does not belong to this user');
     if (led.status === 'completed') return res.json({ ok: true, already: true });
+    // Money that is owed back, already refunded, or was cancelled is not money to buy anything with: the effect is
+    // never applied again, and the page is told why instead of being left with a silent no-op.
+    if (['refund_due', 'refunded', 'cancelled'].includes(String(led.status))) throw httpErr(409, led.note || `this payment is ${led.status}`);
   }
   if (!demo) {
     const r = await piFetch(`/payments/${paymentId}/complete`, { method: 'POST', body: JSON.stringify({ txid }) }, 10000);

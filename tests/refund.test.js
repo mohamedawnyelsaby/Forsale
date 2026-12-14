@@ -65,7 +65,15 @@ function fake({ failAudit = false, noNewColumns = false } = {}) {
     try { return await fn({ rest, raw: async () => { throw new Error('the console does not use raw'); } }); }
     catch (e) { for (const k of Object.keys(tables)) delete tables[k]; Object.assign(tables, before); throw e; }
   };
-  return { configured: () => true, rest, tx, tables };
+  // applyEffects writes its effect and the payment's completion in one statement through db.raw; the helper models
+  // that statement on these tables, so a completion here is the real one and not a stub.
+  const model = require('./helpers/pay-statements')(tables);
+  const raw = async (sql, params) => {
+    const out = await model(sql, params);
+    if (out !== undefined) return out;
+    throw new Error('unexpected raw statement: ' + String(sql).slice(0, 60));
+  };
+  return { configured: () => true, rest, tx, tables, raw };
 }
 
 const fresh = (db, pi) => {
