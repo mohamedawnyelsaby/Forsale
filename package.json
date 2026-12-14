@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "vercel dev",
-    "test": "node --test tests/*.test.js",
+    "test": "node --test --test-force-exit tests/*.test.js",
     "test:legacy": "node --test tests/legacy-rest/",
     "prefill": "node scripts/prefill-i18n.js",
     "db:check": "node scripts/db-check.js"
