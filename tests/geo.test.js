@@ -217,3 +217,16 @@ test('a hidden .ncb stays hidden on touch widths', () => {
   assert.match(src, /\.ncb\[hidden\]\{display:none\}/, 'the display rule must not resurrect a hidden button');
   assert.match(src, /id="sGeoClear"[^>]*hidden/, 'the pin-clearing button starts hidden');
 });
+
+// The detail page's map had the same fault the picker had: when Leaflet could not load, the box was removed and the
+// Location section simply ended, and when the tiles failed it stayed a blank rectangle. Both now say the map could
+// not load, in both languages, and the box is never silently removed.
+test('a detail map that cannot load says so instead of leaving an empty box', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  assert.match(src, /const say=\(\)=>\{[^}]*T\('mapFail'\)/, 'drawDetailMap must have a failure notice');
+  assert.match(src, /tiles\(m,say\)/, 'the detail map must report a tile failure to that notice');
+  assert.equal(/catch\(e\)\{box\.remove\(\);return\}/.test(src), false, 'the box must not be silently removed');
+  assert.ok(src.includes("mapFail:'The map could not load.'"), 'the English sentence exists');
+  assert.ok(src.includes("mapFail:'تعذّر تحميل الخريطة.'"), 'the Arabic sentence exists');
+});
