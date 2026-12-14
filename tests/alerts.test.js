@@ -192,3 +192,32 @@ test('the page saves, opens and deletes a saved search, and shows the count it w
   // the count shown is the server's number, not a count the page worked out for itself
   assert.match(html, /alertData=\{alerts:\(d&&d\.alerts\)\|\|\[\],total:\(d&&d\.total\)\|\|0\}/);
 });
+
+test('the Arabic label of a max-price filter cannot say the opposite of the filter', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const at = html.indexOf('function describeFilters');
+  assert.notEqual(at, -1);
+  const body = html.slice(at, html.indexOf('\n}', at) + 2);
+  // U+2264 and U+2265 are bidi-mirrored: in an RTL run "less than or equal" draws as "greater than or equal", so
+  // the Arabic arm must use neither sign. Exactly one comparator may exist in the function, in the English arm.
+  assert.equal((body.match(/[\u2264\u2265]/g) || []).length, 1, body);
+  const arArm = body.slice(body.indexOf("lang==='ar'?"), body.indexOf("'\u2264 "));
+  assert.equal(/[\u2264\u2265]/.test(arArm), false, 'the Arabic arm carries a mirrored comparator');
+  assert.ok(arArm.includes('\u062d\u062a\u0649'), 'Arabic says it in words');
+});
+
+test('a city typed in lower case reads as a proper noun on screen, and is stored as typed', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const m = /const titleCase=(v=>[^\n]+);/.exec(html);
+  assert.ok(m, 'titleCase is defined in the page');
+  const titleCase = new Function('return (' + m[1] + ')')();
+  assert.equal(titleCase('cairo'), 'Cairo');
+  assert.equal(titleCase('giza'), 'Giza');
+  assert.equal(titleCase('new york'), 'New York');
+  assert.equal(titleCase('\u0627\u0644\u0642\u0627\u0647\u0631\u0629'), '\u0627\u0644\u0642\u0627\u0647\u0631\u0629', 'Arabic is untouched');
+  // displayed titled, stored as typed
+  assert.match(html, /if\(f\.city\)parts\.push\(titleCase\(f\.city\)\)/);
+  assert.match(html, /if\(q\)f\.city=q;/);
+});

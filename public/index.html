@@ -975,11 +975,16 @@ function currentFilters(){
  const srt=SAVE_SORT[sortBy]||'newest';if(srt!=='newest')f.sort=srt;
  return f;
 }
+// A proper noun reads as one on the person's own screen, even when they typed it in lower case. Display only: the
+// stored filter keeps exactly the characters they entered, so the search still matches what they meant.
+const titleCase=v=>String(v).replace(/\S+/g,w=>w.charAt(0).toUpperCase()+w.slice(1));
 function describeFilters(f){
  const parts=[];
- if(f.city)parts.push(f.city);
+ if(f.city)parts.push(titleCase(f.city));
  if(f.type)parts.push(T(f.type));
- if(f.max_price)parts.push('\u2066≤ '+fmt(f.max_price)+' π\u2069');
+ // U+2264 is bidi-mirrored: in an Arabic run it renders as U+2265, which would say "900 or more" when the filter
+ // means "900 or less". Arabic says it in words instead, so no font, isolate or direction can flip the meaning.
+ if(f.max_price)parts.push(lang==='ar'?'حتى \u2066'+fmt(f.max_price)+' π\u2069':'≤ \u2066'+fmt(f.max_price)+' π\u2069');
  if(f.beds)parts.push('\u2066'+f.beds+'+\u2069 '+T('beds'));
  if(f.bbox)parts.push(T('alertsArea'));
  if(f.q)parts.push('“'+f.q+'”');
