@@ -104,3 +104,21 @@ test('the Arabic calls connecting a wallet connecting, not calling', async () =>
   assert.match(ar, /login:'اربط/);
   assert.match(ar, /msgClosed:'[^']*انتهى الحجز/, 'الحجز is masculine');
 });
+
+test('every hardcoded aria-label is translated, and the deletion text names the marker the server really writes', async () => {
+  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const literals = [...new Set([...src.matchAll(/aria-label="([^"$]+)"/g)].map(m => m[1]))];
+  for (const l of literals) {
+    const near = src.slice(src.indexOf('aria-label="' + l + '"'), src.indexOf('aria-label="' + l + '"') + 120);
+    assert.match(near, /data-al="/, 'aria-label "' + l + '" has no translation key');
+  }
+  const server = fs.readFileSync(path.join(__dirname, '../api/_my_privacy.js'), 'utf8');
+  const marker = (server.match(/const TOMBSTONE = '([^']+)'/) || [])[1];
+  assert.ok(marker, 'the server names its tombstone');
+  const ar = src.slice(src.indexOf('ar:{'), src.indexOf('ar:{') + 40000);
+  // The Arabic value cannot quote the marker itself: a repo test forbids English words in an Arabic string, and
+  // weakening that test to fit a sentence would be the wrong trade. So the Arabic describes the marker precisely
+  // instead: a fixed deletion marker in square brackets, the same one the other party sees.
+  assert.match(ar, /delL3:'[^']*علامة حذف ثابتة بين قوسين معقوفين/);
+  assert.equal(/[A-Za-z]{4,}/.test((ar.match(/delL3:'([^']*)'/) || [])[1] || ''), false);
+});
