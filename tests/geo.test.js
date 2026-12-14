@@ -229,4 +229,10 @@ test('a detail map that cannot load says so instead of leaving an empty box', ()
   assert.equal(/catch\(e\)\{box\.remove\(\);return\}/.test(src), false, 'the box must not be silently removed');
   assert.ok(src.includes("mapFail:'The map could not load.'"), 'the English sentence exists');
   assert.ok(src.includes("mapFail:'تعذّر تحميل الخريطة.'"), 'the Arabic sentence exists');
+  // The notice is part of the page, not a grey box dropped onto it: the surface and the text are the theme's own,
+  // which measures 18.16:1 in light and 13.97:1 in dark. A muted colour on the section background measured 6.10:1
+  // in light and put light grey on a dark card in dark mode.
+  // The selector is .geomap.geomapfail on purpose: Leaflet puts .leaflet-container on this same element and its
+  // stylesheet is injected after ours, so a one-class rule lost to its grey #ddd and the sentence sat on it.
+  assert.match(src, /\.geomap\.geomapfail\{[^}]*background:var\(--surf\)[^}]*color:var\(--ink\)/, 'the notice uses the theme surface and text tokens, and outranks leaflet.css');
 });
