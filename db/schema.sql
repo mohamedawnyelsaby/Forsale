@@ -156,3 +156,21 @@ create table if not exists rate_hits (
   n int not null default 0,
   primary key (key, bucket)
 );
+
+/* ---------- The application role ----------
+   The app connects as its own role, which is NOT the owner of these tables and therefore cannot change this
+   schema. It needs the grants below to read and write, and it needs them again after every new table is added
+   here: a table created above without them looks fine in the console and fails in the app. Run this block with
+   the rest of the file. Replace forsale_app if the role has another name.
+
+   Deliberately not granted: nothing extra on admin_audit (a trigger already refuses UPDATE and DELETE), and no
+   ownership anywhere.
+*/
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'forsale_app') then
+    grant usage on schema public to forsale_app;
+    grant select, insert, update, delete on all tables in schema public to forsale_app;
+    grant usage, select on all sequences in schema public to forsale_app;
+  end if;
+end $$;
