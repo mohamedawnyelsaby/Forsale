@@ -160,16 +160,28 @@ alter table reservations add column if not exists resolved_at timestamptz;
 alter table reservations drop constraint if exists reservations_status_check;
 alter table reservations add constraint reservations_status_check
   check (status in ('paid','confirmed','cancelled','expired','refunded'));
--- A database that predates this rule may already hold two live reservations for one listing. Nothing is deleted:
--- the oldest one keeps the listing and the others are marked expired, with a reason, so the index below can exist.
--- Deterministic: oldest by created_at, ties broken by id.
-update reservations r set status = 'expired', resolved_at = coalesce(r.resolved_at, now())
- where r.status in ('paid','confirmed')
-   and exists (
-     select 1 from reservations o
-      where o.listing_id = r.listing_id and o.status in ('paid','confirmed')
-        and (o.created_at, o.id) < (r.created_at, r.id)
-   );
+-- A database that predates this rule may already hold two live reservations for one listing, which would stop the
+-- unique index below from being created. Nothing is deleted: the oldest reservation keeps the listing and the
+-- others are marked expired so a human can refund them. Deterministic: oldest by created_at, ties broken by id.
+-- It prints what it did, and on a database with nothing to fix it prints that instead, so running this file twice
+-- is provably a no-op the second time.
+do $$
+declare changed int;
+begin
+  update reservations r set status = 'expired', resolved_at = coalesce(r.resolved_at, now())
+   where r.status in ('paid','confirmed')
+     and exists (
+       select 1 from reservations o
+        where o.listing_id = r.listing_id and o.status in ('paid','confirmed')
+          and (o.created_at, o.id) < (r.created_at, r.id)
+     );
+  get diagnostics changed = row_count;
+  if changed > 0 then
+    raise notice 'reservations: % duplicate live reservation(s) marked expired so the one-live index could be created; refund them by hand', changed;
+  else
+    raise notice 'reservations: no duplicate live reservations, nothing changed';
+  end if;
+end $$;
 create unique index if not exists reservations_one_live_per_listing
   on reservations (listing_id) where status in ('paid','confirmed');
 
