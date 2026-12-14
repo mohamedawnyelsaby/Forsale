@@ -25,7 +25,7 @@ function fake({ failAudit = false, noBadgeColumns = false } = {}) {
     return true;
   });
   const rest = async (method, table, { query = '', body, prefer } = {}) => {
-    calls.push({ method, table, query, body });
+    calls.push({ method, table, query, body, prefer });
     if (table === 'profiles' && /select=[^&]*company_verified/.test(query) && noBadgeColumns) {
       throw Object.assign(new Error('database rejected the request'), { status: 400, code: '42703' });
     }
@@ -46,7 +46,20 @@ function fake({ failAudit = false, noBadgeColumns = false } = {}) {
     if (method === 'PATCH') { const out = rows.filter(r => match(r, filters)); out.forEach(r => Object.assign(r, body)); return rep ? out : undefined; }
     throw new Error('unsupported ' + method);
   };
-  return { configured: () => true, rest, calls, tables };
+  // A transaction, simulated the way Postgres behaves: if the callback throws, every table is exactly as it was.
+  // The console's mutations run inside one, so this is what proves a failed audit row leaves nothing behind.
+  const snapshot = () => JSON.parse(JSON.stringify(tables));
+  const tx = async fn => {
+    const before = snapshot();
+    try {
+      return await fn({ rest, raw: async () => { throw new Error('the console does not use raw'); } });
+    } catch (e) {
+      for (const k of Object.keys(tables)) delete tables[k];
+      Object.assign(tables, before);
+      throw e;
+    }
+  };
+  return { configured: () => true, rest, tx, calls, tables };
 }
 
 function routes(db) {
@@ -130,9 +143,13 @@ test('unverify takes it back and records that too', async () => {
 
 test('if the audit cannot be written, nothing is granted', async () => {
   const db = fake({ failAudit: true }); const api = routes(db);
+  const before = { ...db.tables.profiles.find(p => p.pi_uid === CO) };
   const r = await call(api, verify());
   assert.equal(r.c, 503);
-  assert.equal(db.tables.profiles.find(p => p.pi_uid === CO).company_verified, false, 'the badge was rolled back');
+  // not "set back to false" - untouched, which is stronger: the old code re-applied cleared values and left the
+  // row looking as if the badge had been refused rather than never written
+  assert.deepEqual(db.tables.profiles.find(p => p.pi_uid === CO), before, 'the profile changed although nothing was recorded');
+  assert.equal(db.tables.admin_audit.length, 0);
 });
 
 test('what=admin-companies is the owner console and nobody else', async () => {
@@ -172,8 +189,8 @@ test('a non-admin cannot reach the owner console by asking for it directly', asy
 /* ---------- the rest of the console ---------- */
 const FLAGGED = '44444444-4444-4444-8444-444444444444';
 
-function withFlagged() {
-  const db = fake();
+function withFlagged({ failAudit = false } = {}) {
+  const db = fake({ failAudit });
   db.tables.listings = [{ id: FLAGGED, title: 'Bad Flat', city: 'Cairo', price_pi: 10, owner_uid: 'u-x', status: 'flagged', created_at: new Date().toISOString() }];
   db.tables.reports = [{ listing_id: FLAGGED, reporter_uid: 'r1', reason: 'scam', note: 'asked for money off-platform', created_at: new Date().toISOString() }];
   db.tables.payments = [{ pi_payment_id: 'pay-1', uid: 'u-x', kind: 'reservation', amount: 5, status: 'refund_due', note: 'listing taken', created_at: new Date().toISOString() }];
@@ -251,8 +268,8 @@ test('the overview counts what happened, per day, from real rows', async () => {
 });
 
 /* ---------- the photo-duplicate queue (SPEC B T7) ---------- */
-const flagged = () => {
-  const db = fake();
+const flagged = ({ failAudit = false } = {}) => {
+  const db = fake({ failAudit });
   db.tables.listings = [
     { id: '55555555-5555-4555-8555-555555555555', owner_uid: USER, title: 'Duplicated Flat', city: 'Cairo', price_pi: 100, status: 'pending_payment', photos: ['https://cdn.test/forsale/u-user/x.jpg'], needs_review: true, created_at: '2026-12-14T00:00:00Z' },
     { id: '66666666-6666-4666-8666-666666666666', owner_uid: USER, title: 'Clean Flat', city: 'Giza', price_pi: 90, status: 'active', photos: [], needs_review: false, created_at: '2026-12-13T00:00:00Z' }
@@ -289,4 +306,55 @@ test('clearing a flag needs a reason, writes it to the audit log, and cannot be 
 
   const again = await call(api, { method: 'POST', uid: ADMIN, body: { action: 'admin-review-clear', id: '55555555-5555-4555-8555-555555555555', note: 'clearing it again' } });
   assert.equal(again.c, 400, 'a listing that is not waiting for review is not cleared again');
+});
+
+/* ---------- T1: a mutation and its audit row are one unit ---------- */
+
+test('a failed audit write leaves a verified company verified, for both directions', async () => {
+  const db = fake({ failAudit: true }); const api = routes(db);
+  const row = db.tables.profiles.find(p => p.pi_uid === CO);
+  Object.assign(row, { company_verified: true, company_verified_at: '2026-12-01T00:00:00Z', company_verified_by: 'owner', company_verified_note: 'documents seen' });
+  const before = { ...row };
+  const r = await call(api, { method: 'POST', uid: ADMIN, body: { action: 'admin-company-unverify', uid: CO, note: 'documents have expired' } });
+  assert.equal(r.c, 503);
+  assert.deepEqual(db.tables.profiles.find(p => p.pi_uid === CO), before, 'the badge was removed with no audit row');
+  assert.equal(db.tables.admin_audit.length, 0);
+});
+
+test('a failed audit write leaves a flagged listing flagged and a payment unrefunded', async () => {
+  const db = withFlagged({ failAudit: true }); const api = routes(db);
+  const listing = { ...db.tables.listings[0] }, payment = { ...db.tables.payments[0] };
+
+  for (const body of [
+    { action: 'admin-listing-restore', id: FLAGGED, note: 'reports were mistaken' },
+    { action: 'admin-listing-delete', id: FLAGGED, note: 'confirmed scam here' },
+    { action: 'admin-payment-refunded', pi_payment_id: 'pay-1', note: 'sent 5 Pi back' }
+  ]) {
+    const r = await call(api, { method: 'POST', uid: ADMIN, body });
+    assert.equal(r.c, 503, body.action + ' should have refused');
+    assert.deepEqual(db.tables.listings[0], listing, body.action + ' changed the listing');
+    assert.deepEqual(db.tables.payments[0], payment, body.action + ' changed the payment');
+    assert.equal(db.tables.admin_audit.length, 0, body.action + ' left an audit row');
+  }
+});
+
+test('a failed audit write leaves the review flag in place', async () => {
+  const db = flagged({ failAudit: true }); const api = routes(db);
+  const r = await call(api, { method: 'POST', uid: ADMIN, body: { action: 'admin-review-clear', id: '55555555-5555-4555-8555-555555555555', note: 'same agency, allowed' } });
+  assert.equal(r.c, 503);
+  assert.equal(db.tables.listings[0].needs_review, true, 'the flag was cleared with no audit row');
+  assert.equal(db.tables.admin_audit.length, 0);
+});
+
+test('every decision is guarded in the statement, so a race cannot act twice', async () => {
+  const db = withFlagged(); const api = routes(db);
+  await call(api, { method: 'POST', uid: ADMIN, body: { action: 'admin-payment-refunded', pi_payment_id: 'pay-1', note: 'sent 5 Pi back' } });
+  const patch = db.calls.find(c => c.method === 'PATCH' && c.table === 'payments');
+  assert.match(patch.query, /status=in\.\(unapplied,refund_due\)/, 'the refund is not conditional on the payment still waiting');
+  assert.equal(patch.prefer, 'return=representation', 'the refund does not report whether it matched a row');
+
+  const db2 = withFlagged(); const api2 = routes(db2);
+  await call(api2, { method: 'POST', uid: ADMIN, body: { action: 'admin-listing-delete', id: FLAGGED, note: 'confirmed scam here' } });
+  const lp = db2.calls.find(c => c.method === 'PATCH' && c.table === 'listings');
+  assert.match(lp.query, /status=eq\.flagged/, 'the decision is not conditional on the listing still being flagged');
 });

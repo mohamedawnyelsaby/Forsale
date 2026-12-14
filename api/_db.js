@@ -43,11 +43,11 @@ function db() {
 // Postgres error codes that mean "the request was wrong", not "the server is broken".
 const BAD_REQUEST = new Set(['23505', '23503', '23514', '22P02', '23502', '42P01']);
 
-async function rest(method, table, { query = '', body, prefer } = {}) {
-  if (!configured()) throw Object.assign(new Error('database not configured'), { status: 503 });
+// The one place a statement is sent, so the pool and a transaction run exactly the same code.
+async function restOn(runner, method, table, { query = '', body, prefer } = {}) {
   const q = translate(method, table, { query, body, prefer });
   try {
-    const r = await db().query(q.text, q.values);
+    const r = await runner(q.text, q.values);
     if (q.rows === 'never') return undefined;
     return r.rows;
   } catch (e) {
@@ -59,10 +59,41 @@ async function rest(method, table, { query = '', body, prefer } = {}) {
   }
 }
 
+async function rest(method, table, opts = {}) {
+  if (!configured()) throw Object.assign(new Error('database not configured'), { status: 503 });
+  return restOn((text, values) => db().query(text, values), method, table, opts);
+}
+
+/* A transaction, for the few places where two writes are one decision.
+   The admin console is the only caller: an owner's action and the audit row that records it must both happen or
+   neither, because an action nobody can find in the log afterwards is an action that cannot be reviewed. The
+   callback receives the same rest()/raw() shapes bound to one connection, so the code inside it reads exactly like
+   the code outside it. Anything it throws rolls the whole thing back and is rethrown to the caller. */
+async function tx(fn) {
+  if (!configured()) throw Object.assign(new Error('database not configured'), { status: 503 });
+  const client = await db().connect();
+  const runner = (text, values) => client.query(text, values);
+  try {
+    await client.query('begin');
+    const out = await fn({
+      rest: (method, table, opts) => restOn(runner, method, table, opts),
+      raw: async (text, values) => (await runner(text, values)).rows
+    });
+    await client.query('commit');
+    return out;
+  } catch (e) {
+    try { await client.query('rollback'); } catch (rollbackError) { /* the connection is already gone; the server rolls back */ }
+    throw e;
+  } finally {
+    try { client.release(); } catch (releaseError) { /* nothing left to release */ }
+  }
+}
+
 // Escape hatch for the four things db.rest() cannot express: scripts/db-check.js cleanup, the atomic counter in
 // api/_limit.js (insert ... on conflict do update returning n), the one statement in api/_pay.js that moves a
 // listing and inserts its reservation together, and the search in api/_search.js (row-value keyset comparisons
-// against a generated tsvector). Nothing else. Values are always parameters.
+// against a generated tsvector). tx() is the fifth: an admin action and its audit row, together or not at all.
+// Nothing else. Values are always parameters.
 async function raw(text, values) {
   if (!configured()) throw Object.assign(new Error('database not configured'), { status: 503 });
   return (await db().query(text, values)).rows;
@@ -154,4 +185,4 @@ async function bucketExists() {
   return r.ok;
 }
 
-module.exports = { configured, rest, raw, upload, remove, publicUrl, objectKey, storageConfig, BUCKET, ping, bucketExists, connectionString };
+module.exports = { configured, rest, raw, tx, upload, remove, publicUrl, objectKey, storageConfig, BUCKET, ping, bucketExists, connectionString };

@@ -32,8 +32,18 @@ async function targetCompany(db, uid) {
   return p;
 }
 
-const audit = (db, admin_uid, action, target, why) =>
-  db.rest('POST', 'admin_audit', { body: { admin_uid, action, target, note: why } });
+/* Every mutation below runs inside one transaction, with its audit row. The rule is the reason: an action nobody
+   can find in the log afterwards cannot be reviewed, so an action whose log line fails is an action that did not
+   happen. It used to be the other way round - change first, log second, and a hand-written "rollback" that
+   re-applied the same values it was supposed to undo, which left a cleared badge with no record and a reply
+   saying nothing had changed. The database now decides: both writes commit, or neither does. */
+const auditIn = async (t, admin_uid, action, target, why) => {
+  try {
+    await t.rest('POST', 'admin_audit', { body: { admin_uid, action, target, note: why } });
+  } catch (e) {
+    throw httpErr(503, 'the audit log is not available, so nothing was changed');
+  }
+};
 
 // what=admin-companies
 async function adminCompanies(db, user) {
@@ -67,23 +77,18 @@ async function setVerified(db, admin, uid, why, verified) {
   const body = verified
     ? { company_verified: true, company_verified_at: new Date().toISOString(), company_verified_by: admin.uid, company_verified_note: why }
     : { company_verified: false, company_verified_at: null, company_verified_by: null, company_verified_note: null };
-  let row;
-  try {
-    row = (await db.rest('PATCH', 'profiles', { query: `pi_uid=eq.${enc(uid)}`, body, prefer: 'return=representation' }))[0];
-  } catch (e) {
-    if (e && (e.code === '42703' || e.status === 400)) throw httpErr(503, 'the verification migration has not been applied yet');
-    throw e;
-  }
-  // an admin action that cannot be recorded does not happen: the log is the point of the log
-  try {
-    await audit(db, admin.uid, verified ? 'company-verify' : 'company-unverify', uid, why);
-  } catch (e) {
-    await db.rest('PATCH', 'profiles', {
-      query: `pi_uid=eq.${enc(uid)}`,
-      body: verified ? { company_verified: false, company_verified_at: null, company_verified_by: null, company_verified_note: null } : body
-    }).catch(() => {});
-    throw httpErr(503, 'the audit log is not available, so nothing was changed');
-  }
+  const row = await db.tx(async t => {
+    let rows;
+    try {
+      rows = await t.rest('PATCH', 'profiles', { query: `pi_uid=eq.${enc(uid)}`, body, prefer: 'return=representation' });
+    } catch (e) {
+      if (e && (e.code === '42703' || e.status === 400)) throw httpErr(503, 'the verification migration has not been applied yet');
+      throw e;
+    }
+    if (!Array.isArray(rows) || !rows.length) throw httpErr(404, 'no such account');
+    await auditIn(t, admin.uid, verified ? 'company-verify' : 'company-unverify', uid, why);
+    return rows[0];
+  });
   return { company: { ...pub({ ...company, ...row }), uid }, action: verified ? 'verified' : 'unverified' };
 }
 
@@ -168,14 +173,13 @@ async function reviewClear(db, user, b) {
   const rows = await db.rest('GET', 'listings', { query: `id=eq.${id}&select=id,needs_review` });
   if (!rows.length) throw httpErr(404, 'not found');
   if (!rows[0].needs_review) throw httpErr(400, 'that listing is not waiting for review');
-  const upd = await db.rest('PATCH', 'listings', { query: `id=eq.${id}`, body: { needs_review: false }, prefer: 'return=representation' });
-  if (!upd || !upd.length) throw httpErr(502, 'nothing was changed');
-  await auditAction(db, user, 'listing-review-clear', id, why);
+  await db.tx(async t => {
+    const upd = await t.rest('PATCH', 'listings', { query: `id=eq.${id}&needs_review=eq.true`, body: { needs_review: false }, prefer: 'return=representation' });
+    if (!upd || !upd.length) throw httpErr(502, 'nothing was changed');
+    await auditIn(t, user.uid, 'listing-review-clear', id, why);
+  });
   return { ok: true, id };
 }
-
-const auditAction = (db, admin, action, target, why) =>
-  db.rest('POST', 'admin_audit', { body: { admin_uid: admin.uid, action, target, note: why } });
 
 // A flagged listing goes back up, or goes away. Both are decisions with a reason attached.
 async function listingDecision(db, user, b, to) {
@@ -186,8 +190,15 @@ async function listingDecision(db, user, b, to) {
   const row = (await db.rest('GET', 'listings', { query: `id=eq.${enc(id)}&select=id,status,title` }))[0];
   if (!row) throw httpErr(404, 'not found');
   if (row.status !== 'flagged') throw httpErr(400, 'only a flagged listing can be decided here');
-  await db.rest('PATCH', 'listings', { query: `id=eq.${enc(id)}&status=eq.flagged`, body: { status: to, updated_at: new Date().toISOString() } });
-  await auditAction(db, user, to === 'active' ? 'listing-restore' : 'listing-delete', id, why);
+  await db.tx(async t => {
+    const upd = await t.rest('PATCH', 'listings', {
+      query: `id=eq.${enc(id)}&status=eq.flagged`,
+      body: { status: to, updated_at: new Date().toISOString() },
+      prefer: 'return=representation'
+    });
+    if (!upd || !upd.length) throw httpErr(409, 'nothing was changed');
+    await auditIn(t, user.uid, to === 'active' ? 'listing-restore' : 'listing-delete', id, why);
+  });
   return { listing: { id, status: to } };
 }
 
@@ -200,8 +211,15 @@ async function paymentRefunded(db, user, b) {
   const row = (await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(id)}&select=pi_payment_id,status` }))[0];
   if (!row) throw httpErr(404, 'not found');
   if (!['unapplied', 'refund_due'].includes(row.status)) throw httpErr(400, 'this payment is not waiting for a refund');
-  await db.rest('PATCH', 'payments', { query: `pi_payment_id=eq.${enc(id)}`, body: { status: 'refunded', refund_note: why } });
-  await auditAction(db, user, 'payment-refunded', id, why);
+  await db.tx(async t => {
+    const upd = await t.rest('PATCH', 'payments', {
+      query: `pi_payment_id=eq.${enc(id)}&status=in.(unapplied,refund_due)`,
+      body: { status: 'refunded', refund_note: why },
+      prefer: 'return=representation'
+    });
+    if (!upd || !upd.length) throw httpErr(409, 'nothing was changed');
+    await auditIn(t, user.uid, 'payment-refunded', id, why);
+  });
   return { payment: { pi_payment_id: id, status: 'refunded' } };
 }
 
