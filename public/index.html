@@ -215,6 +215,9 @@ section{scroll-margin-top:76px}.chat{scroll-margin-top:86px}
 [dir=rtl] .dsec h2{font-family:Cairo,serif}
 .warn{background:var(--sec);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:11px 13px;font-size:13px;font-weight:600;line-height:1.55;max-width:860px;margin:14px auto 0}
 .mrow{display:flex;align-items:center;gap:12px;background:var(--surf);border:1px solid var(--line);border-radius:16px;padding:11px 14px;margin-bottom:10px}
+.rrow .acts{margin-top:8px}
+@media(max-width:520px){.rrow{flex-wrap:wrap}.rrow .acts{width:100%;justify-content:flex-end}}
+.rnote{border:1px solid var(--line);background:var(--surf);color:var(--ink);border-radius:12px;padding:10px 12px;font:inherit;font-size:14px;width:100%;min-width:0;outline:0;margin-top:8px}
 .mrow .av{width:34px;height:34px;border-radius:50%;background:var(--acc);color:var(--accink);display:grid;place-items:center;font-weight:800;font-size:14px;flex:none}
 .mrow b{font-size:14px}.mrow small{color:var(--mut);font-size:12px;display:block;margin-top:2px}
 .mrow .sp{margin-inline-start:auto;color:var(--mut);font-size:12px;font-weight:700;white-space:nowrap}.mrow>button{margin-inline-start:auto}
@@ -662,7 +665,7 @@ async function renderAdmin(el){
  const countRows=(over.counts||[]).map(c=>`<div class="mrow"><div class="av">📅</div><div style="flex:1"><b>${esc(c.day)}</b><small>${esc(String(c.signups))} + ${esc(String(c.listings))} + ${esc(String(c.payments))}</small></div></div>`).join('');
  // A photo that was also uploaded by another account. Not a verdict: the same agency may legitimately re-post its own
  // photo. The reason for clearing it goes into the audit log, like every other decision here.
- const revRows=(review.listings||[]).map(l=>`<div class="mrow"><div class="av">⚑</div><div style="flex:1"><b>${esc(l.title)}</b><small>${esc(l.city||'')} · ${esc(T('admReviewWhy'))}</small><input class="rnote" data-rid="${esc(l.id)}" maxlength="500" placeholder="${esc(T('admNotePh'))}"></div><div class="acts"><button class="pri" data-aact="review" data-lid="${esc(l.id)}">${esc(T('admClear'))}</button></div></div>`).join('');
+ const revRows=(review.listings||[]).map(l=>`<div class="mrow rrow"><div class="av">⚑</div><div style="flex:1"><b>${esc(l.title)}</b><small>${esc(l.city||'')} · ${esc(T('admReviewWhy'))}</small><input class="rnote" data-rid="${esc(l.id)}" maxlength="500" placeholder="${esc(T('admNotePh'))}"></div><div class="acts"><button class="pri" data-aact="review" data-lid="${esc(l.id)}">${esc(T('admClear'))}</button></div></div>`).join('');
  el.insertAdjacentHTML('beforeend',`<h3 class="serif" style="font-size:24px;margin:28px 0 12px">${esc(T('admReview'))}</h3>`+(revRows||`<p class="note">${esc(T('admReviewNone'))}</p>`));
  el.insertAdjacentHTML('beforeend',`<h3 class="serif" style="font-size:24px;margin:28px 0 12px">${esc(T('admFlagged'))}</h3>`+(flagRows||`<p class="note">${esc(T('admNoFlagged'))}</p>`)
   +`<h3 class="serif" style="font-size:24px;margin:28px 0 12px">${esc(T('admPayments'))}</h3>`+(payRows||`<p class="note">${esc(T('admNoPayments'))}</p>`)
