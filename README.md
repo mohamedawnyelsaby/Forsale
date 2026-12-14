@@ -23,3 +23,10 @@ Global real-estate marketplace for Pi Network. Static front-end in `public/`, Ve
 
 ## Known limits
 Listings are sample data (no database yet), photos are illustrations, offers/contact are placeholders, privacy/terms need the owner's details.
+
+## Content-Security-Policy
+
+`vercel.json` sends a strict `Content-Security-Policy-Report-Only` alongside the older connect-src-only header. It
+reports, it does not block, so nothing can break while the policy is proven. **TODO: after a week of clean
+Report-Only logs, rename it to `Content-Security-Policy` to enforce it** (and keep `frame-ancestors` permissive
+enough for Pi Browser, which embeds the app).
