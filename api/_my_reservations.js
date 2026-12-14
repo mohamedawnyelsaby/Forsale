@@ -15,11 +15,18 @@ async function reservationsView(db, user) {
     refunds = new Set(pays.filter(p => p.status === 'refund_due').map(p => String(p.pi_payment_id)));
   }
   return {
-    reservations: rows.map(r => ({
-      ...r,
-      // the buyer is told plainly that their Pi is on its way back, not left guessing from a status word
-      refund_pending: Boolean(r.payment_id && refunds.has(String(r.payment_id)))
-    }))
+    reservations: rows.map(r => {
+      // The other side of a deletion: the seller left, so the listing is gone but the buyer's record is not. The
+      // buyer keeps their reservation row and the thread, and is told in words that the home was withdrawn rather
+      // than shown an empty card. Their Pi is still theirs to get back, so the refund flag stays meaningful.
+      const removed = !r.listing || String((r.listing || {}).status || '') === 'deleted';
+      return {
+        ...r,
+        listing_removed: removed,
+        listing: removed ? null : r.listing,
+        refund_pending: Boolean(r.payment_id && refunds.has(String(r.payment_id)))
+      };
+    })
   };
 }
 

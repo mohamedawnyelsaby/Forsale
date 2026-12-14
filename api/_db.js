@@ -127,6 +127,25 @@ async function upload(path, buf, type) {
   return publicUrl(key);
 }
 
+// Delete one stored object. Used by account deletion, which removes a person's photos rather than leaving them behind.
+// A missing object is not an error: the point is that it is not there afterwards.
+async function remove(path) {
+  const c = storage();
+  const key = objectKey(path);
+  const url = `${c.endpoint}/${c.bucket}/${key}`;
+  const signed = signRequest({
+    method: 'DELETE', url, body: '',
+    headers: {}, region: c.region, accessKeyId: c.accessKeyId, secretAccessKey: c.secretAccessKey
+  });
+  const r = await fetch(url, {
+    method: 'DELETE',
+    headers: { 'x-amz-content-sha256': signed['x-amz-content-sha256'], 'x-amz-date': signed['x-amz-date'], authorization: signed.authorization },
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!r.ok && r.status !== 404) throw Object.assign(new Error(`object storage refused the delete (${r.status})`), { status: 502 });
+  return true;
+}
+
 async function bucketExists() {
   const c = storage();
   const url = `${c.endpoint}/${c.bucket}`;
@@ -135,4 +154,4 @@ async function bucketExists() {
   return r.ok;
 }
 
-module.exports = { configured, rest, raw, upload, publicUrl, objectKey, storageConfig, BUCKET, ping, bucketExists, connectionString };
+module.exports = { configured, rest, raw, upload, remove, publicUrl, objectKey, storageConfig, BUCKET, ping, bucketExists, connectionString };

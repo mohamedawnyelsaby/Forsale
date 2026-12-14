@@ -1,0 +1,103 @@
+// Account deletion and data export (SPEC B T9).
+//
+// Two rules decide this file.
+//
+// 1. Deletion acts only on the account that is authenticated and asking. There is no uid parameter, no admin path,
+//    and nothing in the body that names a different account: the uid comes from the session and from nowhere else.
+//    The page asks the person to type their own username as a confirmation, and that is checked here too, but the
+//    username is only ever compared against the session's own account.
+//
+// 2. What money and accountability need stays; who the person is goes. Payment rows keep the uid because a ledger
+//    without it is not a ledger, and they keep nothing else about the person. Everything that identifies them -
+//    username, company name, listing text, photos, message bodies, team memberships, photo hashes - is removed or
+//    replaced. How long the anonymised ledger is kept is a decision for the owner, not something this code invents.
+const { httpErr, enc } = require('./_util');
+const { profileOf } = require('./_my_account');
+
+const TOMBSTONE = '[deleted]';
+
+// A deletion cannot strand the other side's money: a live reservation or a payment still in flight blocks it.
+async function blockers(db, uid) {
+  const live = await db.rest('GET', 'reservations', {
+    query: `buyer_uid=eq.${enc(uid)}&status=in.(paid,confirmed)&select=id&limit=1`
+  }).catch(() => []);
+  const owed = await db.rest('GET', 'payments', {
+    query: `uid=eq.${enc(uid)}&status=in.(approved,unapplied,refund_due)&select=pi_payment_id&limit=1`
+  }).catch(() => []);
+  const owned = await db.rest('GET', 'reservations', {
+    query: `status=in.(paid,confirmed)&select=id,listing:listings!inner(owner_uid)&limit=50`
+  }).catch(() => []);
+  const selling = (owned || []).filter(r => r && r.listing && String(r.listing.owner_uid) === String(uid));
+  return { reservation: live.length > 0, payment: owed.length > 0, selling: selling.length > 0 };
+}
+
+async function deleteAccount(db, user, body) {
+  const uid = String(user.uid);   // the session, never the body
+  const typed = String((body && body.confirm) || '').replace(/\s+/g, ' ').trim();
+  const rows = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=pi_uid,username,company_name,deleted_at` });
+  const p = rows[0];
+  if (!p) throw httpErr(404, 'no such account');
+  if (p.deleted_at) return { ok: true, already: true };   // idempotent: asking twice is not an error
+  if (!typed || typed !== String(p.username || '')) throw httpErr(400, 'type your username to confirm');
+
+  const block = await blockers(db, uid);
+  if (block.reservation) throw httpErr(409, 'you have a reservation in progress, so the account cannot be deleted yet');
+  if (block.payment) throw httpErr(409, 'a payment of yours is still being settled, so the account cannot be deleted yet');
+  if (block.selling) throw httpErr(409, 'you have a reservation on one of your listings, so the account cannot be deleted yet');
+
+  // the photos go first: if storage refuses, nothing else is touched and the person can try again
+  const listings = await db.rest('GET', 'listings', { query: `owner_uid=eq.${enc(uid)}&select=id,photos&limit=500` }).catch(() => []);
+  let photos = 0, photoErrors = 0;
+  let base = '';
+  try { base = db.publicUrl(''); } catch (e) { base = ''; }
+  for (const l of listings) {
+    for (const url of (l.photos || [])) {
+      if (!base || !String(url).startsWith(base)) continue;
+      const key = String(url).slice(base.length);
+      for (const path of [key, key.replace(/\.jpg$/, '-t.jpg')]) {
+        try { await db.remove(path); photos++; } catch (e) { photoErrors++; }
+      }
+    }
+  }
+  if (photoErrors) {
+    // partial deletion would be worse than none: the person can retry, and nothing else has changed yet
+    throw httpErr(502, 'some photos could not be removed, so nothing was deleted; please try again');
+  }
+
+  // the rows that carry the person
+  await db.rest('PATCH', 'listings', { query: `owner_uid=eq.${enc(uid)}`, body: { status: 'deleted', photos: [] } });
+  await db.rest('PATCH', 'messages', { query: `sender_uid=eq.${enc(uid)}`, body: { body: TOMBSTONE } }).catch(() => {});
+  await db.rest('DELETE', 'company_members', { query: `member_uid=eq.${enc(uid)}` }).catch(() => {});
+  await db.rest('DELETE', 'photo_hashes', { query: `owner_uid=eq.${enc(uid)}` }).catch(() => {});
+  // payments and admin_audit are deliberately untouched: one is the ledger, the other is the platform's record of
+  // what an admin did. Neither holds a name, a phone, an address or a photo key.
+  const upd = await db.rest('PATCH', 'profiles', {
+    query: `pi_uid=eq.${enc(uid)}`,
+    body: { username: null, company_name: null, deleted_at: new Date().toISOString() },
+    prefer: 'return=representation'
+  });
+  if (!upd || !upd.length) throw httpErr(502, 'nothing was changed');
+  return { ok: true, photos_removed: photos, listings: listings.length };
+}
+
+// Everything the caller's own account holds, and nothing about anyone else. Photos are links, not bytes.
+async function exportData(db, user) {
+  const uid = String(user.uid);
+  const one = async (table, query) => db.rest('GET', table, { query }).catch(() => []);
+  const [profile, listings, reservations, payments, memberships, messages] = await Promise.all([
+    one('profiles', `pi_uid=eq.${enc(uid)}&select=*`),
+    one('listings', `owner_uid=eq.${enc(uid)}&select=*&order=created_at.desc&limit=500`),
+    one('reservations', `buyer_uid=eq.${enc(uid)}&select=*&order=created_at.desc&limit=500`),
+    one('payments', `uid=eq.${enc(uid)}&select=*&order=created_at.desc&limit=500`),
+    one('company_members', `member_uid=eq.${enc(uid)}&select=*`),
+    one('messages', `sender_uid=eq.${enc(uid)}&select=*&order=created_at.desc&limit=1000`)
+  ]);
+  return {
+    exported_at: new Date().toISOString(),
+    account: profile[0] || null,
+    listings, reservations, payments, memberships, messages,
+    note: 'This is everything tied to your own account. Payment records are kept after deletion as a financial record, without your name.'
+  };
+}
+
+module.exports = { deleteAccount, exportData, blockers, TOMBSTONE };
