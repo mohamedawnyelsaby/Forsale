@@ -1,0 +1,36 @@
+# Every push to main and every pull request runs the whole suite.
+#
+# The node version is not written here twice: it is read from package.json's engines field, the same value
+# Vercel builds with, so CI cannot drift from the runtime that actually serves the site.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: npm test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: package.json
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Test
+        run: npm test
+        env:
+          NODE_ENV: test

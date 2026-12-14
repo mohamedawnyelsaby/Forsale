@@ -50,7 +50,26 @@ Every price and payment is in Pi. Sellers set their own Pi price; the page reads
 
 ## Tests
 
-`npm install && npm test` runs the whole suite in one invocation (about 17 seconds). `npm run db:check` runs the same query shapes against a real database and cleans up after itself; it needs `DATABASE_URL` in the environment.
+`npm install && npm test` runs the whole suite in one invocation: 274 tests, about 27 seconds wall on the development box (measured 14 December 2026). `npm run db:check` runs the same query shapes against a real database and cleans up after itself; it needs `DATABASE_URL` in the environment.
+
+## Continuous integration and dependency updates
+
+- `.github/workflows/ci.yml` runs `npm ci` and `npm test` on every push to `main` and on every pull request, with a 15-minute timeout and read-only repository access. The Node version is not repeated there: it is read from `engines.node` in `package.json` (`26.x`), the same field Vercel builds with, so CI and the runtime that serves the site cannot drift apart.
+- The suite is **not** split into fast and slow parts. It was measured at 274 tests in 26.8 seconds wall, well inside the timeout, and a second script would only be one more thing to keep in step. If it ever runs to minutes, `test` stays complete and CI runs both parts.
+- `.github/dependabot.yml` opens weekly grouped updates: npm minor and patch together, GitHub Actions together, majors on their own so a breaking change is read rather than merged in a bundle.
+
+## Logs and error reporting
+
+- `api/_log.js` writes one JSON line per event: `{ts, level, event, ...fields}`. `wrap()` in `api/_util.js` logs one line per request with `requestId`, `method`, `route`, `status` and `ms`, and returns the same id in the `x-request-id` header, so a report of a problem can be matched to the line that describes it.
+- A field whose name looks like a credential (`token`, `key`, `secret`, `authorization`, `cookie`, `session`, `txid`, `body`, `dsn`, `signature`) is replaced with `[redacted]` at any depth; a credential-shaped string is cut out of an error message; and the query string is never logged, because this app carries keys in query strings (`?key=`, `?job=`). `tests/log.test.js` asserts each of those rather than trusting them.
+- `LOG_LEVEL` (`debug`, `info`, `warn`, `error`; default `info`) controls how much is written.
+- Sentry is optional and off. When `SENTRY_DSN` is set **and** `@sentry/node` is installed, 5xx errors are captured with headers, cookies, body and query string stripped; with no DSN, or without the package, `capture()` is a no-op that returns false and nothing else changes. `@sentry/node` is deliberately not a dependency: it is a large package against a 250MB function budget, and nothing would exercise it until a DSN exists. To switch it on: `npm i @sentry/node`, set `SENTRY_DSN`, redeploy.
+
+## Uptime monitoring
+
+Point a monitor at `GET /api/health?key=<HEALTH_KEY>` every five minutes. It answers 200 with a small JSON body: which keys are configured, whether the database answers, and how many payments are stuck unapplied with the age of the oldest. A 5xx, or `database: false`, is the alert. **In production with `HEALTH_KEY` unset the endpoint answers 404 by design**, so set the key first or the monitor will read 404 forever and tell you nothing.
+
+The daily job is watched differently: `GET /api/health?job=daily` with `Authorization: Bearer <CRON_SECRET>` is what Vercel's cron calls, and `alertUnapplied()` inside it posts a counts-only summary to `ALERT_WEBHOOK_URL` when that is set. A monitor on the daily route is not a substitute for the cron; it does not make the job run.
 
 ## Content-Security-Policy
 
