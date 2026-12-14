@@ -66,3 +66,26 @@ test('every funnel event the server can store has a label in both languages', as
     assert.ok(new RegExp('ev_' + n + ':').test(ar), 'missing Arabic label for ' + n);
   }
 });
+
+test('the budget options say "up to" in words, because a mirrored comparator inverts the meaning', async () => {
+  const { d } = boot(); await wait(300);
+  const opts = [...d.querySelectorAll('#p option')].map(o => o.textContent.trim());
+  assert.equal(opts.length, 4);
+  assert.ok(!opts.some(t => t.includes('\u2264')), 'no option may carry a mirrored comparator: ' + opts.join(' | '));
+  d.getElementById('lang').dispatchEvent(new d.defaultView.MouseEvent('click', { bubbles: true }));
+  await wait(250);
+  const ar = [...d.querySelectorAll('#p option')].map(o => o.textContent.trim());
+  assert.deepEqual(ar.slice(1), ['حتى 150 π', 'حتى 300 π', 'حتى 800 π']);
+  assert.ok(!ar.some(t => /[≤≥<>]/.test(t)), 'no comparator of any kind in the Arabic options: ' + ar.join(' | '));
+});
+
+test('the saved-search toast has its own key, so it does not show the section header', async () => {
+  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const en = src.slice(src.indexOf('en:{'), src.indexOf('ar:{'));
+  const ar = src.slice(src.indexOf('ar:{'), src.indexOf('ar:{') + 40000);
+  for (const dict of [en, ar]) {
+    assert.equal((dict.match(/(?:^|[,{])savedSearch:'/g) || []).length, 1, 'savedSearch must be defined once');
+    assert.equal((dict.match(/(?:^|[,{])savedSearchOk:'/g) || []).length, 1, 'savedSearchOk must exist');
+  }
+  assert.match(src, /toast\(r&&r\.saved\?T\('savedSearchOk'\):T\('savedSearchAgain'\)\)/);
+});
