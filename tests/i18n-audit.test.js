@@ -1,0 +1,52 @@
+// The audit found one English string left in the Arabic interface ("Built on Pi Network" in the footer) and two
+// links rendering in the browser's default blue because nothing set their colour. This test is the guard against
+// the first one coming back: after switching to Arabic, the page's own chrome must not contain a run of Latin
+// letters, except the handful of names that are Latin by design.
+const test = require('node:test'), assert = require('node:assert/strict');
+const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
+const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const BRANDS = new Set(['Forsale', 'F', 'Pi', 'AI', 'Marwan', 'EN', 'AR', 'm', 'OK', 'v2.0', 'FForsale']);  // 'F' is the logo mark and it touches the wordmark, so they match as one run
+
+function boot() {
+  const w = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://x.test/', beforeParse(w) {
+    w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+    w.Element.prototype.scrollIntoView = () => {}; w.scrollTo = () => {}; w.matchMedia = () => ({ matches: false });
+    w.fetch = async u => { const ok = d => ({ ok: true, status: 200, json: async () => d }); const p = String(u);
+      if (p.includes('/api/config')) return ok({ db: true, show_samples: false, reserve_pi: 5, listing_fee_pi: 1, sandbox: true, prices: {} });
+      if (p.includes('/api/listings')) return ok({ listings: [] });
+      return ok({}); };
+  } }).window;
+  return { w, d: w.document };
+}
+
+const latinWords = text => (text.match(/[A-Za-z][A-Za-z.'-]*/g) || []).filter(x => !BRANDS.has(x));
+
+test('the footer says "Built on Pi Network" in Arabic, not in English', async () => {
+  const { d } = boot(); await wait(300);
+  d.getElementById('lang').dispatchEvent(new d.defaultView.MouseEvent('click', { bubbles: true }));
+  await wait(200);
+  const footer = d.querySelector('footer').textContent;
+  assert.match(footer, /مبني على شبكة Pi/);
+  assert.deepEqual(latinWords(footer), [], 'footer still has English words in Arabic: ' + latinWords(footer).join(', '));
+});
+
+test('the footer and the account sheet links take the surrounding colour, not the browser default', async () => {
+  const { d } = boot(); await wait(200);
+  const links = [...d.querySelectorAll('footer a, #acc a')];
+  assert.ok(links.length >= 2);
+  for (const a of links) assert.match(a.getAttribute('style') || '', /color:\s*inherit/, a.getAttribute('href') + ' has no colour of its own');
+});
+
+test('every data-i key in the page exists in both languages', async () => {
+  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const keys = [...new Set([...src.matchAll(/data-i="([a-zA-Z0-9_]+)"/g)].map(m => m[1]))];
+  assert.ok(keys.length > 30, 'expected many data-i keys, found ' + keys.length);
+  const en = src.slice(src.indexOf('en:{'), src.indexOf('ar:{'));
+  const ar = src.slice(src.indexOf('ar:{'), src.indexOf('ar:{') + 40000);
+  for (const k of keys) {
+    assert.ok(new RegExp('(^|[,{])' + k + ':').test(en), 'missing in en: ' + k);
+    assert.ok(new RegExp('(^|[,{])' + k + ':').test(ar), 'missing in ar: ' + k);
+  }
+});
