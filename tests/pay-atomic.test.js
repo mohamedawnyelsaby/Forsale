@@ -29,11 +29,13 @@ function makeDb({ failRawTimes = 0, failRestAfterRaw = null, failAfterCommit = f
       if (k === 'limit') { out.limit = Number(v); continue; }
       if (v.startsWith('in.(')) out.filters.push([k, 'in', v.slice(4, -1).split(',').map(decodeURIComponent)]);
       else if (v.startsWith('eq.')) out.filters.push([k, 'eq', decodeURIComponent(v.slice(3))]);
+      else if (v.startsWith('lt.')) out.filters.push([k, 'lt', decodeURIComponent(v.slice(3))]);
       else throw new Error('filter not modelled: ' + part);
     }
     return out;
   };
-  const hit = (row, filters) => filters.every(([k, op, v]) => op === 'eq' ? String(row[k]) === String(v) : v.includes(String(row[k])));
+  const hit = (row, filters) => filters.every(([k, op, v]) => op === 'eq' ? String(row[k]) === String(v)
+    : op === 'lt' ? row[k] != null && String(row[k]) < String(v) : v.includes(String(row[k])));
 
   const rest = async (method, table, { query = '', body, prefer = '' } = {}) => {
     if (state.afterRaw && failRestAfterRaw && failRestAfterRaw(method, table, query)) {
@@ -58,7 +60,9 @@ function makeDb({ failRawTimes = 0, failRestAfterRaw = null, failAfterCommit = f
     return out;
   };
 
-  return { configured: () => true, rest, raw, tables, state };
+  // the admin console runs its writes through db.tx; here a transaction is just the same client
+  const tx = async fn => fn({ rest, raw });
+  return { configured: () => true, rest, raw, tx, tables, state };
 }
 
 const piCalls = [];
@@ -80,8 +84,8 @@ require.cache[piPath] = { id: piPath, filename: piPath, loaded: true, children: 
 const load = db => {
   const dbPath = require.resolve('../api/_db.js');
   require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, children: [], paths: [], exports: db };
-  for (const m of ['../api/_pay.js', '../api/pi/complete.js']) delete require.cache[require.resolve(m)];
-  return { pay: require('../api/_pay.js'), complete: require('../api/pi/complete.js') };
+  for (const m of ['../api/_pay.js', '../api/pi/complete.js', '../api/_my_admin.js', '../api/_jobs.js']) delete require.cache[require.resolve(m)];
+  return { pay: require('../api/_pay.js'), complete: require('../api/pi/complete.js'), admin: require('../api/_my_admin.js'), jobs: require('../api/_jobs.js') };
 };
 
 const { issue } = require('../api/_session.js');
@@ -238,4 +242,72 @@ test('complete refuses a payment that is owed back, refunded or cancelled, and c
     assert.equal(db.state.rawCalls.length, 0, 'and no effect was re-run for ' + status);
     assert.equal(db.tables.reservations.length, 0);
   }
+});
+
+/* =====================================================================================
+   B4: unapplied is a human's decision, and the console has the one action that settles it
+   ===================================================================================== */
+
+const ADMIN = 'u-admin';
+const seedUnapplied = db => {
+  db.tables.profiles.push({ pi_uid: ADMIN, username: 'owner', role: 'admin' });
+  db.tables.listings.push({ id: LID, owner_uid: SELLER, status: 'active' });
+  db.tables.payments.push({ pi_payment_id: 'pay-atomic-1', uid: BUYER, kind: 'reservation', listing_ref: LID, amount: 5, status: 'unapplied', created_at: new Date(Date.now() - 7200e3).toISOString() });
+  piState.payment = { amount: 5, user_uid: BUYER, status: { developer_approved: true, developer_completed: true }, transaction: { txid: TXID }, metadata: { type: 'reserve', listingId: LID } };
+  piCalls.length = 0;
+};
+
+test('reconcileAll leaves an unapplied payment to a human and only touches approved ones', async () => {
+  const db = makeDb();
+  db.tables.listings.push({ id: LID, owner_uid: SELLER, status: 'active' });
+  const old = new Date(Date.now() - 7200e3).toISOString();
+  db.tables.payments.push(
+    { pi_payment_id: 'pay-unapplied', uid: BUYER, kind: 'reservation', listing_ref: LID, status: 'unapplied', created_at: old },
+    { pi_payment_id: 'pay-approved', uid: BUYER, kind: 'reservation', listing_ref: LID, status: 'approved', created_at: old }
+  );
+  const { jobs } = load(db);
+  const seen = [];
+  await jobs.reconcileAll(db, { limit: 10, piPaymentFn: async id => { seen.push(id); return { status: {} }; } });
+
+  assert.deepEqual(seen, ['pay-approved'], 'the unapplied row is not retried by a job');
+});
+
+test('the admin retry refuses a payment that is not waiting for a human', async () => {
+  const db = makeDb(); seed(db, { status: 'completed' });
+  db.tables.profiles.push({ pi_uid: ADMIN, username: 'owner', role: 'admin' });
+  const { admin } = load(db);
+
+  await assert.rejects(
+    () => admin.paymentRetry(db, { uid: ADMIN, username: 'owner' }, { pi_payment_id: 'pay-atomic-1', note: 'trying again after the fix' }),
+    e => e.status === 400
+  );
+  assert.equal(db.state.rawCalls.length, 0, 'nothing was applied');
+});
+
+test('the admin retry refuses when Pi does not say the payment completed', async () => {
+  const db = makeDb(); seedUnapplied(db);
+  piState.payment = { ...piState.payment, status: { developer_approved: true } };
+  const { admin } = load(db);
+
+  await assert.rejects(
+    () => admin.paymentRetry(db, { uid: ADMIN, username: 'owner' }, { pi_payment_id: 'pay-atomic-1', note: 'trying again after the fix' }),
+    e => e.status === 409
+  );
+  assert.equal(ledger(db).status, 'unapplied', 'the row is untouched');
+  assert.equal(db.state.rawCalls.length, 0);
+});
+
+test('the admin retry applies the effect once and records the decision', async () => {
+  const db = makeDb(); seedUnapplied(db);
+  const { admin } = load(db);
+  const out = await admin.paymentRetry(db, { uid: ADMIN, username: 'owner' }, { pi_payment_id: 'pay-atomic-1', note: 'Pi has it, applying again after the scope fix' });
+
+  assert.deepEqual(out, { payment: { pi_payment_id: 'pay-atomic-1', status: 'completed' } });
+  assert.equal(ledger(db).status, 'completed');
+  assert.equal(db.tables.reservations.length, 1, 'the effect landed once');
+  assert.equal(db.state.rawCalls.length, 1, 'one statement');
+  const audit = db.tables.admin_audit.find(a => a.action === 'payment-retry');
+  assert.ok(audit, 'the retry is in the audit log');
+  assert.equal(audit.target, 'pay-atomic-1');
+  assert.match(audit.note, /scope fix/);
 });

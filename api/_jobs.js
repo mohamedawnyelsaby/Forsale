@@ -62,7 +62,9 @@ async function reconcileAll(db, { limit = 50, budgetMs = 8000, olderThanMs = 10 
   const started = Date.now();
   const cutoff = new Date(Date.now() - olderThanMs).toISOString();
   const rows = await db.rest('GET', 'payments', {
-    query: `status=in.(approved,unapplied)&created_at=lt.${enc(cutoff)}&order=created_at.asc&limit=${limit}&select=*`
+    // Only 'approved'. 'unapplied' means a human has to decide (retry from the console, or refund), and a job that
+    // retried it forever would hide the very state it is meant to surface.
+    query: `status=eq.approved&created_at=lt.${enc(cutoff)}&order=created_at.asc&limit=${limit}&select=*`
   }).catch(() => []);
   let checked = 0, applied = 0, cancelled = 0;
   for (const led of rows) {
@@ -75,7 +77,7 @@ async function reconcileAll(db, { limit = 50, budgetMs = 8000, olderThanMs = 10 
       if (r && r.applied) applied++;
     } else if (p.status.cancelled || p.status.user_cancelled) {
       await db.rest('PATCH', 'payments', {
-        query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&status=in.(approved,unapplied)`,
+        query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&status=eq.approved`,
         body: { status: 'cancelled' }
       }).catch(() => {});
       cancelled++;

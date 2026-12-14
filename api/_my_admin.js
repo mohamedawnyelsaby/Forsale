@@ -5,6 +5,7 @@
 // badge is only ever set by this path, never by the account itself, so no request body can grant it.
 const { httpErr, enc, UUID } = require('./_util');
 const { DEMO_UIDS } = require('./_own');
+const { piPayment, applyEffects } = require('./_pay');
 
 const NOTE_MIN = 5, NOTE_MAX = 500;
 const BADGE_COLUMNS = 'company_verified,company_verified_at,company_verified_by,company_verified_note';
@@ -335,6 +336,28 @@ async function paymentRefunded(db, user, b) {
   });
   return { payment: { pi_payment_id: id, status: 'refunded', refund_txid: rawTx || null } };
 }
+// Retrying an unapplied payment: the one way a payment that Pi completed but this server could not apply gets
+// finished without a refund. It is deliberately narrow - only 'unapplied', only when Pi's own record says
+// developer_completed - and it runs the same atomic applyEffects a completion does, then writes the audit row.
+// A retry that cannot apply anything changes nothing and says why.
+async function paymentRetry(db, user, b) {
+  await requireAdmin(db, user);
+  const why = note(b.note);
+  const id = String(b.pi_payment_id || '');
+  if (!/[\w.-]{4,80}$/.test(id)) throw httpErr(400, 'invalid payment');
+  const led = (await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(id)}&select=*` }))[0];
+  if (!led) throw httpErr(404, 'not found');
+  if (led.status !== 'unapplied') throw httpErr(400, 'only a payment waiting for a human can be retried here');
+  const p = await piPayment(id).catch(() => null);
+  if (!(p && p.status && p.status.developer_completed)) {
+    throw httpErr(409, 'Pi does not say this payment completed, so nothing was retried');
+  }
+  const out = await applyEffects(led, p.transaction && p.transaction.txid);
+  if (!out.applied) throw httpErr(409, out.reason || 'the effect still cannot be applied');
+  await db.tx(async t => { await auditIn(t, user.uid, 'payment-retry', id, why); });
+  return { payment: { pi_payment_id: id, status: 'completed' } };
+}
+
 /* what=admin-users: finding a person, and everything an admin needs to decide about them.
    Two shapes, one action: ?q= searches usernames by prefix (three characters at least, twenty results at most) and
    ?uid= shows one account. The detail is counts by status, never content: no wallet address, no message body, no
@@ -544,6 +567,6 @@ async function funnel(db, user) {
 }
 
 module.exports = { funnel,
-  adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded,
+  adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, paymentRetry,
   verify, unverify, suspendUser, unsuspendUser, adminUsers, adminAudit, requireAdmin, setVerified, setSuspended, NOTE_MIN, NOTE_MAX
 };

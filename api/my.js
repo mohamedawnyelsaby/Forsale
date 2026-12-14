@@ -36,7 +36,7 @@ const { companyView, team } = require('./_my_company');
 const { listingsView } = require('./_my_listings');
 const { reservationsView, reservationAction } = require('./_my_reservations');
 const { deleteAccount, exportData } = require('./_my_privacy');
-const { adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, verify, unverify, suspendUser, unsuspendUser, adminUsers, adminAudit, funnel } = require('./_my_admin');
+const { adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, paymentRetry, verify, unverify, suspendUser, unsuspendUser, adminUsers, adminAudit, funnel } = require('./_my_admin');
 const { record: recordEvent } = require('./_events');
 const { threadsView, threadView, sendMessage, markRead } = require('./_my_messages');
 const { saveSearch, deleteSearch, alerts, seen } = require('./_my_alerts');
@@ -91,6 +91,7 @@ module.exports = wrap(async (req, res) => {
     if (action === 'admin-review-clear') return res.json(await reviewClear(db, user, req.body || {}));
     if (action === 'admin-listing-delete') return res.json(await listingDecision(db, user, req.body || {}, 'deleted'));
     if (action === 'admin-payment-refunded') return res.json(await paymentRefunded(db, user, req.body || {}));
+    if (action === 'admin-payment-retry') return res.json(await paymentRetry(db, user, req.body || {}));
     if (action === 'admin-company-verify') return res.json(await verify(db, user, req.body || {}));
     if (action === 'admin-company-unverify') return res.json(await unverify(db, user, req.body || {}));
     if (action === 'admin-user-suspend') return res.json(await suspendUser(db, user, req.body || {}));
