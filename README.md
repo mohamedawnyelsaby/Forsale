@@ -76,3 +76,15 @@ How it is enforced:
 - Public reads never expose `company_verified_by` or `company_verified_note`: a listing publishes `seller_company {name, verified, verified_at}` and nothing else.
 
 The columns and the audit table come from `db/schema.sql`. Until that migration is applied the app degrades: listings still read (the query falls back without the badge columns), role changes still work, and the owner console says the columns are missing instead of failing.
+
+## The daily job
+
+`GET /api/health?job=daily` runs three jobs and is authorised only by `Authorization: Bearer <CRON_SECRET>`; with `CRON_SECRET` unset the route answers 404, and the health key is not accepted in its place. `vercel.json` schedules it once a day, which is the most Vercel's Hobby plan allows. Every job is written to be true whenever it runs and safe to run twice:
+
+- `expireReservations()`: a paid reservation past its `expires_at` becomes `expired`, its listing goes back to `active`, and its payment becomes `refund_due`. The same job also runs lazily, at most once a minute per instance, when someone loads `/api/my`.
+- `reconcileAll()`: every payment Pi approved but this server never applied is re-checked against Pi's own record, in a bounded batch with a time budget.
+- `alertUnapplied()`: a counts-only summary of payments in `unapplied` and `refund_due`, posted to `ALERT_WEBHOOK_URL` if it is set, logged otherwise. It carries counts and an age, never a uid, a key or a txid.
+
+To run it by hand: `curl -H "Authorization: Bearer $CRON_SECRET" https://forsale-homes.vercel.app/api/health?job=daily`.
+
+Refunds are manual by design: Pi has no automatic refund path in this codebase, so the ledger records `refund_due` with a reason and the owner sends Pi back and marks it `refunded`.

@@ -46,5 +46,11 @@
       "source": "/validation-key.txt",
       "destination": "/api/validation-key"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/health?job=daily",
+      "schedule": "0 3 * * *"
+    }
   ]
 }

@@ -4,7 +4,7 @@
 // moment: every job asks "what is true now?" and fixes it. Each is also safe to run twice, and safe to run while
 // a request is doing the same thing.
 const { enc } = require('./_util');
-const { refundDue } = require('./_pay');
+const { refundDue, applyEffects, piPayment } = require('./_pay');
 
 const BATCH = 200;
 
@@ -30,6 +30,80 @@ async function expireReservations(db, { limit = BATCH } = {}) {
   return { expired };
 }
 
+// Every payment Pi has already approved, checked against Pi's own record. The per-user reconcile in api/_pay.js
+// only runs when that user opens their dashboard; this one catches the rest, in bounded batches with a time budget
+// so a daily run can never sit there for minutes.
+async function reconcileAll(db, { limit = 50, budgetMs = 8000, olderThanMs = 10 * 60e3, piPaymentFn = piPayment } = {}) {
+  const started = Date.now();
+  const cutoff = new Date(Date.now() - olderThanMs).toISOString();
+  const rows = await db.rest('GET', 'payments', {
+    query: `status=in.(approved,unapplied)&created_at=lt.${enc(cutoff)}&order=created_at.asc&limit=${limit}&select=*`
+  }).catch(() => []);
+  let checked = 0, applied = 0, cancelled = 0;
+  for (const led of rows) {
+    if (Date.now() - started > budgetMs) break;
+    checked++;
+    const p = await piPaymentFn(led.pi_payment_id).catch(() => null);
+    if (!p || !p.status) continue;
+    if (p.status.developer_completed) {
+      const r = await applyEffects(led, p.transaction && p.transaction.txid).catch(() => null);
+      if (r && r.applied) applied++;
+    } else if (p.status.cancelled || p.status.user_cancelled) {
+      await db.rest('PATCH', 'payments', {
+        query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&status=in.(approved,unapplied)`,
+        body: { status: 'cancelled' }
+      }).catch(() => {});
+      cancelled++;
+    }
+  }
+  return { checked, applied, cancelled, untouched: rows.length - checked };
+}
+
+// How much money is sitting in a state a human has to deal with. Counts and an age, never a uid, a key or a txid.
+async function unappliedSummary(db) {
+  const rows = await db.rest('GET', 'payments', {
+    query: 'status=in.(unapplied,refund_due)&select=pi_payment_id,status,created_at&order=created_at.asc&limit=1000'
+  }).catch(() => []);
+  const oldest = rows.length ? rows[0].created_at : null;
+  return {
+    unapplied: rows.filter(r => r.status === 'unapplied').length,
+    refund_due: rows.filter(r => r.status === 'refund_due').length,
+    oldest_minutes: oldest ? Math.max(0, Math.round((Date.now() - new Date(oldest).getTime()) / 60e3)) : null
+  };
+}
+
+// A webhook if one is configured, a log line otherwise. The body carries counts only, so nothing private can leak
+// through a URL someone later pastes into a chat.
+async function alertUnapplied(db, { fetchFn = (typeof fetch === 'function' ? fetch : null) } = {}) {
+  const summary = await unappliedSummary(db);
+  const total = summary.unapplied + summary.refund_due;
+  if (!total) return { ...summary, alerted: false };
+  const url = String(process.env.ALERT_WEBHOOK_URL || '').trim();
+  if (!url || !fetchFn) {
+    console.log('[jobs] payments needing attention:', JSON.stringify(summary));
+    return { ...summary, alerted: false, logged: true };
+  }
+  try {
+    const r = await fetchFn(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: 'forsale', ...summary }),
+      signal: AbortSignal.timeout(8000)
+    });
+    return { ...summary, alerted: r.ok, status: r.status };
+  } catch (e) {
+    return { ...summary, alerted: false, error: 'webhook unreachable' };
+  }
+}
+
+// The daily run: safe to call twice, safe to call while a user is doing the same thing, and never unbounded.
+async function runDaily(db) {
+  const expired = await expireReservations(db).catch(e => ({ error: String(e.message || e).slice(0, 120) }));
+  const reconciled = await reconcileAll(db).catch(e => ({ error: String(e.message || e).slice(0, 120) }));
+  const alert = await alertUnapplied(db).catch(e => ({ error: String(e.message || e).slice(0, 120) }));
+  return { expired, reconciled, alert };
+}
+
 // The lazy runner used by /api/my: at most once a minute per instance, so a busy dashboard does not become a
 // stream of job queries, and a quiet app still gets its reservations expired.
 let lastRun = 0;
@@ -39,4 +113,4 @@ async function runLazy(db) {
   return expireReservations(db);
 }
 
-module.exports = { expireReservations, runLazy, BATCH };
+module.exports = { expireReservations, runLazy, reconcileAll, unappliedSummary, alertUnapplied, runDaily, BATCH };

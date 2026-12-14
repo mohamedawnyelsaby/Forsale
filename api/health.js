@@ -17,6 +17,18 @@ function same(a, b) {
 module.exports = async (req, res) => {
   const has = k => Boolean(process.env[k]);
   res.setHeader('Cache-Control', 'no-store');
+
+  // The daily job, before the health-key check: it has its own credential, and a cron has no browser to hold one.
+  // Vercel's Hobby plan runs a cron at most once a day, so the jobs are written to be true whenever they run.
+  if (String((req.query || {}).job || '') === 'daily') {
+    const cronSecret = String(process.env.CRON_SECRET || '');
+    if (!cronSecret) return res.status(404).json({ error: 'not found' });   // unset means the door does not exist
+    const given = String((req.headers || {}).authorization || '').replace(/^Bearer\s+/i, '');
+    if (!same(given, cronSecret)) return res.status(401).json({ error: 'unauthorized' });
+    const { runDaily } = require('./_jobs');
+    return res.json({ ok: true, ...(await runDaily(db)) });
+  }
+
   const key = process.env.HEALTH_KEY;
   if (!key) {
     // closed by default in production: an endpoint that lists which keys exist is not public information
