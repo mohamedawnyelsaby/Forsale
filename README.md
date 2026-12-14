@@ -145,6 +145,15 @@ All of these, over about a week of real sessions in Pi Browser, not a single des
 
 Only then rename `Content-Security-Policy-Report-Only` to `Content-Security-Policy` (keeping the older connect-src-only header out of the way, since two enforcing policies intersect and the narrower one wins).
 
+## The owner console
+
+`#admin/<tab>`: Overview, Reports, Money, Users, Companies, Audit, Funnel. Reached from the account sheet, and the item
+only appears when `profiles.role` is `admin`; every call behind it re-reads that role from the database, so the view is a
+convenience and never a permission. Only the tab that is open asks for anything.
+
+What lives there, and what each tab is for, is in `docs/RUNBOOK.md` sections 13 to 15. The policy the app must keep to
+is in `docs/PI-POLICY-AUDIT.md`, and `tests/pi-policy.test.js` fails if it stops being true.
+
 ## Known limits
 
 - Privacy and terms are drafts and need the owner's details.

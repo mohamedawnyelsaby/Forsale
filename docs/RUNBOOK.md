@@ -221,4 +221,62 @@ Rules during an incident: change one thing at a time, write down what you change
 - The three legal placeholders: `[[OWNER_LEGAL_NAME]]`, `[[CONTACT_EMAIL]]`, `[[GOVERNING_LAW]]`.
 - Retention for anonymised payment rows, and for the `events` table.
 - `ALERT_WEBHOOK_URL`, and now optionally the Telegram sink.
-- The Neon scale-to-zero delay (section 9).
+- The Neon scale-to-zero delay, the pooled connection string, and a separate database for preview (section 9).
+- Whether to apply for an app-to-user (outgoing) wallet, which is the only way refunds could ever be automatic
+  (section 2a). Nothing is built until Pi approves it.
+
+## 13. Suspending an account
+
+A suspended account can read everything and write nothing. It can still finish money that is already in flight - a
+payment that completes or is cancelled - and it can still delete its own account.
+
+To suspend someone:
+
+1. Console → **Users** → type at least three letters of the username → pick the account.
+2. Look at the counts before you decide: listings by status, reservations by status, payments by status, and the
+   reports against their listings by reason. There is no wallet address and no message body on this screen, by design.
+3. Write the reason (5 to 500 characters) in the field beside the button, then press **Suspend** twice: the first press
+   asks, the second acts.
+4. What happens in one transaction: `suspended_at`, `suspended_by` and `suspended_note` are set; their **active**
+   listings become `hidden`; the audit row is written, and its note records how many listings were hidden.
+5. What does not happen: reservations, payments and company memberships are untouched. A buyer's reservation is not
+   cancelled by someone else's suspension, and a payment that is owed still shows in **Money**.
+
+**Unsuspending** is the same screen and the same two presses. It restores the ability to write and nothing else: the
+listings the suspension hid stay hidden until their owner shows them again, because that is the owner's decision and
+not the admin's.
+
+A suspended account is told so in the app: a banner with the support contact, and the write buttons refuse with the
+same sentence. It is not told who suspended it or why - that is in the audit log, which is the record.
+
+## 14. The admin console
+
+Reached from the account sheet, one menu item that only appears when the profile's platform role is `admin`. It is its
+own view at `#admin/<tab>`, and only the tab you open asks the server for anything.
+
+| Tab | What it answers |
+| --- | --- |
+| Overview | Labelled counts for the last 14 days: new accounts, new listings, payments and reservations by status, flagged listings open, refunds due |
+| Reports | Every flagged listing with its photos, description, price, city and seller, every report with its reason and date (never the reporter), and Restore / Delete with a required note. The duplicate-photo queue is here too |
+| Money | Payments that need a human: unapplied, refund due, and approved-but-quiet for over an hour (labelled stuck). The address to refund to, the note, and the optional transaction id |
+| Users | Search by username, the account's counts, and Suspend / Unsuspend |
+| Companies | The verification badge, granted and revoked with a note inside the confirmation step |
+| Audit | The log: who did what to whom, when and why, fifty at a time |
+| Funnel | How many of each allowlisted event happened on each day, counted by the database |
+
+Every decision needs a reason of 5 to 500 characters, and the destructive ones are two-step: the first press asks, the
+second acts. Nothing is edited or deleted from the console; every change is a new audit row.
+
+## 15. Reading the audit log
+
+**Audit** tab, or `GET /api/my?what=admin-audit`. Newest first, fifty rows a page, filterable by action and by target.
+
+- The cursor is opaque and keyset-based on `(created_at, id)`. Use the **Load more** button rather than constructing
+  one: a cursor that was not issued by the server is refused.
+- Each row names the admin, the action in words, the target as `@username` or a listing title when it resolves, the
+  note and the time.
+- There is no edit and no delete anywhere. The table itself refuses both with a trigger, so even a database client
+  cannot rewrite history - if you ever need to correct a record, write another one.
+
+What to look for in a weekly read: suspensions with no note (there should be none), refunds recorded without a
+transaction id, and any burst of decisions on one target.

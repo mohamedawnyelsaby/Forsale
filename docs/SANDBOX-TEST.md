@@ -69,6 +69,10 @@ Fill this in as you go. A failure here is worth more than a success: it is the r
 | # | Step | Pass / Fail | What you actually saw |
 | --- | --- | --- | --- |
 | 1 | Pi sign-in on a real phone | | |
+| 6 | Suspension matrix (section 6) | | |
+| 7 | Refund recorded with a real test payment (section 7) | | |
+| 8 | Admin console on a 380px phone (section 8) | | |
+| 9 | Hostile text everywhere (section 9) | | |
 | 2 | Role chosen, dashboard matches | | |
 | 3 | Listing with a real photo, no GPS in the stored file | | |
 | 4 | Listing fee paid, listing live | | |
@@ -88,3 +92,53 @@ Fill this in as you go. A failure here is worth more than a success: it is the r
 | 18 | Health endpoint closed without the key | | |
 
 Signed off by: ____________________  Date: ____________  Build (commit): ____________
+
+## 6. Suspension, on a real phone
+
+Do this with two accounts on two devices, or one device and one browser profile: an admin and a seller.
+
+| Step | Expected |
+| --- | --- |
+| Admin → Users → search three letters of the seller's username | The account appears, with its role and join month |
+| Open it | Counts by status for listings, reservations and payments, and the reports against their listings. No wallet address, no message body |
+| Suspend with a reason under five characters | Refused in the page, nothing sent |
+| Suspend with a real reason: press once | The button asks ("Confirm?"), and only the second press acts |
+| On the seller's device, pull to refresh | A banner says the account is suspended, with the support contact. The write buttons refuse with the same sentence |
+| As the seller: try to publish, edit a listing, send a message, save a search | Each one refused, with the reason, and nothing created |
+| As the seller: open the dashboard and read everything | Still works: reading is not blocked |
+| As the seller: start a payment, then cancel it | Cancel still works, so no Pi is stranded |
+| As the admin: unsuspend | The seller can write again; the listings the suspension hid are still hidden |
+| As the seller: show one of those listings again | It appears in the public list |
+
+## 7. A refund, recorded with a real (small) test payment
+
+1. On a sandbox app, take one real reservation payment from a test account (the smallest amount the app allows).
+2. Make it need a refund: have the seller release the reservation from their dashboard.
+3. Admin → **Money**: the row is there, oldest first, with the payer's username, the amount and the reason. **The
+   address is shown**: copy it with the copy button, do not retype it.
+4. Send the Pi back from Pi's own wallet app, to that address, in the amount shown. Keep the transaction id.
+5. Back in the row: type the reason, paste the transaction id, press **Refund sent** twice.
+6. Expected: the row leaves the list; the audit log has a `payment-refunded` row naming you and carrying the
+   transaction id; the buyer's dashboard says "Refund sent" with the date.
+7. If the address is missing on the row: Pi did not return one for that payment. Ask the payer in the thread, and note
+   in the refund reason that the address came from the buyer.
+
+## 8. The admin console on a 380px phone
+
+| Check | Expected |
+| --- | --- |
+| Open the account sheet as an admin | One extra item, "Owner console". As a non-admin, no item at all |
+| Open the console | It fills the screen; the tab bar wraps onto two lines rather than scrolling sideways |
+| Open **Overview**, then close the tab and reopen the console | One request per opened tab: the network panel shows one call on open, and one more only when you change tab |
+| Every tab | Readable at 380px, nothing cut off, no horizontal scroll |
+| Switch the app to Arabic | Tabs, counts, buttons and notes all in Arabic, laid out right-to-left, with Latin usernames and addresses still left-to-right inside their own runs |
+| Switch to dark | Same contrast as the rest of the app; no white flashes |
+
+## 9. Hostile text
+
+Post a listing whose title, city and description contain `<img src=x onerror=alert(1)>`, and a report note with the
+same. Then look at: the public list, the listing page, the share card, **Reports** in the console, **Users** (a
+username containing markup), and **Audit**.
+
+Expected everywhere: the text is visible as text, no alert fires, and no element is created from it. A company name
+containing markup, in **Companies**, behaves the same way.

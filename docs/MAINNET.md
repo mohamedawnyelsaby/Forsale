@@ -55,14 +55,28 @@ Evidence: ____________________  Date: __________
 
 ## G. Pi's own requirements, verified by the owner
 
-These are listed from Pi's "Mainnet Listing Requirements" and PiNet documentation as they read when this file was written. **I could not verify them against Pi's current official documentation from here, and they change**: the owner must read the current versions and tick each line.
+The full table, with sources and with the evidence in this repository, is **`docs/PI-POLICY-AUDIT.md`**. It is the file
+to read before this section: it separates what the code proves (and what a test fails on), what only the owner can do,
+and what only Pi can accept. Nothing below may be ticked because the code looks right.
 
-- [ ] Developer identity verification (KYC) complete in the Pi Developer Portal.
-- [ ] A production domain that does not start with "pi" and is not the testnet domain (a URL can be verified for one app only).
-- [ ] The mainnet app registered in the Developer Portal, with the domain verified.
-- [ ] `PI_SANDBOX=false`, the mainnet app key in `PI_NETWORK_API_KEY`, the mainnet `PI_VALIDATION_KEY`, and `/validation-key.txt` reachable.
-- [ ] A second Vercel project (or a separate environment) for mainnet, with its own Neon project and its own env vars. Test data must never mix with real data.
-- [ ] The Pi App Studio / mainnet checklist read in full and any item not covered here written into this file.
+These lines are read from Pi's "Mainnet Listing Requirements" as fetched on 14 December 2026, plus the two wallet
+requirements in the owner's own brief, which are **not** on the official pages and are marked secondary in the audit.
+
+- [ ] Developer identity verification (KYC) complete in the Pi Developer Portal - **owner only; no code can prove it**.
+- [ ] Branding and domain: the domain does not start with "pi", and no Pi logo, colour or design element is used -
+  **owner's judgement**, with the audit recording what is checkable.
+- [ ] A production domain verified for one app only, and the mainnet app registered in the Developer Portal.
+- [ ] `PI_SANDBOX=false`, the mainnet app key in `PI_NETWORK_API_KEY`, the mainnet `PI_VALIDATION_KEY`, and
+  `/validation-key.txt` reachable.
+- [ ] An incoming multisig wallet approved by the Pi Core Team (secondary source: the owner's brief).
+- [ ] A decision on an **outgoing (app-to-user) wallet**, which is the only way a refund could ever be automatic. The
+  refund procedure in RUNBOOK section 2 is what runs until that is approved and built.
+- [ ] A second Vercel project (or environment) for mainnet, with its own Neon branch and its own environment variables.
+- [ ] The Pi App Studio / mainnet checklist read in full, and any item not covered here written into this file.
+
+The policy itself is now guarded by `tests/pi-policy.test.js`, which fails if an off-origin link, a new tab,
+`window.open(`, a second login method, an email or phone field, or any currency but Pi comes back. That is a guard
+against regression, not evidence that Pi has accepted the app.
 
 Evidence: ____________________  Date: __________
 
