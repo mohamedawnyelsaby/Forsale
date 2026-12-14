@@ -1,0 +1,154 @@
+// The reservation lifecycle: one live reservation per listing, a seller who decides, an expiry that refunds.
+const test = require('node:test');
+const assert = require('node:assert');
+
+process.env.SESSION_SECRET = 'test-secret-for-reservations';
+const { issue } = require('../api/_session');
+
+const L = '11111111-1111-4111-8111-111111111111';
+const R = '22222222-2222-4222-8222-222222222222';
+const SELLER = 'u-seller', BUYER = 'u-buyer', OTHER = 'u-other', CO = 'u-co', MEMBER = 'u-member';
+
+function fake(seed = {}) {
+  const tables = {
+    profiles: [
+      { pi_uid: SELLER, username: 'seller' }, { pi_uid: BUYER, username: 'buyer' },
+      { pi_uid: OTHER, username: 'other' }, { pi_uid: CO, username: 'co', account_role: 'company' },
+      { pi_uid: MEMBER, username: 'member' }
+    ],
+    listings: [{ id: L, owner_uid: SELLER, company_uid: null, status: 'active', title: 'Flat', city: 'Cairo', price_pi: 10, photos: [] }],
+    reservations: [{ id: R, listing_id: L, buyer_uid: BUYER, payment_id: 'pay-1', status: 'paid', created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 7 * 864e5).toISOString() }],
+    payments: [{ pi_payment_id: 'pay-1', uid: BUYER, kind: 'reservation', listing_ref: L, amount: 5, status: 'completed', created_at: new Date().toISOString() }],
+    company_members: [],
+    ...seed
+  };
+  const calls = [];
+  const match = (row, filters) => filters.every(([c, op, v]) => {
+    const x = row[c];
+    if (op === 'eq') return String(x) === String(v);
+    if (op === 'neq') return String(x) !== String(v);
+    if (op === 'in') return v.includes(String(x));
+    if (op === 'lt') return x != null && String(x) < String(v);
+    return true;
+  });
+  const rest = async (method, table, { query = '', body, prefer } = {}) => {
+    calls.push({ method, table, query, body });
+    const rows = tables[table] || (tables[table] = []);
+    const qs = new URLSearchParams(query || '');
+    const filters = [];
+    for (const [k, v] of qs) {
+      if (['select', 'order', 'limit', 'on_conflict'].includes(k)) continue;
+      const i = v.indexOf('.');
+      filters.push([k, v.slice(0, i), v.slice(i + 1)]);
+    }
+    const rep = String(prefer || '').includes('return=representation');
+    if (method === 'GET') { const out = rows.filter(r => match(r, filters)); const lim = qs.get('limit'); return lim ? out.slice(0, Number(lim)) : out; }
+    if (method === 'POST') { rows.push({ ...body }); return rep ? [body] : undefined; }
+    if (method === 'PATCH') { const out = rows.filter(r => match(r, filters)); out.forEach(r => Object.assign(r, body)); return rep ? out : undefined; }
+    throw new Error('unsupported ' + method);
+  };
+  return { configured: () => true, rest, calls, tables, raw: async () => [] };
+}
+
+function routes(db) {
+  const dbPath = require.resolve('../api/_db.js');
+  require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: db, children: [], paths: [] };
+  for (const m of ['../api/my.js', '../api/listings.js', '../api/_pay.js', '../api/_jobs.js', '../api/_my_reservations.js']) delete require.cache[require.resolve(m)];
+  return { my: require('../api/my.js'), listings: require('../api/listings.js') };
+}
+
+const res = () => ({ c: 200, body: null, status(c) { this.c = c; return this; }, json(j) { this.body = j; }, setHeader() {} });
+const call = async (handler, { method = 'POST', uid, query = {}, body } = {}) => {
+  const r = res();
+  await handler({ method, url: '/api/my', query, body, headers: uid ? { authorization: 'Bearer ' + issue({ uid, username: uid }) } : {} }, r);
+  return r;
+};
+
+test('the seller confirms a paid reservation and the listing becomes sold', async () => {
+  const db = fake();
+  db.tables.listings[0].status = 'reserved';   // a paid reservation means the home is held
+  const api = routes(db);
+  const r = await call(api.my, { uid: SELLER, body: { action: 'reservation-confirm', id: R } });
+  assert.equal(r.c, 200);
+  assert.equal(db.tables.reservations[0].status, 'confirmed');
+  assert.ok(db.tables.reservations[0].resolved_at);
+  assert.equal(db.tables.listings[0].status, 'sold');
+});
+
+test('release puts the home back and marks the buyer owed Pi', async () => {
+  const db = fake();
+  db.tables.listings[0].status = 'reserved';
+  const api = routes(db);
+  const r = await call(api.my, { uid: SELLER, body: { action: 'reservation-release', id: R } });
+  assert.equal(r.c, 200);
+  assert.equal(db.tables.reservations[0].status, 'cancelled');
+  assert.equal(db.tables.listings[0].status, 'active');
+  const pay = db.tables.payments[0];
+  assert.equal(pay.status, 'refund_due');
+  assert.match(pay.refund_note, /released/);
+});
+
+test('a buyer cannot confirm their own reservation, and a stranger cannot either', async () => {
+  const db = fake(); const api = routes(db);
+  for (const uid of [BUYER, OTHER]) {
+    const r = await call(api.my, { uid, body: { action: 'reservation-confirm', id: R } });
+    assert.equal(r.c, 403, uid + ' must not decide the seller\'s reservation');
+  }
+  assert.equal(db.tables.reservations[0].status, 'paid');
+});
+
+test('a company member may decide, an ex-member may not', async () => {
+  const db = fake();
+  db.tables.listings[0].company_uid = CO; db.tables.listings[0].status = 'reserved';
+  db.tables.company_members = [{ company_uid: CO, member_uid: MEMBER }];
+  const api = routes(db);
+  assert.equal((await call(api.my, { uid: MEMBER, body: { action: 'reservation-confirm', id: R } })).c, 200);
+  db.tables.reservations[0].status = 'paid'; db.tables.listings[0].status = 'reserved';
+  db.tables.company_members = [];
+  const api2 = routes(db);
+  assert.equal((await call(api2.my, { uid: MEMBER, body: { action: 'reservation-confirm', id: R } })).c, 403);
+});
+
+test('a reservation that is no longer open cannot be decided twice', async () => {
+  const db = fake(); db.tables.reservations[0].status = 'cancelled';
+  const api = routes(db);
+  assert.equal((await call(api.my, { uid: SELLER, body: { action: 'reservation-confirm', id: R } })).c, 400);
+});
+
+test('the expiry job frees the home and owes the buyer Pi, and running it twice changes nothing more', async () => {
+  const db = fake();
+  db.tables.listings[0].status = 'reserved';
+  db.tables.reservations[0].expires_at = new Date(Date.now() - 864e5).toISOString();
+  const { expireReservations } = require('../api/_jobs.js');
+  const first = await expireReservations(db);
+  assert.equal(first.expired, 1);
+  assert.equal(first.expired, 1);
+  assert.equal(db.tables.reservations[0].status, 'expired');
+  assert.equal(db.tables.listings[0].status, 'active');
+  assert.equal(db.tables.payments[0].status, 'refund_due');
+  const second = await expireReservations(db);
+  assert.equal(second.expired, 0, 'an expired reservation is not expired again');
+});
+
+test('the public list shows reserved homes, and available=1 leaves them out', async () => {
+  const db = fake();
+  db.tables.listings.push({ id: '33333333-3333-4333-8333-333333333333', owner_uid: SELLER, company_uid: null, status: 'reserved', title: 'Reserved Flat', city: 'Giza', price_pi: 20, photos: [], created_at: '2026-12-01T00:00:00Z' });
+  const api = routes(db);
+  const all = await call(api.listings, { method: 'GET' });
+  assert.equal(all.c, 200);
+  const available = await call(api.listings, { method: 'GET', query: { available: '1' } });
+  assert.equal(available.c, 200);
+  const seen = db.calls.filter(c => c.table === 'listings' && c.method === 'GET' && /status=/.test(c.query));
+  assert.ok(seen.some(c => /status=in\.\(active,reserved\)/.test(c.query)), 'the default list includes reserved');
+  assert.ok(seen.some(c => /status=eq\.active/.test(c.query)), 'available=1 asks only for active');
+});
+
+test('a buyer is told their Pi is coming back', async () => {
+  const db = fake();
+  db.tables.payments[0].status = 'refund_due';
+  const api = routes(db);
+  const r = await call(api.my, { method: 'GET', uid: BUYER, query: { what: 'reservations' } });
+  assert.equal(r.c, 200);
+  assert.equal(r.body.reservations[0].refund_pending, true);
+  assert.ok(r.body.reservations[0].expires_at, 'the buyer sees when it runs out');
+});

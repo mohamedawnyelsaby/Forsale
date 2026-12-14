@@ -148,6 +148,36 @@ drop trigger if exists admin_audit_no_change on admin_audit;
 create trigger admin_audit_no_change before update or delete on admin_audit
   for each row execute function admin_audit_immutable();
 
+-- Reservation lifecycle (SPEC B T1). A paid reservation locks the listing for RESERVATION_DAYS; exactly one
+-- reservation may be live for a listing at a time, and "live" means paid or confirmed, not just paid: the moment
+-- a reservation becomes confirmed it must still hold the listing, or a second payment could start.
+alter table listings drop constraint if exists listings_status_check;
+alter table listings add constraint listings_status_check
+  check (status in ('pending_payment','active','reserved','hidden','sold','deleted','flagged'));
+
+alter table reservations add column if not exists expires_at timestamptz;
+alter table reservations add column if not exists resolved_at timestamptz;
+alter table reservations drop constraint if exists reservations_status_check;
+alter table reservations add constraint reservations_status_check
+  check (status in ('paid','confirmed','cancelled','expired','refunded'));
+-- A database that predates this rule may already hold two live reservations for one listing. Nothing is deleted:
+-- the oldest one keeps the listing and the others are marked expired, with a reason, so the index below can exist.
+-- Deterministic: oldest by created_at, ties broken by id.
+update reservations r set status = 'expired', resolved_at = coalesce(r.resolved_at, now())
+ where r.status in ('paid','confirmed')
+   and exists (
+     select 1 from reservations o
+      where o.listing_id = r.listing_id and o.status in ('paid','confirmed')
+        and (o.created_at, o.id) < (r.created_at, r.id)
+   );
+create unique index if not exists reservations_one_live_per_listing
+  on reservations (listing_id) where status in ('paid','confirmed');
+
+alter table payments add column if not exists refund_note text;
+alter table payments drop constraint if exists payments_status_check;
+alter table payments add constraint payments_status_check
+  check (status in ('approved','completed','cancelled','unapplied','refund_due','refunded'));
+
 -- The shared rate limiter (api/_limit.js). One row per key per window, bumped by an atomic upsert, so the limit
 -- holds across serverless instances instead of resetting with each one.
 create table if not exists rate_hits (

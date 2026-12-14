@@ -32,6 +32,18 @@ async function cleanup() {
     console.error('DATABASE_URL is not set. Nothing to check.');
     process.exit(2);
   }
+  await check('the database itself allows one live reservation per listing', async () => {
+    // The index, not the application, is what makes "one live reservation" true under a race. It has to cover
+    // 'confirmed' as well as 'paid': a confirmed reservation still holds the home, and an index that stopped at
+    // 'paid' would let a second payment start the moment the seller confirmed.
+    const rows = await db.raw("select indexdef from pg_indexes where indexname = 'reservations_one_live_per_listing'");
+    const def = rows.length ? String(rows[0].indexdef) : '';
+    if (!def) throw new Error('the partial unique index is missing');
+    if (!/'paid'/.test(def) || !/'confirmed'/.test(def)) throw new Error('the index does not cover every live state: ' + def);
+    if (!/UNIQUE/i.test(def)) throw new Error('the index is not unique');
+    return "unique, and covers 'paid' and 'confirmed'";
+  });
+
   await check('the shared rate limiter counts across instances', async () => {
     const { limit } = require('../api/_limit');
     const key = 'probe-limit-' + Date.now();

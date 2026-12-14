@@ -12,6 +12,7 @@
 //   POST /api/my {action:'role'}                 choose buyer / seller / company (changeable later)
 //   POST /api/my {action:'team-add'|'team-remove'}  the company holder manages its team
 //   POST /api/my {action:'admin-company-verify'|'admin-company-unverify', uid, note}  owner only
+//   POST /api/my {action:'reservation-confirm'|'reservation-release', id}  the seller of that listing
 //
 // This file is only the dispatcher: authentication, the method/what/action routing, and the error wrapping.
 // The work itself lives in the underscore modules beside it, so a later feature can grow here without a
@@ -20,10 +21,11 @@ const db = require('./_db');
 const { requireUser } = require('./_auth');
 const { wrap, httpErr } = require('./_util');
 const { reconcile } = require('./_pay');
+const { runLazy } = require('./_jobs');
 const { meView, setRole } = require('./_my_account');
 const { companyView, team } = require('./_my_company');
 const { listingsView } = require('./_my_listings');
-const { reservationsView } = require('./_my_reservations');
+const { reservationsView, reservationAction } = require('./_my_reservations');
 const { adminCompanies, verify, unverify } = require('./_my_admin');
 
 module.exports = wrap(async (req, res) => {
@@ -36,6 +38,7 @@ module.exports = wrap(async (req, res) => {
     if (what === 'me') return res.json(await meView(db, user));
     if (what === 'company') return res.json(await companyView(db, user));
     await reconcile(user.uid).catch(() => {}); // finish payments whose confirmation was interrupted
+    await runLazy(db).catch(() => {}); // a reservation whose week is up does not need a cron to be true
     if (what === 'listings') return res.json(await listingsView(db, user));
     if (what === 'reservations') return res.json(await reservationsView(db, user));
     if (what === 'admin-companies') return res.json(await adminCompanies(db, user));
@@ -46,6 +49,7 @@ module.exports = wrap(async (req, res) => {
     const action = String((req.body || {}).action || '');
     if (action === 'role') return res.json(await setRole(db, user, req.body || {}));
     if (action === 'team-add' || action === 'team-remove') return res.json(await team(db, user, req.body || {}));
+    if (action === 'reservation-confirm' || action === 'reservation-release') return res.json(await reservationAction(db, user, req.body || {}));
     if (action === 'admin-company-verify') return res.json(await verify(db, user, req.body || {}));
     if (action === 'admin-company-unverify') return res.json(await unverify(db, user, req.body || {}));
     throw httpErr(400, 'unknown action');

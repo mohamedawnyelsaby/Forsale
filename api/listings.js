@@ -60,8 +60,12 @@ module.exports = wrap(async (req, res) => {
       return res.json(pub(r));
     }
     const limit = Math.min(Math.max(Number(req.query && req.query.limit) || 60, 1), 100);
+    // A reserved home is still worth seeing: it is shown with a "Reserved" badge rather than hidden, and
+    // ?available=1 narrows the list to homes a buyer can actually reserve right now.
+    const onlyAvailable = String((req.query && req.query.available) || '') === '1';
+    const statusFilter = onlyAvailable ? 'status=eq.active' : 'status=in.(active,reserved)';
     // a demo fixture never reaches a visitor, even if someone flips its status: the filter is on the owner
-    const rows = await F.rows(db, `status=eq.active&${NOT_DEMO}&order=created_at.desc&limit=${limit}`);
+    const rows = await F.rows(db, `${statusFilter}&${NOT_DEMO}&order=created_at.desc&limit=${limit}`);
     res.setHeader('Cache-Control', 'public, s-maxage=20, stale-while-revalidate=60');
     return res.json({ listings: rows.map(pub) });
   }

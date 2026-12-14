@@ -59,8 +59,9 @@ async function rest(method, table, { query = '', body, prefer } = {}) {
   }
 }
 
-// Escape hatch for the two things db.rest() cannot express: scripts/db-check.js cleanup, and the atomic counter
-// in api/_limit.js (insert ... on conflict do update returning n). Nothing else. Values are always parameters.
+// Escape hatch for the three things db.rest() cannot express: scripts/db-check.js cleanup, the atomic counter in
+// api/_limit.js (insert ... on conflict do update returning n), and the one statement in api/_pay.js that moves a
+// listing and inserts its reservation together. Nothing else. Values are always parameters.
 async function raw(text, values) {
   if (!configured()) throw Object.assign(new Error('database not configured'), { status: 503 });
   return (await db().query(text, values)).rows;

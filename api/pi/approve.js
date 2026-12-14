@@ -59,6 +59,10 @@ module.exports = wrap(async (req, res) => {
     if (l.owner_uid === uid) throw httpErr(400, 'you cannot reserve your own listing');
     const dup = await db.rest('GET', 'reservations', { query: `listing_id=eq.${lid}&buyer_uid=eq.${enc(uid)}&select=id` });
     if (dup.length) throw httpErr(400, 'you already reserved this listing');
+    // One live reservation per listing. Checked here, before Pi's approve call, so the buyer sees the refusal in
+    // the payment sheet and no Pi moves. The partial unique index in the database is the backstop for the race.
+    const live = await db.rest('GET', 'reservations', { query: `listing_id=eq.${lid}&status=in.(paid,confirmed)&select=id&limit=1` });
+    if (live.length) throw httpErr(400, 'this listing is already reserved by someone else');
     kind = 'reservation'; ref = l.id;
   } else throw httpErr(400, 'unknown payment type');
 

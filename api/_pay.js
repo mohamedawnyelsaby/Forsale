@@ -3,6 +3,9 @@ const { piFetch, piKey } = require('./_pi');
 const db = require('./_db');
 const { enc } = require('./_util');
 
+// A paid reservation locks the listing for this many days (SPEC B T1). One number, named, in one place.
+const RESERVATION_DAYS = Number(process.env.RESERVATION_DAYS) > 0 ? Number(process.env.RESERVATION_DAYS) : 7;
+
 /* The preview stand-in for a payment. It exists so the demo can be watched end to end without Pi, and it is
    fenced three ways: Vercel must report the preview environment, the caller's session must be one of the demo
    accounts, and the payment id must carry the demo prefix. Anywhere else - production, a laptop, a test - the
@@ -30,6 +33,17 @@ async function unapplied(led, reason) {
   return { applied: false, reason };
 }
 
+// Money Pi has taken for something this server could not deliver, and which needs the owner to send Pi back by
+// hand. Not 'unapplied': that state means "try again later", and this one means "a human owes this person Pi".
+async function refundDue(dbi, led, reason) {
+  await dbi.rest('PATCH', 'payments', {
+    query: `pi_payment_id=eq.${enc(led.pi_payment_id)}`,
+    body: { status: 'refund_due', note: String(reason).slice(0, 300), refund_note: String(reason).slice(0, 300) }
+  }).catch(() => {});
+  console.error('[pay] refund due:', led.pi_payment_id, reason);   // never keys, never the txid
+  return { applied: false, reason, refund_due: true };
+}
+
 // A completed payment becomes: a published listing (listing fee) or a reservation row.
 // The effect lands first and is verified; only then is the payment marked completed. If the effect does not
 // land, the payment is left 'unapplied' with the reason, so nothing is ever marked completed that delivered nothing.
@@ -46,13 +60,32 @@ async function applyEffects(led, txid) {
     if (!led.listing_ref) return unapplied(led, 'this payment has no listing attached to it');
     if (String(led.listing_ref).startsWith('sample:')) return unapplied(led, 'sample listings are not real properties, so no reservation can exist for this payment');
     await db.rest('POST', 'profiles', { body: { pi_uid: led.uid }, prefer: 'resolution=ignore-duplicates' });
-    // ignore-duplicates keeps a retry safe; return=representation is how we tell a real insert from a duplicate
-    // (a lost race for the same listing and buyer answers with an empty list, not an error).
-    const made = await db.rest('POST', 'reservations', {
-      body: { listing_id: led.listing_ref, buyer_uid: led.uid, payment_id: led.pi_payment_id },
-      prefer: 'resolution=ignore-duplicates,return=representation'
-    });
-    if (!Array.isArray(made) || !made.length) return unapplied(led, 'this buyer already has a reservation for this listing, so a second one could not be recorded');
+    // One statement, one transaction: the listing only leaves 'active' if it still is active, and the reservation
+    // is inserted in the same breath. Two payments racing for the same home cannot both win, and a crash cannot
+    // leave a paid reservation sitting on a listing that is still advertised as available.
+    const expires = new Date(Date.now() + RESERVATION_DAYS * 864e5).toISOString();
+    let made;
+    try {
+      made = await db.raw(
+        `with locked as (
+           update listings set status = 'reserved', updated_at = $3
+            where id = $1 and status = 'active'
+            returning id
+         )
+         insert into reservations (listing_id, buyer_uid, payment_id, status, expires_at)
+         select $1, $2, $4, 'paid', $5 from locked
+         on conflict do nothing
+         returning id`,
+        [led.listing_ref, led.uid, now, led.pi_payment_id, expires]
+      );
+    } catch (e) {
+      return unapplied(led, 'the reservation could not be recorded: ' + String(e.message || e).slice(0, 120));
+    }
+    if (!Array.isArray(made) || !made.length) {
+      // Either this buyer already holds it (a retry) or someone else got there first. Either way Pi has the money
+      // and the reservation did not land, so it is the owner's to settle by hand.
+      return refundDue(led, 'the listing was no longer available when this payment landed, so the reservation could not be recorded');
+    }
   } else {
     return unapplied(led, 'unknown payment kind');
   }
@@ -75,4 +108,4 @@ async function reconcile(uid) {
     else if (p.status.cancelled || p.status.user_cancelled) await db.rest('PATCH', 'payments', { query: `pi_payment_id=eq.${enc(led.pi_payment_id)}`, body: { status: 'cancelled' } });
   }
 }
-module.exports = { piPayment, demoMode, isDemoPayment, applyEffects, reconcile };
+module.exports = { piPayment, demoMode, isDemoPayment, applyEffects, reconcile, refundDue, RESERVATION_DAYS };
