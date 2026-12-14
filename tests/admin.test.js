@@ -46,6 +46,21 @@ function fake({ failAudit = false, noBadgeColumns = false } = {}) {
     if (method === 'PATCH') { const out = rows.filter(r => match(r, filters)); out.forEach(r => Object.assign(r, body)); return rep ? out : undefined; }
     throw new Error('unsupported ' + method);
   };
+  // db.raw, for the counts: the console asks the database to group and count, so the fake answers each shape.
+  const rawCalls = [];
+  const raw = async (text, values = []) => {
+    rawCalls.push({ text, values });
+    const t = String(text);
+    if (/from profiles/.test(t)) return [{ day: '2026-12-14', n: 2 }];
+    if (/from listings where created_at/.test(t)) return [{ day: '2026-12-14', n: 1 }];
+    if (/from payments where created_at/.test(t)) return [{ status: 'completed', n: 3 }, { status: 'refund_due', n: 1 }];
+    if (/from reservations where created_at/.test(t)) return [{ status: 'paid', n: 2 }];
+    if (/status = 'flagged'/.test(t)) return [{ n: 4 }];
+    if (/status in \('unapplied','refund_due'\)/.test(t)) return [{ n: 5 }];
+    if (/from events/.test(t)) return [{ day: '2026-12-14', name: 'view', n: 6 }];
+    return [];
+  };
+
   // A transaction, simulated the way Postgres behaves: if the callback throws, every table is exactly as it was.
   // The console's mutations run inside one, so this is what proves a failed audit row leaves nothing behind.
   const snapshot = () => JSON.parse(JSON.stringify(tables));
@@ -59,7 +74,7 @@ function fake({ failAudit = false, noBadgeColumns = false } = {}) {
       throw e;
     }
   };
-  return { configured: () => true, rest, tx, calls, tables };
+  return { configured: () => true, rest, tx, raw, calls, rawCalls, tables };
 }
 
 function routes(db) {
@@ -257,14 +272,39 @@ test('marking a refund sent records it, and only for a payment that is waiting',
   assert.equal(again.c, 400, 'a completed refund is not refunded twice');
 });
 
-test('the overview counts what happened, per day, from real rows', async () => {
+test('the overview counts in the database, and every number is labelled', async () => {
   const db = withFlagged(); const api = routes(db);
   const r = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-overview' } });
   assert.equal(r.c, 200);
-  assert.ok(Array.isArray(r.body.signups));
-  assert.ok(r.body.counts.length >= 1);
-  const today = r.body.counts[0];
-  assert.ok(today.day && typeof today.listings === 'number' && typeof today.payments === 'number');
+  const b = r.body;
+  assert.equal(b.days, 14, 'the window is stated');
+  assert.equal(b.totals.accounts, 2);
+  assert.equal(b.totals.listings, 1);
+  assert.equal(b.payments_by_status.completed, 3);
+  assert.equal(b.payments_by_status.refund_due, 1);
+  assert.equal(b.reservations_by_status.paid, 2);
+  assert.equal(b.flagged_open, 4);
+  assert.equal(b.refunds_due, 5);
+  assert.deepEqual(b.per_day, [{ day: '2026-12-14', accounts: 2, listings: 1 }], 'the daily rows carry their labels');
+
+  // counted by the database: every query groups and counts, none of them reads rows to count them here
+  assert.equal(db.rawCalls.length, 6, 'six counts, six statements');
+  for (const c of db.rawCalls) assert.match(c.text, /group by|count\(\*\)/i, 'a count is not a read: ' + c.text.slice(0, 60));
+  const wide = db.calls.filter(c => c.method === 'GET' && /limit=500/.test(c.query || ''));
+  assert.equal(wide.length, 0, 'nothing reads five hundred rows to count them in JavaScript');
+});
+
+test('the funnel is one grouped query, not twenty thousand rows', async () => {
+  const db = withFlagged(); const api = routes(db);
+  const r = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-funnel' } });
+  assert.equal(r.c, 200);
+  assert.deepEqual(r.body.days, ['2026-12-14']);
+  assert.equal(r.body.counts['2026-12-14'].view, 6);
+  assert.equal(r.body.total, 6);
+  assert.equal(db.rawCalls.length, 1);
+  assert.match(db.rawCalls[0].text, /from events[\s\S]*group by/);
+  assert.equal(db.rawCalls[0].values.length, 1, 'and the window is a bound parameter');
+  assert.equal(db.calls.filter(c => c.method === 'GET' && c.table === 'events').length, 0, 'no event rows are read');
 });
 
 /* ---------- the photo-duplicate queue (SPEC B T7) ---------- */

@@ -30,7 +30,15 @@ function fake() {
   };
   // the shared limiter is exercised in its own tests; here it always allows, and one test flips it to refuse
   const state = { allow: true };
-  const raw = async () => {
+  const raw = async (text, values = []) => {
+    // the funnel is one grouped query now: this groups what was stored the way the database would
+    if (/from events/.test(String(text))) {
+      const since = String((values && values[0]) || '');
+      const rows = (tables.events || []).filter(e => !since || String(e.day) >= since);
+      const counts = new Map();
+      for (const e of rows) { const k = e.day + '\u0000' + e.name; counts.set(k, (counts.get(k) || 0) + 1); }
+      return [...counts.entries()].map(([k, n]) => { const [day, name] = k.split('\u0000'); return { day, name, n }; });
+    }
     if (!state.allow) return [{ n: 999 }];
     return [{ n: 1 }];
   };

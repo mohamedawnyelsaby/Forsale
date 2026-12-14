@@ -32,7 +32,8 @@ function page(admin, companies) {
       else if (u.includes('what=admin-review')) body = { listings: review };
       else if (u.includes('what=admin-flagged')) body = { listings: [] };
       else if (u.includes('what=admin-payments')) body = { payments: [] };
-      else if (u.includes('what=admin-overview')) body = { signups: [], counts: [] };
+      else if (u.includes('what=admin-overview')) body = { days: 14, totals: { accounts: 7, listings: 3, payments: 4, reservations: 2 }, payments_by_status: { completed: 3, refund_due: 1 }, reservations_by_status: { paid: 2 }, flagged_open: 1, refunds_due: 1, per_day: [{ day: '2026-12-14', accounts: 2, listings: 1 }] };
+      else if (u.includes('what=admin-funnel')) body = { days: ['2026-12-14'], names: ['view'], counts: { '2026-12-14': { view: 6 } }, total: 6 };
       return { ok: true, json: async () => body, text: async () => JSON.stringify(body) };
     };
     w.Pi = { init() {}, authenticate: async () => ({ accessToken: 'pi-access-0123456789', user: { username: 'tester' } }), createPayment() {} };
@@ -166,4 +167,16 @@ test('the console is reachable from the account sheet only for an admin', async 
     const entry = w.document.querySelector('#aAdmin');
     assert.equal(Boolean(entry), admin, admin ? 'an admin sees the way in' : 'a plain account does not');
   }
+});
+
+test('the overview is labelled counts, not a row of numbers without a key', async () => {
+  const w = page(true, []);
+  await wait(150); await open(w, 'overview');
+  const t = view(w);
+  assert.match(t, /The last 14 days/, 'the window is stated');
+  for (const label of ['New accounts', 'New listings', 'Payments by status', 'Reservations by status', 'Flagged listings open', 'Refunds due', 'Per day']) {
+    assert.ok(t.includes(label), 'the count is labelled: ' + label);
+  }
+  assert.doesNotMatch(t, /\d + \+ \d + \+ \d/, 'the unlabelled "a + b + c" row is gone');
+  assert.match(t, /completed 3/, 'a payment status carries its own name');
 });

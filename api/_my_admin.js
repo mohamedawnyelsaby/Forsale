@@ -204,23 +204,47 @@ async function adminPayments(db, user) {
   };
 }
 
-// Who has joined recently, and how much happened per day. Counted in the server, from bounded reads.
+/* Overview: the last fourteen days, counted by the database.
+   Every number here is a GROUP BY with one bound parameter, so the cost is the same whether the platform has ten rows
+   or a hundred thousand, and the owner reads labelled counts instead of a row of "a + b + c" that means nothing
+   without a key. Nothing is read into this process and counted here: a read of five hundred rows counted in
+   JavaScript is a number that quietly stops being true the day there are five hundred and one. */
+const OVERVIEW_DAYS = 14;
+const sinceIso = () => new Date(Date.now() - (OVERVIEW_DAYS - 1) * 864e5).toISOString();
+const byDay = (rows, key = 'n') => Object.fromEntries((rows || []).map(r => [String(r.day), Number(r[key]) || 0]));
+const byStatus = rows => Object.fromEntries((rows || []).map(r => [String(r.status || r.name), Number(r.n) || 0]));
+const total = rows => (rows && rows[0] ? Number(rows[0].n) || 0 : 0);
+
 async function adminOverview(db, user) {
   await requireAdmin(db, user);
-  const [signups, listings, payments] = await Promise.all([
-    db.rest('GET', 'profiles', { query: 'select=pi_uid,username,account_role,created_at&order=created_at.desc&limit=50' }).catch(() => []),
-    db.rest('GET', 'listings', { query: 'select=id,status,created_at&order=created_at.desc&limit=500' }).catch(() => []),
-    db.rest('GET', 'payments', { query: 'select=pi_payment_id,status,created_at&order=created_at.desc&limit=500' }).catch(() => [])
+  const since = sinceIso();
+  const q = (text, values = [since]) => db.raw(text, values).catch(() => []);
+  const [accounts, listings, payments, reservations, flagged, owed] = await Promise.all([
+    q(`select created_at::date as day, count(*)::int as n from profiles where created_at >= $1 group by 1 order by 1`),
+    q(`select created_at::date as day, count(*)::int as n from listings where created_at >= $1 group by 1 order by 1`),
+    q(`select status, count(*)::int as n from payments where created_at >= $1 group by 1`),
+    q(`select status, count(*)::int as n from reservations where created_at >= $1 group by 1`),
+    q(`select count(*)::int as n from listings where status = 'flagged'`, []),
+    q(`select count(*)::int as n from payments where status in ('unapplied','refund_due')`, [])
   ]);
-  const day = iso => String(iso || '').slice(0, 10);
-  const days = new Map();
-  const bump = (d, k) => { if (!d) return; const row = days.get(d) || { day: d, signups: 0, listings: 0, payments: 0 }; row[k]++; days.set(d, row); };
-  signups.forEach(p => bump(day(p.created_at), 'signups'));
-  listings.forEach(l => bump(day(l.created_at), 'listings'));
-  payments.forEach(p => bump(day(p.created_at), 'payments'));
+  const newAccounts = byDay(accounts), newListings = byDay(listings);
+  const days = [...new Set([...Object.keys(newAccounts), ...Object.keys(newListings)])].sort();
+  const paymentsByStatus = byStatus(payments), reservationsByStatus = byStatus(reservations);
   return {
-    signups,
-    counts: [...days.values()].sort((a, b) => b.day.localeCompare(a.day)).slice(0, 14)
+    days: OVERVIEW_DAYS,
+    new_accounts: newAccounts,
+    new_listings: newListings,
+    payments_by_status: paymentsByStatus,
+    reservations_by_status: reservationsByStatus,
+    flagged_open: total(flagged),
+    refunds_due: total(owed),
+    totals: {
+      accounts: Object.values(newAccounts).reduce((a, b) => a + b, 0),
+      listings: Object.values(newListings).reduce((a, b) => a + b, 0),
+      payments: Object.values(paymentsByStatus).reduce((a, b) => a + b, 0),
+      reservations: Object.values(reservationsByStatus).reduce((a, b) => a + b, 0)
+    },
+    per_day: days.map(day => ({ day, accounts: newAccounts[day] || 0, listings: newListings[day] || 0 }))
   };
 }
 
@@ -336,18 +360,23 @@ const suspendUser = (db, user, b) => setSuspended(db, user, b, true);
 const unsuspendUser = (db, user, b) => setSuspended(db, user, b, false);
 
 // what=admin-funnel: a daily table of counts, and nothing else. No uid_hash, no listing id and no per-person row
-// leaves this function: the owner sees how many of each thing happened on each day, never who did it.
+// leaves this function: the owner sees how many of each thing happened on each day, never who did it. Counted by the
+// database with one bound parameter, so the page costs the same on a quiet day and a busy one.
 async function funnel(db, user) {
   await requireAdmin(db, user);
-  const since = new Date(Date.now() - 13 * 864e5).toISOString().slice(0, 10);
-  const rows = await db.rest('GET', 'events', { query: `day=gte.${enc(since)}&select=day,name&limit=20000` }).catch(() => []);
+  const since = new Date(Date.now() - (OVERVIEW_DAYS - 1) * 864e5).toISOString().slice(0, 10);
+  const rows = await db.raw(
+    `select day::text as day, name, count(*)::int as n from events where day >= $1::date group by 1, 2 order by 1, 2`,
+    [since]
+  ).catch(() => []);
   const counts = {}, names = new Set(), days = new Set();
+  let all = 0;
   for (const r of rows) {
-    const d = String(r.day), n = String(r.name);
-    days.add(d); names.add(n);
-    (counts[d] = counts[d] || {})[n] = (counts[d][n] || 0) + 1;
+    const d = String(r.day), n = String(r.name), c = Number(r.n) || 0;
+    days.add(d); names.add(n); all += c;
+    (counts[d] = counts[d] || {})[n] = c;
   }
-  return { days: [...days].sort(), names: [...names].sort(), counts, total: rows.length };
+  return { days: [...days].sort(), names: [...names].sort(), counts, total: all };
 }
 
 module.exports = { funnel,
