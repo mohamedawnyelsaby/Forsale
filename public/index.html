@@ -202,6 +202,7 @@ section{scroll-margin-top:76px}.chat{scroll-margin-top:86px}
 .favbar{display:flex;gap:10px;align-items:center;color:var(--gold);font-weight:700}.favbar button{background:var(--sec);color:var(--ink);border-radius:999px;padding:6px 12px;font-weight:600;font-size:13px}
 .pc{position:absolute;bottom:12px;inset-inline-end:12px;background:#000b;color:#fff;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700}
 .ncb{margin-inline-start:auto;background:var(--sec);color:var(--ink);border-radius:999px;padding:7px 14px;font-size:13px;font-weight:700;border:1px solid var(--line)}
+@media (pointer:coarse),(max-width:600px){.ncb{min-height:44px;min-width:44px;padding:10px 16px;display:inline-flex;align-items:center;justify-content:center}}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px;border-radius:8px}
 .skip{position:absolute;inset-inline-start:-999px;top:8px;z-index:300;background:var(--surf);color:var(--ink);padding:10px 16px;border-radius:12px;font-weight:700}.skip:focus{inset-inline-start:12px}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
@@ -937,7 +938,7 @@ function loadLeaflet(){
  });
  return leafletP;
 }
-function tiles(map){return LEAF.tileLayer(TILES,{maxZoom:19,attribution:TILE_ATTR}).addTo(map)}
+function tiles(map,onFail){const lyr=LEAF.tileLayer(TILES,{maxZoom:19,attribution:TILE_ATTR});let failed=false;lyr.on('tileerror',()=>{if(failed)return;failed=true;if(onFail)onFail()});return lyr.addTo(map)}
 const lastPoint=()=>{try{const v=JSON.parse(localStorage.getItem('fs-lastpoint')||'null');return Array.isArray(v)&&v.length===2&&isFinite(v[0])&&isFinite(v[1])?v:null}catch(e){return null}};
 const savePoint=(a,b)=>{try{localStorage.setItem('fs-lastpoint',JSON.stringify([a,b]))}catch(e){}};
 let pmap=null,pmark=null;
@@ -946,7 +947,7 @@ async function initPicker(){
  let L2;try{L2=await loadLeaflet()}catch(e){$('sGeoStat').textContent=T('geoFail');return}
  if(pmap){try{pmap.remove()}catch(e){}pmap=null;pmark=null}
  pmap=L2.map(box,{scrollWheelZoom:true});
- tiles(pmap);
+ tiles(pmap,()=>{const st=$('sGeoStat');if(st&&!st.textContent.trim())st.textContent=T('geoFail')});
  const put=(a,b)=>{ed.lat=a;ed.lng=b;savePoint(a,b);if(!pmark)pmark=L2.marker([a,b]).addTo(pmap);else pmark.setLatLng([a,b]);$('sGeoClear').hidden=false;$('sGeoStat').textContent=T('geoSet')+' · '+a.toFixed(5)+', '+b.toFixed(5)};
  pmap.on('click',e=>put(+e.latlng.lat.toFixed(6),+e.latlng.lng.toFixed(6)));
  if(ed.lat!=null&&ed.lng!=null){pmap.setView([ed.lat,ed.lng],14);put(ed.lat,ed.lng)}
@@ -1080,7 +1081,7 @@ $('saveSearch').onclick=()=>saveCurrentSearch();
 
 /* Account sheet */
 function openAcc(){
- $('accb').innerHTML=`<div style="display:flex;gap:14px;align-items:center"><div style="width:56px;height:56px;border-radius:50%;background:var(--acc);color:var(--accink);display:grid;place-items:center;font-size:24px;font-weight:800">${user?esc(user.username.charAt(0).toUpperCase()):'π'}</div><div><b style="font-size:19px">${user?'@'+esc(user.username):T('guest')}</b><div class="loc">${user?T('conn'):T('notconn')}</div></div></div>
+ $('accb').innerHTML=`<div style="display:flex;gap:14px;align-items:center"><div style="width:56px;height:56px;border-radius:50%;background:var(--acc);color:var(--accink);display:grid;place-items:center;font-size:24px;font-weight:800">${user?esc(user.username.charAt(0).toUpperCase()):'π'}</div><div><b style="font-size:19px">${user?'@'+esc(user.username):T('guest')}</b><div class="loc" style="margin-top:3px">${user?T('conn'):T('notconn')}</div></div></div>
  ${user?'':`<button class="btn" style="background:var(--btn);color:var(--btnink)" id="aLogin">π ${T('signin')}</button>`}
  ${CFG.demo&&!user?`<div class="dsec" style="margin:18px 0 6px;padding:0"><h2 style="font-size:18px">${esc(T('demoTitle'))}</h2></div><div class="rows"><button class="row" id="dBuyer"><span>🛒 ${esc(T('demoBuyer'))}</span><b>›</b></button><button class="row" id="dSeller"><span>🏷 ${esc(T('demoSeller'))}</span><b>›</b></button><button class="row" id="dCompany"><span>🏢 ${esc(T('demoCompany'))}</span><b>›</b></button></div><div class="note" style="margin:-6px 0 14px">${esc(T('demoNote'))}</div>`:''}
  <div class="rows"><button class="row" id="aSaved"><span>♥ ${T('saved')}</span><b>${favs.size}</b></button><button class="row" id="aSell"><span>🏷 ${T('sell')}</span><b>›</b></button>${CFG.db&&user?`<button class="row" id="aMine"><span>🏠 ${T('dash')}</span><b>${esc(roleShort())} ›</b></button><button class="row" id="aRole"><span><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20.4c.6-3.6 3.6-5.4 7.2-5.4s6.6 1.8 7.2 5.4"/></svg> ${T('roleLabel')}</span><b>${esc(roleShort())} ›</b></button>`:''}
