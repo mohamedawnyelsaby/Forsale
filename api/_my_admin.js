@@ -402,6 +402,77 @@ async function adminUsers(db, user, q) {
   };
 }
 
+/* what=admin-audit: the log, read only, fifty rows at a time.
+   Keyset pagination on (created_at, id) rather than an offset: an audit log is written to while it is read, and an
+   offset would skip a row or repeat one the moment something is appended between two pages. The cursor is opaque - it
+   is the pair, base64url-encoded - so a caller cannot invent one and page through rows they were not given, and it is
+   checked against the same shapes the query uses before it is bound.
+   Every row names the admin, the action, the target as a person or a listing when that can be resolved, the note and
+   the time. There is no edit and no delete anywhere: the table itself refuses both. */
+const AUDIT_PAGE = 50;
+const b64 = obj => Buffer.from(JSON.stringify(obj)).toString('base64url');
+const unb64 = s => { try { const o = JSON.parse(Buffer.from(String(s), 'base64url').toString('utf8')); return o && typeof o === 'object' ? o : null; } catch (e) { return null; } };
+const AUDIT_CURSOR = /^[A-Za-z0-9_-]{8,200}$/;
+
+async function adminAudit(db, user, q) {
+  await requireAdmin(db, user);
+  const action = String((q || {}).action || '').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
+  const target = String((q || {}).target || '').replace(/\s+/g, ' ').trim().slice(0, 80) || null;
+  const rawCursor = String((q || {}).cursor || '');
+  let cursor = null;
+  if (rawCursor) {
+    if (!AUDIT_CURSOR.test(rawCursor)) throw httpErr(400, 'invalid cursor');
+    const c = unb64(rawCursor);
+    if (!c || typeof c.c !== 'string' || typeof c.i !== 'string' || !UUID.test(c.i) || Number.isNaN(Date.parse(c.c))) throw httpErr(400, 'invalid cursor');
+    cursor = { c: c.c, i: c.i };
+  }
+  const values = [action, target];
+  let where = '($1::text is null or action = $1) and ($2::text is null or target = $2)';
+  if (cursor) {
+    values.push(cursor.c, cursor.i);
+    where += ` and (created_at, id) < ($3::timestamptz, $4::uuid)`;
+  }
+  values.push(AUDIT_PAGE + 1);
+  const rows = await db.raw(
+    `select id, admin_uid, action, target, note, created_at
+       from admin_audit
+      where ${where}
+      order by created_at desc, id desc
+      limit $${values.length}`,
+    values
+  );
+  const hasMore = rows.length > AUDIT_PAGE;
+  const page = hasMore ? rows.slice(0, AUDIT_PAGE) : rows;
+
+  // the labels: an admin's username, and a target that is a person or a listing rather than a bare id
+  const adminUids = [...new Set(page.map(r => String(r.admin_uid || '')).filter(Boolean))];
+  const targetIds = [...new Set(page.map(r => String(r.target || '')).filter(Boolean))];
+  const targetListingIds = targetIds.filter(t => UUID.test(t));
+  const [admins, people, listings] = await Promise.all([
+    adminUids.length ? db.rest('GET', 'profiles', { query: `pi_uid=in.(${adminUids.map(enc).join(',')})&select=pi_uid,username` }).catch(() => []) : [],
+    targetIds.length ? db.rest('GET', 'profiles', { query: `pi_uid=in.(${targetIds.map(enc).join(',')})&select=pi_uid,username` }).catch(() => []) : [],
+    targetListingIds.length ? db.rest('GET', 'listings', { query: `id=in.(${targetListingIds.join(',')})&select=id,title` }).catch(() => []) : []
+  ]);
+  const adminName = new Map(admins.map(p => [String(p.pi_uid), String(p.username || '')]));
+  const personName = new Map(people.map(p => [String(p.pi_uid), String(p.username || '')]));
+  const listingTitle = new Map(listings.map(l => [String(l.id), String(l.title || '')]));
+
+  const last = page[page.length - 1];
+  return {
+    rows: page.map(r => ({
+      id: r.id,
+      admin: adminName.get(String(r.admin_uid)) || String(r.admin_uid || ''),
+      action: r.action,
+      target: r.target || null,
+      target_kind: UUID.test(String(r.target || '')) && listingTitle.has(String(r.target)) ? 'listing' : (personName.has(String(r.target)) ? 'account' : null),
+      target_label: listingTitle.get(String(r.target)) || (personName.has(String(r.target)) ? '@' + personName.get(String(r.target)) : (r.target || '')),
+      note: r.note || null,
+      created_at: r.created_at
+    })),
+    next: hasMore && last ? b64({ c: String(last.created_at), i: String(last.id) }) : null
+  };
+}
+
 /* Suspension: an account that may read but not write.
    The three columns are one decision, so they are written together and cleared together. Suspending hides the
    account's active listings in the same transaction - the count goes into the audit note, because "how much did this
@@ -471,5 +542,5 @@ async function funnel(db, user) {
 
 module.exports = { funnel,
   adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded,
-  verify, unverify, suspendUser, unsuspendUser, adminUsers, requireAdmin, setVerified, setSuspended, NOTE_MIN, NOTE_MAX
+  verify, unverify, suspendUser, unsuspendUser, adminUsers, adminAudit, requireAdmin, setVerified, setSuspended, NOTE_MIN, NOTE_MAX
 };

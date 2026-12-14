@@ -61,6 +61,19 @@ function fake({ failAudit = false, noBadgeColumns = false } = {}) {
     if (/from reservations where buyer_uid/.test(t)) return [{ status: 'paid', n: 1 }];
     if (/from payments where uid/.test(t)) return [{ status: 'completed', n: 3 }];
     if (/from reports r join listings l/.test(t)) return [{ status: 'scam', n: 2 }];
+    // the audit log: filters, then keyset paging on (created_at, id) descending, then the limit
+    if (/from admin_audit/.test(t)) {
+      const lim = Number(values[values.length - 1]) || 50;
+      const [action, target] = values;
+      const hasCursor = values.length === 5;
+      const curC = hasCursor ? values[2] : null, curI = hasCursor ? values[3] : null;
+      let out = (tables.admin_audit || []).slice();
+      if (action) out = out.filter(r => r.action === action);
+      if (target) out = out.filter(r => r.target === target);
+      if (curC) out = out.filter(r => (r.created_at < curC) || (r.created_at === curC && String(r.id) < String(curI)));
+      out.sort((a, b) => (a.created_at === b.created_at ? (String(a.id) < String(b.id) ? 1 : -1) : (a.created_at < b.created_at ? 1 : -1)));
+      return out.slice(0, lim);
+    }
     if (/from profiles/.test(t)) return [{ day: '2026-12-14', n: 2 }];
     if (/from listings where created_at/.test(t)) return [{ day: '2026-12-14', n: 1 }];
     if (/from payments where created_at/.test(t)) return [{ status: 'completed', n: 3 }, { status: 'refund_due', n: 1 }];
@@ -465,4 +478,79 @@ test('the user views are admin only, and an unknown account is a 404', async () 
   const db = fake(); const api = routes(db);
   assert.equal((await call(api, { method: 'GET', uid: USER, query: { what: 'admin-users', q: 'nile' } })).c, 403);
   assert.equal((await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-users', uid: 'u-nobody-here' } })).c, 404);
+});
+
+/* ---------- T5 step 5: the audit log, read only, fifty at a time ---------- */
+const AUDIT_ROWS = n => Array.from({ length: n }, (_, i) => ({
+  id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+  admin_uid: ADMIN,
+  action: i % 3 === 0 ? 'user-suspend' : 'payment-refunded',
+  target: i % 3 === 0 ? CO : 'pay-' + i,
+  note: 'reason ' + i,
+  created_at: new Date(Date.UTC(2026, 11, 14, 0, 0, n - i)).toISOString()
+}));
+
+test('the audit log pages by cursor with no gap and no duplicate', async () => {
+  const db = fake();
+  db.tables.admin_audit = AUDIT_ROWS(120);
+  const api = routes(db);
+  const seen = [];
+  let cursor = null, pages = 0;
+  do {
+    const q = { what: 'admin-audit' };
+    if (cursor) q.cursor = cursor;
+    const r = await call(api, { method: 'GET', uid: ADMIN, query: q });
+    assert.equal(r.c, 200);
+    seen.push(...r.body.rows.map(x => x.id));
+    cursor = r.body.next;
+    pages++;
+    assert.ok(pages < 10, 'the paging terminates');
+  } while (cursor);
+  assert.equal(pages, 3, '50 + 50 + 20');
+  assert.equal(new Set(seen).size, 120, 'no duplicates');
+  assert.deepEqual(seen.slice().sort(), db.tables.admin_audit.map(r => r.id).sort(), 'and no gaps');
+});
+
+test('the cursor is opaque, and a made-up one is refused', async () => {
+  const db = fake();
+  db.tables.admin_audit = AUDIT_ROWS(60);
+  const api = routes(db);
+  const first = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-audit' } });
+  assert.ok(first.body.next);
+  assert.equal(first.body.next.includes('2026-'), false, 'the cursor does not expose the timestamp');
+  assert.match(first.body.next, /^[A-Za-z0-9_-]+$/);
+  for (const bad of ['not-a-cursor!!', Buffer.from('{"c":"x","i":"y"}').toString('base64url'), 'a']) {
+    const r = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-audit', cursor: bad } });
+    assert.equal(r.c, 400, 'a forged cursor is refused: ' + bad);
+  }
+});
+
+test('the audit log filters by action and by target, and names the admin and the target', async () => {
+  const db = withFlagged();
+  db.tables.admin_audit = AUDIT_ROWS(6);
+  db.tables.profiles.push({ pi_uid: ADMIN, username: 'owner', role: 'admin' });
+  db.tables.listings.push({ id: FLAGGED, title: 'Bad Flat', status: 'flagged' });
+  db.tables.admin_audit.push({ id: '00000000-0000-4000-8000-000000000999', admin_uid: ADMIN, action: 'listing-delete', target: FLAGGED, note: 'confirmed scam', created_at: '2026-12-14T00:00:00Z' });
+  const api = routes(db);
+  const only = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-audit', action: 'listing-delete' } });
+  assert.equal(only.body.rows.length, 1);
+  assert.equal(only.body.rows[0].target_kind, 'listing');
+  assert.equal(only.body.rows[0].target_label, 'Bad Flat', 'a listing target is named, not left as an id');
+  assert.equal(only.body.rows[0].admin, 'owner', 'the admin is named, not left as a uid');
+  const byTarget = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-audit', target: FLAGGED } });
+  assert.equal(byTarget.body.rows.length, 1);
+  const person = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-audit', action: 'user-suspend' } });
+  assert.equal(person.body.rows[0].target_kind, 'account');
+  assert.match(person.body.rows[0].target_label, /^@/);
+});
+
+test('the audit log is admin only and has no write path at all', async () => {
+  const db = withFlagged(); db.tables.admin_audit = AUDIT_ROWS(2);
+  const api = routes(db);
+  assert.equal((await call(api, { method: 'GET', uid: USER, query: { what: 'admin-audit' } })).c, 403);
+  for (const action of ['admin-audit-edit', 'admin-audit-delete', 'admin-audit']) {
+    const r = await call(api, { method: 'POST', uid: ADMIN, body: { action, id: '00000000-0000-4000-8000-000000000001' } });
+    assert.equal(r.c, 400, action + ' is not an action');
+  }
+  assert.equal(db.tables.admin_audit.length, 2, 'nothing was written');
 });

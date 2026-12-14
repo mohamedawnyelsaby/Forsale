@@ -10,6 +10,7 @@
 //   GET  /api/my?what=reservations  the buyer dashboard: my reservations
 //   GET  /api/my?what=admin-companies  the owner's console: every company and its badge (admin only)
 //   GET  /api/my?what=admin-users&q=|&uid=  the console: find an account, or one account's counts (admin only)
+//   GET  /api/my?what=admin-audit&cursor=&action=&target=  the console: the audit log, read only (admin only)
 //   GET  /api/my?what=threads          every conversation this person is part of, with unread counts
 //   GET  /api/my?what=messages&reservation_id=...  one thread
 //   POST /api/my {action:'role'}                 choose buyer / seller / company (changeable later)
@@ -35,7 +36,7 @@ const { companyView, team } = require('./_my_company');
 const { listingsView } = require('./_my_listings');
 const { reservationsView, reservationAction } = require('./_my_reservations');
 const { deleteAccount, exportData } = require('./_my_privacy');
-const { adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, verify, unverify, suspendUser, unsuspendUser, adminUsers, funnel } = require('./_my_admin');
+const { adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, verify, unverify, suspendUser, unsuspendUser, adminUsers, adminAudit, funnel } = require('./_my_admin');
 const { record: recordEvent } = require('./_events');
 const { threadsView, threadView, sendMessage, markRead } = require('./_my_messages');
 const { saveSearch, deleteSearch, alerts, seen } = require('./_my_alerts');
@@ -63,6 +64,7 @@ module.exports = wrap(async (req, res) => {
     if (what === 'admin-review') return res.json(await adminReview(db, user));
     if (what === 'admin-payments') return res.json(await adminPayments(db, user));
     if (what === 'admin-users') return res.json(await adminUsers(db, user, req.query || {}));
+    if (what === 'admin-audit') return res.json(await adminAudit(db, user, req.query || {}));
     if (what === 'admin-overview') return res.json(await adminOverview(db, user));
     if (what === 'export') return res.json(await exportData(db, user));
     if (what === 'alerts') return res.json(await alerts(db, user));

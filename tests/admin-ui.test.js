@@ -150,7 +150,7 @@ test('every tab is in the tab bar, in both languages', async () => {
   const w = page(true, []);
   await wait(150); await open(w, 'overview');
   const tabs = [...w.document.querySelectorAll('#adm [data-admtab]')].map(b => b.dataset.admtab);
-  assert.deepEqual(tabs, ['overview', 'reports', 'money', 'users', 'companies', 'funnel']);
+  assert.deepEqual(tabs, ['overview', 'reports', 'money', 'users', 'companies', 'audit', 'funnel']);
   const I = w.eval('I');
   for (const k of ['admConsole', 'admTab_overview', 'admTab_reports', 'admTab_money', 'admTab_companies', 'admTab_funnel', 'admTab_users', 'admTab_audit', 'admNo']) {
     assert.ok(I.en[k] && I.ar[k], k + ' is in both languages');
@@ -268,4 +268,32 @@ test('the users tab searches, opens one account, and offers suspend with a note'
   suspend.click(); await wait(80);
   assert.equal(posted, 0, 'nothing was sent without a reason');
   assert.match(d.getElementById('toast').textContent, /reason|reviewed|note/i, 'and the page says why');
+});
+
+test('the audit tab reads the log, pages with the cursor the server gave it, and offers no edit', async () => {
+  const w = page(true, []);
+  await wait(150);
+  const base = w.fetch;
+  const row = (i) => ({ id: `00000000-0000-4000-8000-00000000000${i}`, admin: 'owner', action: 'payment-refunded', target: 'pay-' + i, target_kind: null, target_label: 'pay-' + i, note: 'sent back ' + i, created_at: '2026-12-14T00:00:00Z' });
+  w.fetch = async (u, o) => {
+    const p = String(u);
+    if (!p.includes('what=admin-audit')) return base(u, o);
+    const b = p.includes('cursor=')
+      ? { rows: [row(3)], next: null }
+      : { rows: [row(1), row(2)], next: 'eyJjIjoiMjAyNi0xMi0xNCIsImkiOiJ4In0' };
+    return { ok: true, json: async () => b, text: async () => JSON.stringify(b) };
+  };
+  await open(w, 'audit');
+  const d = w.document;
+  let t = view(w);
+  assert.match(t, /refund recorded/, 'the action is a human label, not a raw key');
+  assert.match(t, /sent back 1/, 'with its note');
+  assert.doesNotMatch(t, /edit|delete/i, 'there is no edit or delete anywhere in the log');
+  const more = d.querySelector('#adm [data-aact="audit-more"]');
+  assert.ok(more, 'a load-more control while there is more');
+  assert.equal(more.dataset.cursor, 'eyJjIjoiMjAyNi0xMi0xNCIsImkiOiJ4In0', 'the page hands back exactly the cursor it was given');
+  more.click(); await wait(200);
+  t = view(w);
+  assert.match(t, /sent back 1/); assert.match(t, /sent back 3/, 'the next page is appended');
+  assert.equal(d.querySelector('#adm [data-aact="audit-more"]'), null, 'and the control goes away at the end');
 });
