@@ -87,6 +87,50 @@ function clean(b, uid, partial) {
   return o;
 }
 
+/* The seller's record, said neutrally: the month they joined, and how many reservations on their listings were
+   confirmed versus released or expired. Two facts, no verdict: the page never says "good" or "bad", and below three
+   resolved reservations the counts are not shown at all, because two is not a record, it is a coincidence.
+   One parameterized aggregate, cached for a minute per seller, no uid in the payload and no buyer information in it.
+   Demo accounts are excluded in both directions: their fixtures are not evidence about anyone. */
+const TRUST_TTL_MS = 60e3;
+const TRUST_MIN_RESOLVED = 3;
+const trustCache = new Map();
+const trustKey = r => (r.company_uid ? 'c:' + r.company_uid : 'u:' + r.owner_uid);
+
+async function sellerTrust(db, row) {
+  const key = trustKey(row);
+  const hit = trustCache.get(key);
+  if (hit && Date.now() - hit.at < TRUST_TTL_MS) return hit.value;
+  const column = row.company_uid ? 'company_uid' : 'owner_uid';
+  const uid = String(row.company_uid || row.owner_uid || '');
+  if (!uid) return null;
+  const [counts, profile] = await Promise.all([
+    db.raw(
+      `select count(*) filter (where r.status in ('confirmed','cancelled','expired'))::int as resolved,
+              count(*) filter (where r.status = 'confirmed')::int as confirmed,
+              count(*) filter (where r.status in ('cancelled','expired'))::int as released
+         from reservations r
+         join listings l on l.id = r.listing_id
+        where l.${column} = $1
+          and l.owner_uid <> all($2::text[])
+          and r.buyer_uid <> all($2::text[])`,
+      [uid, DEMO_UIDS]
+    ).catch(() => []),
+    db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=created_at` }).catch(() => [])
+  ]);
+  const c = (counts && counts[0]) || {};
+  const resolved = Number(c.resolved) || 0;
+  const since = profile && profile[0] && profile[0].created_at ? String(profile[0].created_at).slice(0, 7) : null;
+  const value = {
+    member_since: since,
+    confirmed: resolved >= TRUST_MIN_RESOLVED ? Number(c.confirmed) || 0 : null,
+    released: resolved >= TRUST_MIN_RESOLVED ? Number(c.released) || 0 : null
+  };
+  trustCache.set(key, { at: Date.now(), value });
+  if (trustCache.size > 500) trustCache.clear();   // a bound, not a leak
+  return value;
+}
+
 const TRANSITIONS = { hidden: ['active', 'hidden'], active: ['hidden', 'active'], sold: ['active', 'hidden'], deleted: ['pending_payment', 'active', 'hidden', 'sold', 'flagged'] };
 
 module.exports = wrap(async (req, res) => {
@@ -122,7 +166,8 @@ module.exports = wrap(async (req, res) => {
       if ((r.status !== 'active' || DEMO_UIDS.includes(String(r.owner_uid))) && !mine) throw httpErr(404, 'not found');
       // defense in depth: even if a suspended seller's listing still says 'active', it is not on offer
       if (r.status === 'active' && !mine && await isSuspended(r.owner_uid)) throw httpErr(404, 'not found');
-      return res.json(pub(r, mine));
+      const trust = await sellerTrust(db, r).catch(() => null);
+      return res.json({ ...pub(r, mine), seller_trust: trust });
     }
     // Search, filters and keyset pagination live in api/_search.js: a search needs row-value comparisons and a
     // generated tsvector, which the translator cannot express, so that module is one of the two allowed users of
