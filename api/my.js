@@ -9,6 +9,8 @@
 //   GET  /api/my?what=listings      the seller dashboard: my listings and who reserved each
 //   GET  /api/my?what=reservations  the buyer dashboard: my reservations
 //   GET  /api/my?what=admin-companies  the owner's console: every company and its badge (admin only)
+//   GET  /api/my?what=threads          every conversation this person is part of, with unread counts
+//   GET  /api/my?what=messages&reservation_id=...  one thread
 //   POST /api/my {action:'role'}                 choose buyer / seller / company (changeable later)
 //   POST /api/my {action:'team-add'|'team-remove'}  the company holder manages its team
 //   POST /api/my {action:'admin-company-verify'|'admin-company-unverify', uid, note}  owner only
@@ -27,6 +29,7 @@ const { companyView, team } = require('./_my_company');
 const { listingsView } = require('./_my_listings');
 const { reservationsView, reservationAction } = require('./_my_reservations');
 const { adminCompanies, verify, unverify } = require('./_my_admin');
+const { threadsView, threadView, sendMessage, markRead } = require('./_my_messages');
 
 module.exports = wrap(async (req, res) => {
   if (!db.configured()) throw httpErr(503, 'database not configured');
@@ -42,6 +45,8 @@ module.exports = wrap(async (req, res) => {
     if (what === 'listings') return res.json(await listingsView(db, user));
     if (what === 'reservations') return res.json(await reservationsView(db, user));
     if (what === 'admin-companies') return res.json(await adminCompanies(db, user));
+    if (what === 'threads') return res.json(await threadsView(db, user));
+    if (what === 'messages') return res.json(await threadView(db, user, (req.query || {}).reservation_id));
     throw httpErr(400, 'unknown view');
   }
 
@@ -49,6 +54,8 @@ module.exports = wrap(async (req, res) => {
     const action = String((req.body || {}).action || '');
     if (action === 'role') return res.json(await setRole(db, user, req.body || {}));
     if (action === 'team-add' || action === 'team-remove') return res.json(await team(db, user, req.body || {}));
+    if (action === 'message-send') return res.json(await sendMessage(db, user, req.body || {}));
+    if (action === 'messages-seen') return res.json(await markRead(db, user, req.body || {}));
     if (action === 'reservation-confirm' || action === 'reservation-release') return res.json(await reservationAction(db, user, req.body || {}));
     if (action === 'admin-company-verify') return res.json(await verify(db, user, req.body || {}));
     if (action === 'admin-company-unverify') return res.json(await unverify(db, user, req.body || {}));

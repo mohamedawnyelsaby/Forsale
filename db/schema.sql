@@ -9,6 +9,10 @@
 --
 -- The statements that only make sense on Supabase (row level security, the storage bucket row) live in
 -- db/supabase-optional.sql and are not part of this file.
+--
+-- One caveat about the Neon SQL editor: it splits a script on semicolons, which breaks a `do $$ ... $$` block. This
+-- file keeps its single such block at the very end, and the rest of it runs cleanly either way. To apply the block,
+-- select it on its own and run it, or run the whole file with psql.
 create extension if not exists pgcrypto;
 
 create table if not exists profiles (
@@ -160,28 +164,6 @@ alter table reservations add column if not exists resolved_at timestamptz;
 alter table reservations drop constraint if exists reservations_status_check;
 alter table reservations add constraint reservations_status_check
   check (status in ('paid','confirmed','cancelled','expired','refunded'));
--- A database that predates this rule may already hold two live reservations for one listing, which would stop the
--- unique index below from being created. Nothing is deleted: the oldest reservation keeps the listing and the
--- others are marked expired so a human can refund them. Deterministic: oldest by created_at, ties broken by id.
--- It prints what it did, and on a database with nothing to fix it prints that instead, so running this file twice
--- is provably a no-op the second time.
-do $$
-declare changed int;
-begin
-  update reservations r set status = 'expired', resolved_at = coalesce(r.resolved_at, now())
-   where r.status in ('paid','confirmed')
-     and exists (
-       select 1 from reservations o
-        where o.listing_id = r.listing_id and o.status in ('paid','confirmed')
-          and (o.created_at, o.id) < (r.created_at, r.id)
-     );
-  get diagnostics changed = row_count;
-  if changed > 0 then
-    raise notice 'reservations: % duplicate live reservation(s) marked expired so the one-live index could be created; refund them by hand', changed;
-  else
-    raise notice 'reservations: no duplicate live reservations, nothing changed';
-  end if;
-end $$;
 create unique index if not exists reservations_one_live_per_listing
   on reservations (listing_id) where status in ('paid','confirmed');
 
@@ -189,6 +171,25 @@ alter table payments add column if not exists refund_note text;
 alter table payments drop constraint if exists payments_status_check;
 alter table payments add constraint payments_status_check
   check (status in ('approved','completed','cancelled','unapplied','refund_due','refunded'));
+
+-- Messaging between a buyer and the people who manage the listing, one thread per reservation (SPEC B T3).
+-- A message is plain text, never markup: the client escapes it on the way out, and nothing here stores HTML.
+create table if not exists messages (
+  id             uuid primary key default gen_random_uuid(),
+  reservation_id uuid not null references reservations(id) on delete cascade,
+  sender_uid     text not null,
+  body           text not null check (char_length(body) between 1 and 1000),
+  created_at     timestamptz not null default now()
+);
+create index if not exists messages_thread on messages (reservation_id, created_at);
+
+-- Where each participant has read up to, so an unread count is a comparison and not a second query per thread.
+create table if not exists reservation_reads (
+  reservation_id uuid not null references reservations(id) on delete cascade,
+  uid            text not null,
+  last_read_at   timestamptz not null default now(),
+  primary key (reservation_id, uid)
+);
 
 -- The shared rate limiter (api/_limit.js). One row per key per window, bumped by an atomic upsert, so the limit
 -- holds across serverless instances instead of resetting with each one.
@@ -214,5 +215,29 @@ begin
     grant usage on schema public to forsale_app;
     grant select, insert, update, delete on all tables in schema public to forsale_app;
     grant usage, select on all sequences in schema public to forsale_app;
+  end if;
+end $$;
+
+/* ---------- One-time clean-up, run this block on its own ----------
+-- A database that predates this rule may already hold two live reservations for one listing, which would stop the
+-- unique index below from being created. Nothing is deleted: the oldest reservation keeps the listing and the
+-- others are marked expired so a human can refund them. Deterministic: oldest by created_at, ties broken by id.
+-- It prints what it did, and on a database with nothing to fix it prints that instead, so running this file twice
+-- is provably a no-op the second time.
+do $$
+declare changed int;
+begin
+  update reservations r set status = 'expired', resolved_at = coalesce(r.resolved_at, now())
+   where r.status in ('paid','confirmed')
+     and exists (
+       select 1 from reservations o
+        where o.listing_id = r.listing_id and o.status in ('paid','confirmed')
+          and (o.created_at, o.id) < (r.created_at, r.id)
+     );
+  get diagnostics changed = row_count;
+  if changed > 0 then
+    raise notice 'reservations: % duplicate live reservation(s) marked expired so the one-live index could be created; refund them by hand', changed;
+  else
+    raise notice 'reservations: no duplicate live reservations, nothing changed';
   end if;
 end $$;
