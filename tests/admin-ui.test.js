@@ -1,4 +1,6 @@
-// The owner's console in the page: rendered only for an admin, and a hostile company name stays text.
+// The owner's console in the page: its own view, one tab at a time, only for an admin, and a hostile company name
+// stays text. Since T5 the console is #admin/<tab> rather than a section of the personal dashboard, so these tests
+// open the view the way a person does - through the hash - and read what it renders.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
@@ -16,7 +18,9 @@ function page(admin, companies) {
     w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
     w.Element.prototype.scrollIntoView = () => {}; w.Element.prototype.scrollTo = () => {}; w.scrollTo = () => {};
     w.matchMedia = () => ({ matches: false });
+    w.__asked = [];
     w.fetch = async url => {
+      w.__asked.push(String(url));
       const u = String(url);
       let body = {};
       if (u.includes('api/login')) body = { sessionToken: 'tok-0123456789abcdef', user: { uid: 'u1', username: 'tester' } };
@@ -35,31 +39,35 @@ function page(admin, companies) {
   } }).window;
 }
 
-// the page's own entry point: it fills the dashboard shell and then renders the role view
-const open = async w => { w.eval('openDash()'); await wait(500); };
-const dash = w => (w.document.querySelector('#dash') || { textContent: '' }).textContent;
+// The page's own entry point: the hash, exactly as a person arrives at the console.
+const open = async (w, tab = 'overview') => { w.eval(`location.hash = '#admin/${tab}'`); await wait(500); };
+const view = w => (w.document.querySelector('#adm') || { textContent: '' }).textContent;
+const adminAsked = w => (w.__asked || []).filter(u => /what=admin-/.test(u));
 
-test('the admin console is rendered for an admin, with the company list', async () => {
+test('the console is its own view, and the company list is on its own tab', async () => {
   const w = page(true, [{ uid: 'u-co', username: 'nile', name: 'Nile Realty', verified: false }]);
-  await wait(150); await open(w);
-  const t = dash(w);
-  assert.match(t, /Admin: company verification/);
+  await wait(150); await open(w, 'companies');
+  const t = view(w);
+  assert.match(t, /Owner console/, 'the view has its own title');
   assert.match(t, /Nile Realty/);
   assert.match(t, /Unverified/);
+  assert.equal(w.document.querySelector('#adm').classList.contains('on'), true, 'and it is on screen');
+  assert.equal(w.document.querySelector('#dash').classList.contains('on'), false, 'not inside the dashboard');
 });
 
 test('a non-admin never sees the console, and its data is never requested', async () => {
   const w = page(false, [{ uid: 'u-co', username: 'nile', name: 'Nile Realty', verified: false }]);
-  await wait(150); await open(w);
-  const t = dash(w);
-  assert.doesNotMatch(t, /Admin: company verification/);
+  await wait(150); await open(w, 'companies');
+  const t = view(w);
   assert.doesNotMatch(t, /Nile Realty/);
+  assert.equal(w.document.querySelector('#adm').classList.contains('on'), false, 'the view never opened');
+  assert.deepEqual(adminAsked(w), [], 'and no admin endpoint was called');
 });
 
 test('a company name full of markup is shown as text, not parsed', async () => {
   const w = page(true, [{ uid: 'u-co', username: 'nile', name: NASTY, verified: true, verified_at: '2026-12-14T00:00:00Z' }]);
-  await wait(150); await open(w);
-  const t = dash(w);
+  await wait(150); await open(w, 'companies');
+  const t = view(w);
   assert.ok(t.includes(NASTY), 'the name is visible, escaped');
   assert.equal(w.document.querySelectorAll('img[src="x"]').length, 0, 'no element was created from the name');
   assert.match(t, /Verified/);
@@ -76,15 +84,15 @@ test('both languages carry the admin strings', async () => {
 test('the photo review queue is rendered for an admin, with a note field and a clear button', async () => {
   review = [{ id: '55555555-5555-4555-8555-555555555555', title: 'Duplicated Flat', city: 'Cairo', price_pi: 100, owner_uid: 'u2', status: 'pending_payment', photos: [] }];
   const w = page(true, []);
-  await wait(150); await open(w);
-  const d = w.document, t = dash(w);
+  await wait(150); await open(w, 'reports');
+  const d = w.document, t = view(w);
   assert.match(t, /Photos to review/, 'the section is there');
   assert.match(t, /Duplicated Flat/, 'with the flagged listing');
   assert.match(t, /also uploaded by another account/, 'and why it is here');
-  const row = d.querySelector('#dash .rnote');
+  const row = d.querySelector('#adm .rnote');
   assert.ok(row, 'a note field for the reason');
   assert.equal(row.dataset.rid, '55555555-5555-4555-8555-555555555555');
-  const btn = [...d.querySelectorAll('#dash [data-aact="review"]')][0];
+  const btn = [...d.querySelectorAll('#adm [data-aact="review"]')][0];
   assert.ok(btn, 'and a clear button');
   assert.equal(btn.textContent.trim(), 'Clear flag');
 
@@ -101,7 +109,61 @@ test('the photo review queue is rendered for an admin, with a note field and a c
 test('a plain account sees no review section at all', async () => {
   review = [{ id: '55555555-5555-4555-8555-555555555555', title: 'Duplicated Flat', city: 'Cairo', price_pi: 100, owner_uid: 'u2', status: 'active', photos: [] }];
   const w = page(false, []);
-  await wait(150); await open(w);
-  assert.doesNotMatch(dash(w), /Photos to review/);
+  await wait(150); await open(w, 'reports');
+  assert.doesNotMatch(view(w), /Photos to review/);
   review = [];
+});
+
+/* ---------- the view shell: tabs, laziness, routing ---------- */
+
+test('opening the console asks for the open tab and nothing else', async () => {
+  const w = page(true, []);
+  await wait(150); await open(w, 'overview');
+  assert.deepEqual(adminAsked(w), ['/api/my?what=admin-overview'], 'one request, not six');
+});
+
+test('a tab that was never opened costs nothing, and opening it asks once', async () => {
+  const w = page(true, []);
+  await wait(150); await open(w, 'overview');
+  assert.equal(adminAsked(w).some(u => /admin-payments/.test(u)), false, 'the money tab was never opened');
+  w.eval("location.hash = '#admin/money'");
+  await wait(300);
+  assert.equal(adminAsked(w).filter(u => /admin-payments/.test(u)).length, 1, 'opening it asked once');
+  w.eval("location.hash = '#admin/overview'");
+  await wait(300);
+  assert.equal(adminAsked(w).filter(u => /admin-overview/.test(u)).length, 1, 'coming back is served from the cache');
+});
+
+test('the hash decides the tab, and an unknown one falls back to the overview', async () => {
+  const w = page(true, []);
+  await wait(150); await open(w, 'companies');
+  const on = w.document.querySelector('#adm .chip.on');
+  assert.equal(on.textContent.trim(), 'Companies');
+  w.eval("location.hash = '#admin/nonsense'");
+  await wait(300);
+  assert.equal(w.document.querySelector('#adm .chip.on').textContent.trim(), 'Overview', 'an unknown tab opens the overview');
+});
+
+test('every tab is in the tab bar, in both languages', async () => {
+  const w = page(true, []);
+  await wait(150); await open(w, 'overview');
+  const tabs = [...w.document.querySelectorAll('#adm [data-admtab]')].map(b => b.dataset.admtab);
+  assert.deepEqual(tabs, ['overview', 'reports', 'money', 'companies', 'funnel']);
+  const I = w.eval('I');
+  for (const k of ['admConsole', 'admTab_overview', 'admTab_reports', 'admTab_money', 'admTab_companies', 'admTab_funnel', 'admTab_users', 'admTab_audit', 'admNo']) {
+    assert.ok(I.en[k] && I.ar[k], k + ' is in both languages');
+  }
+});
+
+test('the console is reachable from the account sheet only for an admin', async () => {
+  for (const admin of [true, false]) {
+    const w = page(admin, []);
+    await wait(150);
+    // the sheet is the signed-in menu: it renders its rows from user and me.admin, which the page fills on sign-in
+    w.eval(`user = { uid: 'u1', username: 'tester' }; A.token = 'tok'; me = { profile: { account_role: 'seller' }, admin: ${admin}, company: null, memberships: [] }`);
+    w.eval('openAcc()');
+    await wait(100);
+    const entry = w.document.querySelector('#aAdmin');
+    assert.equal(Boolean(entry), admin, admin ? 'an admin sees the way in' : 'a plain account does not');
+  }
 });
