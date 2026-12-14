@@ -177,3 +177,18 @@ test('marking seen moves the moment, for one search or for all of them, and only
   assert.notEqual(db.tables.saved_searches[0].last_seen_at, '2026-12-01T00:00:00Z');
   assert.equal(db.tables.saved_searches[1].last_seen_at, '2026-12-01T00:00:00Z');
 });
+
+/* ---------- the page is wired to the endpoints it needs ---------- */
+test('the page saves, opens and deletes a saved search, and shows the count it was given', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.match(html, /action:'search-save'/);
+  assert.match(html, /action:'search-seen'/);
+  assert.match(html, /action:'search-delete'/);
+  assert.match(html, /\/api\/my\?what=alerts/);
+  assert.match(html, /id="saveSearch"/);
+  assert.match(html, /id="aAlerts"/);
+  assert.match(html, /id="alertsd"/);
+  // the count shown is the server's number, not a count the page worked out for itself
+  assert.match(html, /alertData=\{alerts:\(d&&d\.alerts\)\|\|\[\],total:\(d&&d\.total\)\|\|0\}/);
+});
