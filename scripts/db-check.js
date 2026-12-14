@@ -44,6 +44,34 @@ async function cleanup() {
     return "unique, and covers 'paid' and 'confirmed'";
   });
 
+  await check('a listing can carry a point, and the database enforces what a point is', async () => {
+    // db/schema.sql now ships this DDL, but these three checks and the index were applied by hand first. What
+    // matters is that they are all present under whatever name, not that the names match the file.
+    const cols = await db.raw(`select column_name, data_type, numeric_precision, numeric_scale from information_schema.columns
+                                where table_name = 'listings' and column_name in ('lat','lng') order by column_name`);
+    if (cols.length !== 2) throw new Error('expected two columns, found ' + cols.map(c => c.column_name).join(','));
+    for (const c of cols) {
+      if (c.data_type !== 'numeric' || Number(c.numeric_precision) !== 9 || Number(c.numeric_scale) !== 6) {
+        throw new Error(`${c.column_name} is ${c.data_type}(${c.numeric_precision},${c.numeric_scale}), expected numeric(9,6)`);
+      }
+    }
+    const cons = await db.raw(`select conname, pg_get_constraintdef(oid) def from pg_constraint
+                                where conrelid = 'listings'::regclass and contype = 'c'`);
+    const has = re => cons.filter(c => re.test(c.def));
+    const latOnly = has(/\mlat\M/) .filter(c => !/\mlng\M/.test(c.def));
+    const lngOnly = has(/\mlng\M/).filter(c => !/\mlat\M/.test(c.def));
+    const both = has(/\mlat\M/).filter(c => /\mlng\M/.test(c.def));
+    if (!latOnly.length) throw new Error('no check constraint on lat alone');
+    if (!lngOnly.length) throw new Error('no check constraint on lng alone');
+    if (!both.length) throw new Error('no check constraint tying lat and lng together');
+    const idx = await db.raw(`select indexdef from pg_indexes where schemaname = current_schema() and tablename = 'listings'`);
+    const geo = idx.filter(i => /\(lat/.test(i.indexdef) && /lng/.test(i.indexdef) && /WHERE/i.test(i.indexdef));
+    if (!geo.length) throw new Error('the partial lat/lng index is missing');
+    // What the database refuses (a point outside the world, half a point) is exercised in tests/geo.test.js
+    // against the route, because proving it here would mean writing a row this script must not leave behind.
+    return `numeric(9,6) both, ${latOnly.length + lngOnly.length + both.length} checks, ${geo.length} partial index`;
+  });
+
   await check('the shared rate limiter counts across instances', async () => {
     const { limit } = require('../api/_limit');
     const key = 'probe-limit-' + Date.now();

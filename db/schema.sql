@@ -338,3 +338,53 @@ begin
     raise notice 'reservations: no duplicate live reservations, nothing changed';
   end if;
 end $$;
+
+-- ---------- listings.lat / listings.lng (the point on the map) ----------
+-- These two columns were applied to the preview and production databases by hand and never written into this file,
+-- so a database built from this file had no point on a listing and saving a map pin answered 502. Additive and
+-- idempotent, and safe on a database that already has them: every guard asks whether an equivalent object is
+-- already there, by what it does rather than by the name I gave it, because the live databases carry these three
+-- checks and the index under names chosen at the time. Nothing is dropped or recreated.
+alter table listings add column if not exists lat numeric(9,6);
+alter table listings add column if not exists lng numeric(9,6);
+
+do $$
+begin
+  -- a range check on the latitude: -90..90
+  if not exists (
+    select 1 from pg_constraint
+     where conrelid = 'listings'::regclass and contype = 'c'
+       and pg_get_constraintdef(oid) ~* '(^|[^a-z_])lat([^a-z_]|$)'
+       and not (pg_get_constraintdef(oid) ~* '(^|[^a-z_])lng([^a-z_]|$)')
+       and pg_get_constraintdef(oid) like '%90%'
+  ) then
+    alter table listings add constraint listings_lat_range check (lat is null or (lat >= -90 and lat <= 90));
+  end if;
+
+  -- a range check on the longitude: -180..180
+  if not exists (
+    select 1 from pg_constraint
+     where conrelid = 'listings'::regclass and contype = 'c'
+       and pg_get_constraintdef(oid) ~* '(^|[^a-z_])lng([^a-z_]|$)'
+       and not (pg_get_constraintdef(oid) ~* '(^|[^a-z_])lat([^a-z_]|$)')
+       and pg_get_constraintdef(oid) like '%180%'
+  ) then
+    alter table listings add constraint listings_lng_range check (lng is null or (lng >= -180 and lng <= 180));
+  end if;
+
+  -- both numbers or neither: a point with one coordinate is not a point
+  if not exists (
+    select 1 from pg_constraint
+     where conrelid = 'listings'::regclass and contype = 'c'
+       and pg_get_constraintdef(oid) ~* '(^|[^a-z_])lat([^a-z_]|$)'
+       and pg_get_constraintdef(oid) ~* '(^|[^a-z_])lng([^a-z_]|$)'
+  ) then
+    alter table listings add constraint listings_lat_lng_together
+      check ((lat is null and lng is null) or (lat is not null and lng is not null));
+  end if;
+end $$;
+
+-- The box query (bbox=west,south,east,north) reads only rows that have a point, so the index is partial: a listing
+-- with no point is never in a box and does not need an entry. If a database already carries this index under a
+-- different name, this adds an equivalent second one; harmless, and renaming or dropping it is the owner's call.
+create index if not exists listings_geo_bbox on listings (lat, lng) where lat is not null and lng is not null;
