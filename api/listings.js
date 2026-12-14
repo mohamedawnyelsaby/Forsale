@@ -46,6 +46,18 @@ module.exports = wrap(async (req, res) => {
   const id = req.query && req.query.id;
 
   if (req.method === 'GET') {
+    // /listing/<uuid> (vercel.json rewrites it here): the real page, with this listing's own preview in the head so a
+    // shared link renders a card. A listing a visitor could not open gets the plain shell with the site's generic
+    // preview, so a stale link advertises nothing and points at no image.
+    if (String((req.query && req.query.format) || '') === 'html') {
+      const { page } = require('./_og');
+      let row = null;
+      if (id && UUID.test(String(id))) row = (await F.rows(db, `id=eq.${id}`))[0] || null;
+      const html = page(req, row);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+      return res.status(200).send(html);
+    }
     if (id) {
       if (!UUID.test(id)) throw httpErr(400, 'invalid id');
       const r = (await F.rows(db, `id=eq.${id}`))[0];

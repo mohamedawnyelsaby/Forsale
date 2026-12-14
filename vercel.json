@@ -7,6 +7,10 @@
     },
     "api/health.js": {
       "maxDuration": 30
+    },
+    "api/listings.js": {
+      "includeFiles": "public/index.html",
+      "maxDuration": 30
     }
   },
   "headers": [
@@ -42,6 +46,10 @@
   ],
   "installCommand": "npm install --omit=dev",
   "rewrites": [
+    {
+      "source": "/listing/:id",
+      "destination": "/api/listings?id=:id&format=html"
+    },
     {
       "source": "/validation-key.txt",
       "destination": "/api/validation-key"

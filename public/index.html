@@ -849,7 +849,7 @@ function showPg(id){id=String(id);const x=findL(id);if(!x){if(CFG.db&&/^[0-9a-f-
  trk.onclick=e=>{const sl=e.target.closest('.sl');if(sl)lbOpen(+sl.dataset.i)};
  g('#pgBack').onclick=()=>{if(window._fromCard)history.back();else{history.replaceState(null,'',location.pathname+location.search);route()}};
  g('#pgFav').onclick=e=>{favs.has(id)?favs.delete(id):favs.add(id);saveFavs();e.currentTarget.classList.toggle('on',favs.has(id));render()};
- g('#pgShare').onclick=async()=>{const u=location.href;try{if(navigator.share)await navigator.share({title:x.t.en,url:u});else{await navigator.clipboard.writeText(u);toast(T('copied'))}}catch(e){}};
+ g('#pgShare').onclick=async()=>{const u=x.db?location.origin+'/listing/'+encodeURIComponent(id):location.href;const data={title:x.t[lang]||x.t.en,url:u};try{if(navigator.share)await navigator.share(data);else{await navigator.clipboard.writeText(u);toast(T('copied'))}}catch(e){}};
  const lp=x.demo?{listing:{title:x.t.en,city:x.c.en,type:x.ty,price_pi:x.p,beds:x.b,area:x.a}}:{};
  g('#takeBtn').onclick=async e=>{const b=e.currentTarget;b.disabled=true;b.textContent=T('thinking');const t=await aiCall({listingId:id,mode:'take',...lp});g('#take').innerHTML='<p>'+fmtAI(t)+'</p><p class="note">'+T('disc')+'</p>'};
  $('pg').querySelectorAll('.mwq').forEach(b=>b.onclick=()=>openAsk(id,b.textContent,lp));
@@ -872,6 +872,10 @@ function route(){const h=location.hash,m=/^#p([\w-]+)$/.exec(h);
  if(h==='#dash'){hidePg();openDash()}else if(!m)closeDash();
  if(m)showPg(m[1]);else if(h!=='#dash')hidePg()}
 addEventListener('hashchange',route);
+// A shared link is /listing/<uuid>: the server already put that listing's own title and preview in the head, and the
+// page opens it here. The path stays the address a visitor shares; the hash only carries it to the router.
+{const m=/^\/listing\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i.exec(location.pathname);
+ if(m){try{history.replaceState(null,'',location.pathname+'#p'+m[1])}catch(e){}showPg(m[1])}}
 
 /* Account sheet */
 function openAcc(){

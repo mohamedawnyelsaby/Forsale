@@ -7,8 +7,8 @@ const fresh = m => { const p = path.join(root, m); delete require.cache[require.
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const res = () => { const r = { c: 200, body: null, status(c) { this.c = c; return this; }, json(j) { this.body = j; }, setHeader() {} }; return r; };
 
-function page(store = {}, hash = '', fetchImpl = null) {
-  return new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://x.test/' + hash, beforeParse(w) {
+function page(store = {}, hash = '', fetchImpl = null, pathname = '') {
+  return new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://x.test' + pathname + hash, beforeParse(w) {
     Object.entries(store).forEach(([k, v]) => w.localStorage.setItem(k, v));
     w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
     w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
@@ -124,4 +124,23 @@ test('the list reads a page from the server and appends the next one from the cu
   assert.ok(urls.some(u => /cursor=CURSOR-A/.test(u)), 'the cursor the server handed back is what the next request sends');
   assert.equal(doc.querySelector('#more'), null, 'the last page offers nothing more');
   assert.ok(!urls.some(u => /offset|page=/.test(u)), 'paging never falls back to an offset');
+});
+
+test('a shared /listing/<uuid> link opens that listing on load, without asking for a hash', async () => {
+  const id = '44444444-4444-4444-8444-444444444444';
+  const row = { id, owner_uid: 'seller_1', posted_by: 'seller_1', company_uid: null, title: 'Riverbank Duplex', city: 'Cairo',
+    type: 'apt', price_pi: 480, beds: 3, baths: 2, area: 140, description: 'Over the river.', amenities: [], photos: [],
+    status: 'active', created_at: '2026-12-01T00:00:00Z' };
+  const w = page({}, '', async url => {
+    if (/\/api\/config/.test(url)) return { ok: true, json: async () => ({ db: true, show_samples: false, reserve_pi: 1, listing_fee_pi: 1 }) };
+    if (/\/api\/listings\?id=/.test(url)) return { ok: true, json: async () => row };
+    if (/\/api\/listings/.test(url)) return { ok: true, json: async () => ({ listings: [row], next: null }) };
+    return { ok: true, json: async () => ({}) };
+  }, '/listing/' + id);
+  await wait(400);
+  const d = w.document;
+  assert.equal(w.location.pathname, '/listing/' + id, 'the shared address is kept');
+  assert.match(w.location.hash, /#p/, 'the router is handed the listing through the hash');
+  assert.ok(d.getElementById('pg').classList.contains('on'), 'the listing page is open');
+  assert.match(d.getElementById('pg').textContent, /Riverbank Duplex/);
 });
