@@ -1,47 +1,44 @@
 # دليل التشغيل خطوة بخطوة
 
-> استخدم **كمبيوتر** لواجهة Supabase وVercel (على الموبايل فعّل "Desktop site"). أسماء الأزرار قد تختلف قليلًا لأن الواجهات تتحدّث.
+> استخدم **كمبيوتر** لواجهات Neon وVercel (على الموبايل فعّل "Desktop site"). أسماء الأزرار قد تختلف قليلًا لأن الواجهات تتحدّث.
 
-## أ) Supabase
-1. **supabase.com** ← Start your project ← سجّل بحساب GitHub أو بالإيميل.
-2. **New project**: الاسم `forsale` · كلمة سر قاعدة البيانات (ولّدها واحفظها) · المنطقة الأقرب لمستخدميك (مثلًا Frankfurt لمصر/الخليج/أوروبا) · الخطة Free ← **Create new project**. انتظر دقيقتين تقريبًا.
-3. القائمة اليسرى ← **SQL Editor** ← **New query**.
-   - افتح `supabase/schema.sql` من المستودع ← **Raw** ← انسخ كل المحتوى والصقه ← **Run**.
-   - النتيجة المتوقعة: `Success. No rows returned`.
-4. تأكد: **Table Editor** فيه `profiles` و`listings` و`payments` و`reservations`، و**Storage** فيه bucket اسمه `listing-photos` (Public).
-5. **Project Settings** (الترس) ← **API Keys**:
-   - تبويب *Publishable and secret API keys*: انسخ مفتاح **Secret** (يبدأ بـ `sb_secret_`).
-   - أو تبويب *Legacy API Keys*: انسخ **service_role** (طويل ويبدأ بـ `eyJ`).
-   - **لا تستخدم Publishable/anon أبدًا.** المفتاح السري لا يُرسل لأحد ولا يوضع في الكود.
-6. **Project URL** (في Project Settings ← Data API، أو زر Connect): شكله `https://xxxx.supabase.co`.
+## أ) قاعدة البيانات على Neon
+
+1. **neon.tech** ← سجّل بحساب GitHub أو بالإيميل ← **New Project**: الاسم `forsale` · المنطقة الأقرب لمستخدميك (مثلًا Frankfurt لمصر/الخليج/أوروبا) · الخطة Free.
+2. من **SQL Editor** (في القائمة اليسرى تحت Postgres database) ← **New Query**:
+   - افتح `db/schema.sql` من المستودع ← انسخ كل المحتوى والصقه ← **Run**.
+   - الملف آمن للتشغيل أكثر من مرة: ينشئ الناقص فقط ولا يحذف شيئًا.
+   - إن كنت على Supabase بدلًا من Neon، شغّل بعده `db/supabase-optional.sql` (خاص بـ Supabase فقط).
+3. **Roles**: أنشئ دورًا للتطبيق باسم `forsale_app` بكلمة سر قوية (من صفحة Roles)، وامنحه صلاحياته:
+   ```sql
+   grant usage on schema public to forsale_app;
+   grant select, insert, update, delete on all tables in schema public to forsale_app;
+   grant usage, select on all sequences in schema public to forsale_app;
+   ```
+   الدور **لا يملك** الجداول، لذلك لا يستطيع تنفيذ تعديلات الهيكل: الترحيلات (migrations) تُنفَّذ يدويًا من محرر SQL، والتطبيق يعمل بأمان حتى تُطبَّق.
+4. **Connect** ← انسخ سلسلة الاتصال للدور `forsale_app`. هذه هي `DATABASE_URL`. لا تُرسل لأحد ولا تُوضع في الكود.
+5. **Object storage**: من صفحة Object storage أنشئ bucket باسم `listing-photos` (Public)، وانسخ:
+   `OBJECT_STORAGE_URL` و`OBJECT_STORAGE_REGION` و`OBJECT_STORAGE_BUCKET` و`OBJECT_STORAGE_ACCESS_KEY_ID` و`OBJECT_STORAGE_SECRET_ACCESS_KEY`.
+6. **نسخة احتياطية قبل أي ترحيل على الإنتاج**: من صفحة Branches أنشئ Branch جديدًا من فرع الإنتاج (Backup) واحفظ اسمه.
 
 ## ب) Vercel
-7. مشروع **forsale-homes** ← **Settings** ← **Environment Variables**. أضف كل واحد (Production + Preview + Development) ثم Save:
-   - `SUPABASE_URL` = رابط المشروع (بدون `/` في الآخر)
-   - `SUPABASE_SERVICE_KEY` = المفتاح السري من الخطوة 5
-   - `CONTACT_EMAIL` = بريدك (يظهر في صفحتي الخصوصية والشروط)
-8. **Deployments** ← آخر نشر ← ⋯ ← **Redeploy**، وانتظر حالة **Ready**. (أي تعديل على المتغيرات يحتاج Redeploy.)
 
-## ج) تحقق
-9. افتح `https://forsale-homes.vercel.app/api/health?test=1` وتأكد أن النتيجة فيها:
-   `"database": true` و`"test": { "database": {"ok": true}, "photo_bucket": {"ok": true} ... }`.
-10. افتح `/api/config` وتأكد من `"db": true`.
+7. مشروع **forsale** ← **Settings** ← **Environment Variables**. أضف كل واحد (Production + Preview + Development) ثم Save:
+   - `DATABASE_URL` = سلسلة اتصال `forsale_app`.
+   - `SESSION_SECRET` = نص عشوائي طويل (بدونه يُشتق مفتاح الجلسة من مفتاح Pi، فتدور الجلسات مع تدوير المفتاح).
+   - `HEALTH_KEY` = نص عشوائي. **مهم**: في الإنتاج يعيد `/api/health` الرمز 404 إن لم يكن هذا المتغير مضبوطًا.
+   - `OBJECT_STORAGE_*` الخمسة من الخطوة 5.
+   - `PI_NETWORK_API_KEY` = مفتاح الخادم من Pi Developer Portal (ويُقبل `PI_API_KEY` بنفس القيمة).
+   - مفتاحان على الأقل من `GEMINI_API_KEY` و`GROQ_API_KEY` و`ANTHROPIC_API_KEY` (الأخير مدفوع واختياري).
+   - اختياري: `RESERVATION_PI` (الافتراضي 5)، `AI_PROVIDERS`، `GEMINI_MODEL`، `GROQ_MODEL`، `PI_SANDBOX`، `PROD_DATABASE_URL_FINGERPRINT`.
+8. **Preview منفصل عن الإنتاج**: اجعل متغير `DATABASE_URL` في بيئة Preview يشير إلى فرع Neon آخر (Preview branch)، وضع في `PROD_DATABASE_URL_FINGERPRINT` جزءًا مميزًا من سلسلة اتصال الإنتاج حتى يرفض وضع العرض التجريبي العمل على قاعدة الإنتاج.
 
-| المشكلة | السبب | الحل |
-|---|---|---|
-| `database: false` | اسم المتغير غلط أو لم تعمل Redeploy | راجع الاسم حرفيًا ثم Redeploy |
-| `relation ... does not exist` | لم يتم تشغيل schema.sql | نفّذ الخطوة 3 |
-| `Invalid API key` / 401 | استخدمت مفتاحًا غلط | انسخ Secret أو service_role |
-| `photo_bucket: false` | الـ bucket غير موجود | أنشئ bucket اسمه `listing-photos` وجعله Public |
+## ج) Pi
 
-## د) تجربة كاملة (Sandbox)
-11. سجّل الدخول ← **حسابي ← بيع عقارك** ← املأ البيانات وأضف صورًا ← **ادفع 1 π وانشر** ← يظهر الإعلان في الرئيسية.
-12. في Supabase تأكد: `listings.status = active` و`payments.status = completed` وصورك في Storage داخل مجلد باسمك.
-13. من **حساب Pi آخر** افتح الإعلان ← **احجز بـ Pi** ← يظهر عند البائع في **إعلاناتي** (وعندك في **حجوزاتي**). لا يمكنك حجز إعلانك أنت.
-14. جرّب: تعديل، إخفاء، مباع، حذف.
+9. **Pi Developer Portal**: ضع رابط التطبيق، وضع Validation Key في `public/validation-key.txt`.
+10. اختبر في الـ sandbox. للإنتاج: سجّل تطبيق mainnet جديدًا، اضبط `PI_SANDBOX=false`، ثم أعد النشر.
 
-## هـ) الإطلاق والإدارة
-- لإخفاء العقارات التجريبية: `SHOW_SAMPLES=false` (بعد أن يكون عندك إعلانات حقيقية).
-- إخفاء إعلان مخالف: `listings` ← `status = hidden`.
-- ملاحظة: المشروع المجاني في Supabase قد يتوقف مؤقتًا لو لم يُستخدم فترة، فادخل لوحة التحكم واضغط Restore. وراجع حدود التخزين في خطتك.
-- Mainnet: راجع `docs/MAINNET.md`.
+## د) التحقق
+
+11. بعد كل نشر تحقق من: `/` و`/api/config` و`/api/health?key=<HEALTH_KEY>`.
+12. محليًا: `npm test` (كل الاختبارات) و`npm run db:check` (يثبت طبقة البيانات على قاعدة حقيقية ثم ينظّف بعد نفسه، ويحتاج `DATABASE_URL`).

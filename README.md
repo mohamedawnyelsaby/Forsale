@@ -1,32 +1,64 @@
 # Forsale
-Global real-estate marketplace for Pi Network. Static front-end in `public/`, Vercel serverless functions in `api/`, AI advisor "Marwan".
+
+Global real-estate marketplace for Pi Network. A static front-end in `public/`, Vercel serverless functions in `api/`, and a Postgres data layer (Neon). The search and the listing are the product.
 
 ## Structure
-- `public/index.html` the whole app (HTML + CSS + JS, Arabic/English, light/dark). `privacy.html`, `terms.html` are drafts to complete.
-- `api/pi/approve|complete|cancel.js` Pi payment server callbacks (amounts are validated against `api/_data.js`).
-- `api/ai.js` Marwan with automatic failover: Gemini (free) -> Groq (free) -> Anthropic (paid, optional).
-- `api/config.js` public settings (reservation fee, prices, `sandbox` flag). `api/health.js` shows which keys are set (`?test=1` runs a live provider test).
-- `scripts/prefill-i18n.js` writes the English text into the static HTML (SEO / no-JS). Run `npm run prefill` after editing texts.
-- `tests/` automated checks. Run `npm install && npm test`.
+
+- `public/index.html` the whole app: HTML, CSS and JS in one file, Arabic and English, light and dark, RTL and LTR. `privacy.html` and `terms.html` are drafts.
+- `api/` one file per endpoint. Vercel's Hobby plan allows exactly **twelve** serverless functions and the app uses all twelve, so anything new either folds into an existing endpoint or lives in a module whose name starts with `_` (a module, not a function).
+  - `api/listings.js` the public list, one listing, create, edit, delete. `api/my.js` the account, the company and the two dashboards. `api/report.js` reports. `api/photos.js` photo upload. `api/login.js` Pi sign-in and the preview demo entry. `api/ai.js` Marwan, the AI advisor. `api/config.js` public settings. `api/health.js` deployment health. `api/pi/*` the Pi payment callbacks.
+  - `api/_db.js` the data layer, `api/_pg.js` the query translator, `api/_own.js` who may change a listing, `api/_limit.js` the shared rate limiter, `api/_session.js` the signed session, `api/_pay.js` the payment reconcile flow, and the `api/_my_*.js` modules that `api/my.js` dispatches to.
+- `db/schema.sql` the database, idempotent, for plain Postgres. `db/supabase-optional.sql` the Supabase-only extras, not part of any migration.
+- `scripts/db-check.js` proves the data layer against a real database (`npm run db:check`).
+- `tests/` automated checks (`npm test`).
+
+## Accounts and roles
+
+- Pi sign-in only: `/api/login` validates the Pi access token (App Studio first, then the Pi Platform's `/v2/me`) and issues our own signed session. Nothing the browser sends about identity is trusted.
+- `profiles.role` is the platform role (`user`, `agent`, `admin`). `profiles.account_role` is how the person uses Forsale: `buyer`, `seller` or `company`, changeable later.
+- A **company** is an account with `account_role = 'company'`. It has a name (unique across the platform, ignoring case and spaces), a team (`company_members`), and listings that belong to the company rather than to whoever posted them: a member who leaves loses control of them.
+- A company's **verification badge** is granted and revoked by the platform owner only, never chosen by the account, and it means "the company's documents were reviewed on this date". It is not a guarantee of anything, and the wording says so. Every other company is shown as an unverified company.
+
+## Listings, reports, payments
+
+- Creating a listing charges the listing fee in Pi; the listing stays `pending_payment` until the payment lands.
+- Three different **established** reporters (accounts at least 7 days old) flag a listing and it leaves the public list. Reports from newer accounts are stored but do not count, and there is a daily per-user report limit.
+- Reservations charge the reservation fee. `api/_pay.js` reconciles payments whose confirmation was interrupted: a payment Pi took but the app never applied is kept as `unapplied` with a note for a human, and `/api/health` reports how many are waiting.
 
 ## Deploy on Vercel
-1. Import this repo (`vercel.json` serves `public/` and runs `api/*`).
-2. Environment Variables: `PI_API_KEY`, and at least two of `GEMINI_API_KEY`, `GROQ_API_KEY`, `ANTHROPIC_API_KEY`.
-   Optional: `RESERVATION_PI` (default 5), `AI_PROVIDERS`, `GEMINI_MODEL`, `GROQ_MODEL`, `HEALTH_KEY`, `PI_SANDBOX`.
-3. Pi Developer Portal: set the app URL, put the Validation Key in `public/validation-key.txt`.
-4. Test in the Pi sandbox. For mainnet: register a new mainnet app, set `PI_SANDBOX=false`, and redeploy.
+
+1. Import this repo. `vercel.json` serves `public/` and runs `api/*`.
+2. Environment variables are listed with their meaning in `.env.example`: `DATABASE_URL`, `SESSION_SECRET`, `HEALTH_KEY`, the `OBJECT_STORAGE_*` set, `PI_NETWORK_API_KEY` (the Pi server key; `PI_API_KEY` is accepted as the same value), and at least two of `GEMINI_API_KEY`, `GROQ_API_KEY`, `ANTHROPIC_API_KEY`.
+3. `engines.node` is `26.x`, which is what Vercel lists as its current default; 24.x and 22.x are also available there.
+4. Pi Developer Portal: set the app URL and put the Validation Key in `public/validation-key.txt`. Test in the Pi sandbox, then register a mainnet app, set `PI_SANDBOX=false` and redeploy.
+
+## Preview and production
+
+A preview deployment **must** use its own database or Neon branch. Preview and production share one database unless someone separates them, and a preview that writes demo rows into production data is a real incident. Set `PROD_DATABASE_URL_FINGERPRINT` to a distinctive fragment of the production connection string and preview demo mode refuses to run against it.
+
+Demo mode (`POST /api/login {demo:'buyer'|'seller'|'company'}`) exists only on preview deployments, keyed to `VERCEL_ENV === 'preview'`, and refuses before it reads the request anywhere else. Its fixture listings are deliberately not active, so a visitor can never reserve one.
+
+## Migrations
+
+Migrations are additive and idempotent only: create what is missing, widen what is there, never drop or truncate data. The app role cannot run DDL, so they are applied by hand in the Neon SQL editor. The code has to be correct before its migration lands: a constraint is checked in the API as well as by the index, and a missing table degrades to a weaker behaviour rather than an outage (the rate limiter falls back to per-instance counters, for example).
+
+Before migrating production, take a Neon backup branch of it.
 
 ## Payments and prices
-- **Every price and payment is in Pi** (reservation fee, listing fee). No fiat currency or other token is used or shown.
-- Sellers set their own Pi price. Sample listings live in `api/_data.js` (the page reads prices from `/api/config`).
-- Before a mainnet launch, re-check the current Pi App Studio / Mainnet listing checklist.
 
-## Known limits
-Listings are sample data (no database yet), photos are illustrations, offers/contact are placeholders, privacy/terms need the owner's details.
+Every price and payment is in Pi. Sellers set their own Pi price; the page reads the fees from `/api/config`. Before a mainnet launch, re-check the Pi App Studio and mainnet listing checklist.
+
+## Tests
+
+`npm install && npm test` runs the whole suite in one invocation (about 17 seconds). `npm run db:check` runs the same query shapes against a real database and cleans up after itself; it needs `DATABASE_URL` in the environment.
 
 ## Content-Security-Policy
 
-`vercel.json` sends a strict `Content-Security-Policy-Report-Only` alongside the older connect-src-only header. It
-reports, it does not block, so nothing can break while the policy is proven. **TODO: after a week of clean
-Report-Only logs, rename it to `Content-Security-Policy` to enforce it** (and keep `frame-ancestors` permissive
-enough for Pi Browser, which embeds the app).
+`vercel.json` sends a strict `Content-Security-Policy-Report-Only` alongside the older connect-src-only header. It reports, it does not block, so nothing can break while the policy is proven. **TODO: after a week of clean Report-Only logs, rename it to `Content-Security-Policy` to enforce it** (and keep `frame-ancestors` permissive enough for Pi Browser, which embeds the app).
+
+## Known limits
+
+- Privacy and terms are drafts and need the owner's details.
+- The listing photos in the public page's sample cards are illustrations.
+- No email is sent: there is no mail provider connected.
+- The map view uses an inline SVG world outline, with no external tile requests, until the map task adds them.

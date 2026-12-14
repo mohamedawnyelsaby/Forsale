@@ -1,6 +1,14 @@
--- Forsale database. Run once in Supabase: SQL Editor -> New query -> paste -> Run.
--- All access goes through the Forsale API (service key). Row Level Security is ON with NO policies,
--- so the public anon key can read/write nothing.
+-- Forsale database, for plain Postgres (Neon). Idempotent: run it whole, run it again, nothing breaks and
+-- nothing is dropped. Every statement either creates what is missing or widens what is there.
+--
+--   Neon console -> SQL Editor -> paste this file -> Run
+--
+-- All access goes through the Forsale API, which connects as its own role (forsale_app). That role is not the
+-- table owner, so it cannot run DDL: migrations are applied by hand from the console, and the app degrades
+-- safely until each one has been applied.
+--
+-- The statements that only make sense on Supabase (row level security, the storage bucket row) live in
+-- db/supabase-optional.sql and are not part of this file.
 create extension if not exists pgcrypto;
 
 create table if not exists profiles (
@@ -59,8 +67,9 @@ create table if not exists reservations (
   unique (listing_id, buyer_uid)
 );
 
--- Reports of listings by users. 3 different reporters flag a listing: it leaves the public list and only you (in the
--- Supabase table editor: set status back to 'active', or leave it 'flagged') decide what happens next.
+-- Reports of listings by users. 3 different established reporters flag a listing (an account younger than 7 days
+-- can report but does not count): it leaves the public list, and only the owner decides what happens next, by
+-- setting status back to 'active' or leaving it 'flagged'.
 create table if not exists reports (
   id           uuid primary key default gen_random_uuid(),
   listing_id   uuid not null references listings(id) on delete cascade,
@@ -72,23 +81,14 @@ create table if not exists reports (
 );
 create index if not exists reports_listing on reports (listing_id);
 
-alter table profiles     enable row level security;
-alter table reports      enable row level security;
-alter table listings     enable row level security;
-alter table payments     enable row level security;
-alter table reservations enable row level security;
-
--- Public bucket for listing photos (uploads happen only through the API).
-insert into storage.buckets (id, name, public) values ('listing-photos', 'listing-photos', true)
-on conflict (id) do nothing;
-
 /* ---------- Roles: buyer / seller / company (added with the three dashboards) ----------
    profiles.role stays what it always was (the platform role: user, agent, admin). A person's own choice of how
    they use Forsale lives in account_role, so an admin is still an admin whatever they picked. null means they
    have not chosen yet: the app asks once, right after the first Pi sign-in.
    A company is a profile with account_role = 'company'; company_members is its team, and a listing carries the
-   company uid in company_uid. A company is simply an account that lists properties under one name: there is no
-   verified flag anywhere, because Pi sign-in gives a uid and a username and nothing that could prove one. */
+   company uid in company_uid. A company is an account that lists properties under one name. Its badge
+   (company_verified) is granted and revoked by the owner of the platform, never chosen by the account itself, and
+   it means "the company's documents were reviewed on this date", not a guarantee of anything. */
 alter table profiles add column if not exists account_role text;
 alter table profiles add column if not exists company_name text;
 alter table profiles drop constraint if exists profiles_account_role_check;
@@ -112,8 +112,6 @@ create index if not exists company_members_member on company_members (member_uid
 alter table listings add column if not exists posted_by text;
 alter table listings add column if not exists company_uid text;
 create index if not exists listings_company on listings (company_uid);
-
-alter table company_members enable row level security;
 
 -- Company verification. The badge exists only for company accounts, only with the date it was granted, and
 -- only with a note short enough to be a sentence. coalesce is load-bearing: with account_role null the plain
