@@ -54,3 +54,18 @@ test('a file that is not an image is refused, and a GIF is not accepted as a pho
   const gif = await sharp({ create: { width: 100, height: 100, channels: 3, background: { r: 9, g: 9, b: 9 } } }).gif().toBuffer();
   await assert.rejects(() => normalize(gif), e => e.status === 400 && /JPEG, PNG or WebP/.test(e.message));
 });
+
+test('one upload yields a full image, a 400px thumbnail and a hash of the full one', async () => {
+  const { variants } = require('../api/photos.js');
+  const src = await jpeg(3000, 2000);
+  const out = await variants(src);
+  const full = await sharp(out.full).metadata(), thumb = await sharp(out.thumb).metadata();
+  assert.equal(full.width, 1600);
+  assert.equal(thumb.width, 400, 'the thumbnail is the 400px variant');
+  assert.equal(thumb.height, 267);
+  assert.match(out.hash, /^[0-9a-f]{64}$/, 'sha256 of the normalized image');
+  const again = await variants(await jpeg(3000, 2000));
+  assert.equal(again.hash, out.hash, 'the same image hashes the same, whatever the filename');
+  const other = await variants(await jpeg(3001, 2000));
+  assert.notEqual(other.hash, out.hash, 'a different image does not');
+});
