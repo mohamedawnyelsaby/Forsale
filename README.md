@@ -118,7 +118,30 @@ The daily job is watched differently: `GET /api/health?job=daily` with `Authoriz
 
 ## Content-Security-Policy
 
-`vercel.json` sends a strict `Content-Security-Policy-Report-Only` alongside the older connect-src-only header. It reports, it does not block, so nothing can break while the policy is proven. **TODO: after a week of clean Report-Only logs, rename it to `Content-Security-Policy` to enforce it** (and keep `frame-ancestors` permissive enough for Pi Browser, which embeds the app).
+`vercel.json` sends a strict `Content-Security-Policy-Report-Only` alongside the older connect-src-only header. It reports, it does not block, so nothing can break while the policy is proven. It is **not** enforcing and this run did not change that.
+
+### Where the reports go
+
+The policy names `report-uri /api/config?csp=1` (and `report-to default`, with the matching `Reporting-Endpoints` header), and `api/config.js` accepts a `POST ?csp=1`. It takes only `application/csp-report`, `application/reports+json` or `application/json`, reads at most 8 KB, rate-limits per IP through the shared limiter, logs exactly one line per report and answers `204` whatever happens, because a browser must never see an error from a reporting endpoint. Nothing is stored and nothing is echoed. `GET /api/config` is byte for byte what it was.
+
+Each report is one JSON line in the Vercel runtime log:
+
+```
+{"ts":"...","level":"info","event":"csp_violation","directive":"img-src","blocked":"https://evil.example.net/track.gif","document":"/listing/abc"}
+```
+
+`blocked` is reduced to origin and path, `document` to the path, and both query strings are dropped: a URL is not a safe thing to keep, and this app carries keys in query strings. To read them: Vercel → the project → Logs, filter `"event":"csp_violation"`, and group by `directive` and `blocked`. A violation of a host we expect (`sdk.minepi.com`, `tile.openstreetmap.org`, the Neon storage host, `socialchain.app`) is a missing entry in the policy, not a bug in the page.
+
+### When it may be enforced
+
+All of these, over about a week of real sessions in Pi Browser, not a single desktop browser:
+
+1. No `csp_violation` line whose `blocked` host is one the app legitimately loads.
+2. No report with `directive` `script-src` or `default-src` from the app's own pages (`document` starting `/`), which would mean inline code the policy would break.
+3. `frame-ancestors` still allows `socialchain.app` and `*.minepi.com`, because Pi Browser embeds the app.
+4. A rollback that costs one deployment: renaming the header back is the whole rollback, and the enforcing header must keep the same allowlist as the report-only one, not a shorter one.
+
+Only then rename `Content-Security-Policy-Report-Only` to `Content-Security-Policy` (keeping the older connect-src-only header out of the way, since two enforcing policies intersect and the narrower one wins).
 
 ## Known limits
 
