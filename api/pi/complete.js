@@ -11,12 +11,17 @@ module.exports = wrap(async (req, res) => {
   const { paymentId, txid } = req.body || {};
   if (!validId(paymentId) || typeof txid !== 'string' || !/^[\w-]{6,200}$/.test(txid)) throw httpErr(400, 'invalid input');
   const demo = /^demo_/.test(String(paymentId));
+  // Pi's own record of this payment. It is declared here, outside the branch below, because the ownership check
+  // further down needs it. It used to be declared inside the else block, which made every real (non-demo)
+  // completion throw a ReferenceError: Pi took the money, this route answered 500, and the effect only landed
+  // later when the reconciler ran on the buyer's next dashboard load.
+  let pay = null;
   if (demo) {
     // preview demo: the ledger row written at approve time is the whole truth, and the effect is applied as usual
     const u = await requireUser(req);
     if (!isDemoPayment(paymentId, u)) throw httpErr(404, 'not found');
   } else {
-    const pay = await piPayment(paymentId);
+    pay = await piPayment(paymentId);
     if (!(pay.status && pay.status.developer_approved)) throw httpErr(400, 'payment was not approved');
   }
 
@@ -24,7 +29,7 @@ module.exports = wrap(async (req, res) => {
   if (db.configured()) {
     led = (await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(paymentId)}&select=*` }))[0];
     if (!led) throw httpErr(400, 'unknown payment');
-    if (!demo && led.uid !== String(pay.user_uid)) throw httpErr(400, 'payment does not belong to this user');
+    if (!demo && led.uid !== String((pay || {}).user_uid)) throw httpErr(400, 'payment does not belong to this user');
     if (led.status === 'completed') return res.json({ ok: true, already: true });
   }
   if (!demo) {
