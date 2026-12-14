@@ -207,3 +207,13 @@ test('the tile layer reports a failure, and the picker says so instead of showin
   assert.match(src, /lyr\.on\('tileerror'/, 'the tile layer must listen for tileerror');
   assert.match(src, /tiles\(pmap,\(\)=>\{[^}]*geoFail/, 'the picker must pass a callback that shows geoFail');
 });
+
+// The tap-target rule that makes .ncb 44px on a phone also gave it `display:inline-flex`, which beat the user
+// agent's [hidden] rule and made the "remove the pin" button visible before a pin existed. This is the guard.
+test('a hidden .ncb stays hidden on touch widths', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  assert.match(src, /@media \(pointer:coarse\),\(max-width:600px\)\{\.ncb\{[^}]*display:inline-flex[^}]*\}/);
+  assert.match(src, /\.ncb\[hidden\]\{display:none\}/, 'the display rule must not resurrect a hidden button');
+  assert.match(src, /id="sGeoClear"[^>]*hidden/, 'the pin-clearing button starts hidden');
+});
