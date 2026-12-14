@@ -54,6 +54,24 @@ module.exports = async (req, res) => {
     try { out.schema = await require('./_schema').probe(db); }
     catch (e) { out.schema = { error: 'unavailable' }; }
   }
+  // Runtime probes: the things that fail on the platform rather than in the code. Each reports ok:false rather than
+  // throwing, because a health endpoint that 500s tells you less than one that says which piece is broken.
+  // db_ms is here to expose a Neon cold start: the first request after scale-to-zero has been measured at about 4 s
+  // against about 0.7 s warm, and a number beats an impression.
+  out.runtime = { node: process.version, sharp: null, db_ms: null };
+  try {
+    const sharp = require('sharp');
+    await sharp({ create: { width: 2, height: 2, channels: 3, background: { r: 0, g: 0, b: 0 } } }).png().toBuffer();
+    out.runtime.sharp = { ok: true, version: String((sharp.versions && sharp.versions.sharp) || '') };
+  } catch (e) {
+    // the native binary is what breaks on a platform change, so a failure here is the useful answer
+    out.runtime.sharp = { ok: false, error: String(e.message || e).slice(0, 120) };
+  }
+  if (db.configured()) {
+    const t0 = Date.now();
+    try { await db.raw('select 1 as ok'); out.runtime.db_ms = Date.now() - t0; }
+    catch (e) { out.runtime.db_ms = null; out.runtime.db_error = String(e.message || e).slice(0, 120); }
+  }
   // How many payments are stuck unapplied, and since when.
   if (db.configured()) {
     try {

@@ -107,3 +107,43 @@ test('a failing schema probe reports unavailable and never breaks the health ans
   assert.equal(r.c, 200, 'the endpoint still answers');
   assert.deepEqual(r.body.schema, { error: 'unavailable' });
 });
+
+// T4: the runtime probes. A probe that fails says ok:false instead of taking the whole health answer down with it,
+// because "sharp will not load on this platform" is exactly what someone needs to read at 2am.
+test('the runtime section reports sharp, the node version and how long a query took', async () => {
+  const db = {
+    configured: () => true,
+    rest: async () => [],
+    raw: async () => [{ ok: 1 }]
+  };
+  const dbPath = require.resolve('../api/_db.js');
+  require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: db, children: [], paths: [] };
+  delete require.cache[require.resolve('../api/health.js')];
+  const health = require('../api/health.js');
+  const r = { c: 200, body: null, status(c) { this.c = c; return this; }, json(j) { this.body = j; }, setHeader() {} };
+  await health({ method: 'GET', url: '/api/health', query: {}, headers: {} }, r);
+
+  assert.equal(r.c, 200);
+  assert.equal(r.body.runtime.node, process.version);
+  assert.equal(typeof r.body.runtime.sharp.ok, 'boolean', 'sharp either loads or says it did not');
+  if (r.body.runtime.sharp.ok) assert.match(String(r.body.runtime.sharp.version), /^\d+\./, 'a version, not a boolean');
+  assert.equal(typeof r.body.runtime.db_ms, 'number');
+  assert.ok(r.body.runtime.db_ms >= 0);
+});
+
+test('a probe that throws reports ok:false and the endpoint still answers', async () => {
+  const db = {
+    configured: () => true,
+    rest: async () => [],
+    raw: async (sql) => { if (/select 1 as ok/.test(sql)) throw new Error('connection terminated'); return []; }
+  };
+  const dbPath = require.resolve('../api/_db.js');
+  require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: db, children: [], paths: [] };
+  delete require.cache[require.resolve('../api/health.js')];
+  const health = require('../api/health.js');
+  const r = { c: 200, body: null, status(c) { this.c = c; return this; }, json(j) { this.body = j; }, setHeader() {} };
+  await health({ method: 'GET', url: '/api/health', query: {}, headers: {} }, r);
+  assert.equal(r.c, 200, 'the endpoint answered anyway');
+  assert.equal(r.body.runtime.db_ms, null, 'no time to report when the query failed');
+  assert.match(String(r.body.runtime.db_error), /connection terminated/);
+});
