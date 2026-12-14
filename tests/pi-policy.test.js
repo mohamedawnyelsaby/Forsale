@@ -123,7 +123,9 @@ test('the Marwan prompt is the only place allowed to name another currency, and 
 });
 
 test('user text is never turned into a link, and the places it is rendered escape it', () => {
-  const src = pub('index.html');
+  // The page and its one same-origin script: the owner console moved to public/admin.js so that nobody who is not an
+  // admin downloads it, and the rule follows the rendering wherever it lives.
+  const src = pub('index.html') + '\n' + pub('admin.js');
   // nothing in the page rewrites a URL inside text into an anchor: a listing description, a message or a report
   // note stays text, so nobody can make the app render a link that the app did not put there.
   assert.doesNotMatch(src, /linkify|autoLink/i, 'an auto-linker exists');

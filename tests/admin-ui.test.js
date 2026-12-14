@@ -6,7 +6,12 @@ const assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
 
 const root = path.join(__dirname, '..');
-const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
+const adminJs = fs.readFileSync(path.join(root, 'public/admin.js'), 'utf8');
+// The console is its own file now, fetched by the page only for an admin. The test puts it on the page up front, so
+// these tests still drive the console code the browser runs, just without waiting for a second request.
+const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8')
+  .replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '')
+  .replace('</body>', '<script>' + adminJs + '</script></body>');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 const NASTY = '<img src=x onerror="alert(1)">Co';
@@ -312,9 +317,16 @@ test('hostile text is text in every tab that carries it', async () => {
       : { results: [{ uid: 'u-x', username: EVIL, role: 'user', company_name: EVIL, suspended: false }], min: 3 };
     return { ok: true, json: async () => b, text: async () => JSON.stringify(b) };
   };
-  w.eval("admUserQ = 'nile'");   // the users tab shows results once there is a search, as a person would type one
   for (const tab of ['reports', 'companies', 'users', 'audit']) {
     w.eval(`location.hash = '#admin/${tab}'`); await wait(250);
+    if (tab === 'users') {
+      // the users tab shows results once there is a search, and a person types one: the console is its own file now,
+      // so its state is not the page's to set from outside
+      const i = w.document.getElementById('admUserQ');
+      i.value = 'nile';
+      w.document.querySelector('#adm [data-aact="user-search"]').click();
+      await wait(250);
+    }
     const d = w.document;
     assert.equal(d.querySelectorAll('#adm img[src="x"]').length, 0, tab + ' parsed markup from user text');
     assert.equal(d.querySelectorAll('#adm script').length, 0, tab + ' ran script from user text');
@@ -335,4 +347,18 @@ test('the console fits a 380px phone: the tab bar wraps and nothing is fixed wid
   const el = w.document.querySelector('#adm');
   assert.ok(el, 'the view exists');
   assert.equal(el.getAttribute('style'), null, 'it carries no inline width');
+});
+
+test('the console is not in the page: it is a file of its own, fetched only when an admin opens it', () => {
+  const src = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
+  // B8: nobody who is not an admin downloads the console. Its code and its endpoints are in public/admin.js, and the
+  // page only ever mentions the file it will fetch.
+  assert.doesNotMatch(src, /what=admin-users/, 'the console code is still in the page');
+  assert.doesNotMatch(src, /function admShell\(/, 'the console shell is still in the page');
+  const load = /s\.src\s*=\s*'([^']+)'/.exec(src);
+  assert.ok(load, 'the page no longer fetches the console at all');
+  assert.equal(load[1], '/admin.js');
+  assert.ok(fs.existsSync(path.join(root, 'public', load[1])), 'the file the page asks for exists');
+  assert.match(adminJs, /what=admin-users/, 'and the console code really is in it');
+  assert.match(src, /if\(me&&me\.profile&&!me\.admin\)/, 'a known non-admin is refused without downloading anything');
 });

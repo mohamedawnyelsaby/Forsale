@@ -714,267 +714,28 @@ async function openDash(){
   renderDash();
  }catch(e){el.querySelector('.dw').innerHTML=`<p>${esc(e.message||T('loadFail'))}</p>`}}
 
-/* ---------- the owner's console ----------
-   Its own full-screen view, reached from the account sheet, with one tab open at a time: #admin/<tab>. Only the tab
-   that is open asks for anything, so opening the console costs one request instead of the six the old dashboard made,
-   and a tab that was never opened costs nothing. The server is still the only gate: every call behind these tabs
-   re-reads the platform role from the database, so hiding a tab is a convenience and never a permission. */
-const ADM_TABS=['overview','reports','money','users','companies','audit','funnel'];
-let admTab=null,admData={},admPending=null,admUserQ='',admUserDetail=null,admAuditAction='',admAuditTarget='';
-
-const admTabLabel=k=>T('admTab_'+k);
-const admRow=btn=>btn.closest('.mrow');
-const admNoteOf=btn=>{const row=admRow(btn),i=row?row.querySelector('.rnote'):null;return ((i&&i.value)||'').replace(/\s+/g,' ').trim()};
-
-// What each tab asks for. Nothing here runs until its tab is opened.
-const ADM_LOAD={
- overview:()=>api('/api/my?what=admin-overview'),
- reports:async()=>{const [flagged,review]=await Promise.all([api('/api/my?what=admin-flagged'),api('/api/my?what=admin-review')]);return {flagged,review}},
- money:()=>api('/api/my?what=admin-payments'),
- users:()=>api('/api/my?what=admin-users'),
- audit:()=>api('/api/my?what=admin-audit'),
- companies:()=>api('/api/my?what=admin-companies'),
- funnel:()=>api('/api/my?what=admin-funnel')
-};
-
-function admShell(tab){
- const tabs=ADM_TABS.map(k=>`<button class="chip ${k===tab?'on':''}" role="tab" aria-selected="${k===tab}" data-admtab="${k}">${esc(admTabLabel(k))}</button>`).join('');
- return `<div class="pgbar"><button class="ib" id="admBack" aria-label="${esc(T('back'))}">${lang==='ar'?'→':'←'}</button><b>${esc(T('admConsole'))}</b></div>`
-  +`<div class="dw"><div class="chips" role="tablist" aria-label="${esc(T('admConsole'))}" style="margin:0 0 16px">${tabs}</div><div id="admBody"><p class="note">${esc(T('thinking'))}</p></div></div>`;
+/* The owner console lives in /admin.js, fetched the first time an admin opens it: 21 KB of code that only an admin
+   can run has no business in every visitor's first load. Everything it uses from this page is already global, so the
+   file needs no bridge - only these two entry points, which the hash router already calls. */
+let admLoading=null;
+function openAdmin(tab){
+ // A signed-in non-admin is told no without downloading anything; the file's own guard still runs for everyone else.
+ // Only refuse without downloading when the role is known: before the profile loads there is nothing to judge, and
+ // the file's own guard runs anyway.
+ if(me&&me.profile&&!me.admin){toast(T('admNo'));return}
+ const go=()=>window.__admOpen?window.__admOpen(tab):undefined;
+ if(window.__admOpen)return go();
+ if(!admLoading)admLoading=new Promise((resolve,reject)=>{
+  const s=document.createElement('script');
+  s.src='/admin.js';
+  s.onload=()=>resolve();
+  s.onerror=()=>{admLoading=null;toast(T('loadFail'));reject(new Error('the owner console could not be loaded'))};
+  document.head.appendChild(s);
+ });
+ return admLoading.then(go,()=>{});
 }
+function closeAdm(){if(window.__admClose)window.__admClose()}
 
-function closeAdm(){const el=$('adm');if(!el)return;el.classList.remove('on');el.innerHTML='';admTab=null;if(!window.curPg&&!$('dash').classList.contains('on'))document.body.style.overflow=''}
-function admBack(){if(window._fromAdm)history.back();else{history.replaceState(null,'',location.pathname+location.search);route()}}
-
-async function openAdmin(tab){
- if(!CFG.db)return toast(T('dbOff'));
- if(!user){await connect(false);if(!user)return admBack()}
- if(!me.profile)await loadMe();
- if(!me.admin){toast(T('admNo'));return admBack()}
- const t=ADM_TABS.includes(tab)?tab:'overview';
- admTab=t;
- const el=$('adm');el.classList.add('on');document.body.style.overflow='hidden';
- el.innerHTML=admShell(t);
- await renderAdm(t);
-}
-
-async function renderAdm(t){
- const body=$('admBody');if(!body)return;
- if(admData[t]===undefined){
-  try{admData[t]=await ADM_LOAD[t]()}catch(e){body.innerHTML=`<p class="note">${esc(e.message||T('loadFail'))}</p>`;return}
- }
- if(admTab!==t)return;             // the person moved to another tab while this one loaded
- body.innerHTML=ADM_RENDER[t](admData[t]);
-}
-
-// The audit filters, as a query string. The cursor is whatever the server last returned.
-function auditQuery(cursor){
- const p=[];
- if(admAuditAction)p.push('action='+encodeURIComponent(admAuditAction));
- if(admAuditTarget)p.push('target='+encodeURIComponent(admAuditTarget));
- if(cursor)p.push('cursor='+encodeURIComponent(cursor));
- return p.length?'&'+p.join('&'):'';
-}
-
-// Re-render the open tab: from the cache, or from the server when an action invalidated it.
-async function admRefresh(){const el=$('adm');if(!el||!admTab)return;el.innerHTML=admShell(admTab);await renderAdm(admTab)}
-
-const ADM_RENDER={
- // Activity: labelled counts, counted by the database. The window is stated, every number has a name, and the row of
- // "a + b + c" that meant nothing is gone.
- overview(d){
-  const stKey=k=>T('admSt_'+k)||k;
-  const chips=m=>{const e=Object.entries(m||{});return e.length?e.map(([k,v])=>`<span class="chip2">${esc(stKey(k))} ${esc(String(v))}</span>`).join(' '):`<small>0</small>`};
-  const stat=(icon,label,value)=>`<div class="mrow"><div class="av">${icon}</div><div style="flex:1"><b>${esc(label)}</b><small>${esc(String(value))}</small></div></div>`;
-  const t=d.totals||{};
-  const dayRows=(d.per_day||[]).slice().reverse().map(x=>`<div class="mrow"><div class="av">📅</div><div style="flex:1"><b>${esc(x.day)}</b><small>${esc(T('ovAccounts'))} ${esc(String(x.accounts))} · ${esc(T('ovListings'))} ${esc(String(x.listings))}</small></div></div>`).join('');
-  return `<h3 class="serif" style="font-size:24px;margin:0 0 6px">${esc(T('admOverview'))}</h3><p class="note" style="margin:0 0 14px">${esc(T('ovWindow'))}</p>`
-   +stat('👤',T('ovAccounts'),t.accounts||0)
-   +stat('🏠',T('ovListings'),t.listings||0)
-   +`<div class="mrow"><div class="av">π</div><div style="flex:1"><b>${esc(T('ovPayments'))}</b><small>${chips(d.payments_by_status)}</small></div></div>`
-   +`<div class="mrow"><div class="av">🔖</div><div style="flex:1"><b>${esc(T('ovReservations'))}</b><small>${chips(d.reservations_by_status)}</small></div></div>`
-   +stat('!',T('ovFlagged'),d.flagged_open||0)
-   +stat('↩',T('ovRefunds'),d.refunds_due||0)
-   +`<h3 class="serif" style="font-size:20px;margin:24px 0 10px">${esc(T('ovPerDay'))}</h3>`+(dayRows||`<p class="note">${esc(T('admNothing'))}</p>`);
- },
- reports(d){
-  // A flagged listing is shown the way a person decides about it: its photos, the start of its description, its price,
-  // its city, who posted it, and every report with its reason and date. The reporter is never identified - a report is
-  // a signal about a listing. Thumbnails come from our own storage and only over https; anything else is dropped
-  // rather than fetched.
-  const thumb=u=>/^https:\/\/[^\s"'<>]+$/.test(String(u))&&!/\.\./.test(String(u))?`<img src="${esc(u)}" alt="" loading="lazy" style="width:72px;height:54px;object-fit:cover;border-radius:10px;border:1px solid var(--line)">`:'';
-  const flagged=((d.flagged||{}).listings||[]).map(l=>{
-   const reps=(l.reports||[]).map(r=>`<div class="loc">${esc(T('admSt_'+r.reason)||r.reason)} · ${esc(day(r.created_at))}${r.note?' · '+esc(r.note):''}</div>`).join('')||`<div class="loc">${esc(T('admNoReports'))}</div>`;
-   const thumbs=(l.photos||[]).slice(0,3).map(thumb).join('');
-   const desc=String(l.description||'').replace(/\s+/g,' ').trim();
-   return `<div class="mrow rrow"><div class="av">!</div><div style="flex:1"><b>${esc(l.title)}</b>`
-    +`<small>${esc(l.city||'')} · ${esc(String(l.price_pi))} π${l.owner?' · <bdi dir="ltr">@'+esc(l.owner)+'</bdi>':''}</small>`
-    +(thumbs?`<div style="display:flex;gap:8px;margin:8px 0">${thumbs}</div>`:'')
-    +(desc?`<div class="loc">${esc(desc.slice(0,140))}${desc.length>140?'…':''}</div>`:'')
-    +`<div style="margin:6px 0">${reps}</div>`
-    +`<input class="rnote" maxlength="500" placeholder="${esc(T('admNotePh'))}" aria-label="${esc(T('admNotePh'))}"></div>`
-    +`<div class="acts"><button data-aact="open" data-lid="${esc(l.id)}">${esc(T('admOpenListing'))}</button><button class="pri" data-aact="restore" data-lid="${esc(l.id)}">${esc(T('admRestore'))}</button><button class="dng" data-aact="ldelete" data-lid="${esc(l.id)}">${esc(T('admDelete'))}</button></div></div>`;
-  }).join('');
-  const review=((d.review||{}).listings||[]).map(l=>`<div class="mrow rrow"><div class="av">⚑</div><div style="flex:1"><b>${esc(l.title)}</b><small>${esc(l.city||'')} · ${esc(T('admReviewWhy'))}</small><input class="rnote" data-rid="${esc(l.id)}" maxlength="500" placeholder="${esc(T('admNotePh'))}" aria-label="${esc(T('admNotePh'))}"></div><div class="acts"><button class="pri" data-aact="review" data-lid="${esc(l.id)}">${esc(T('admClear'))}</button></div></div>`).join('');
-  return `<h3 class="serif" style="font-size:24px;margin:0 0 12px">${esc(T('admFlagged'))}</h3>`+(flagged||`<p class="note">${esc(T('admNoFlagged'))}</p>`)
-   +`<h3 class="serif" style="font-size:24px;margin:28px 0 12px">${esc(T('admReview'))}</h3>`+(review||`<p class="note">${esc(T('admReviewNone'))}</p>`);
- },
- users(d){
-  const q=admUserQ||'';
-  const head=`<h3 class="serif" style="font-size:24px;margin:0 0 12px">${esc(T('admTab_users'))}</h3>`
-   +`<div class="addteam" style="display:flex;gap:8px;align-items:center"><input id="admUserQ" class="rnote" maxlength="80" value="${esc(q)}" placeholder="${esc(T('admUserSearchPh'))}" aria-label="${esc(T('admUserSearchPh'))}"><button class="ncb" data-aact="user-search" style="margin:0">${esc(T('admSearch'))}</button></div>`;
-  const counts=(label,m)=>{
-   const e=Object.entries(m||{});
-   return `<div class="mrow"><div class="av">•</div><div style="flex:1"><b>${esc(label)}</b><small>${e.length?e.map(([k,v])=>`<span class="chip2">${esc(T('admSt_'+k)||k)} ${esc(String(v))}</span>`).join(' '):esc(T('admNoCounts'))}</small></div></div>`;
-  };
-  if(admUserDetail&&admUserDetail.user){
-   const u=admUserDetail.user;
-   return head+`<div class="mrow"><div class="av">👤</div><div style="flex:1"><b><bdi dir="ltr">@${esc(u.username||u.uid)}</bdi></b><small>${esc(T('admRole'))}: ${esc(u.role)}${u.company_name?' · '+esc(u.company_name):''} · ${esc(T('admJoined'))} ${esc(day(u.joined||''))}</small><div class="loc">${u.suspended?esc(T('admSuspendedOn'))+(u.suspended_at?' · '+esc(day(u.suspended_at)):''):esc(T('admNotSuspended'))}</div>${u.suspended_note?`<div class="loc">${esc(u.suspended_note)}</div>`:''}<input class="rnote" maxlength="500" placeholder="${esc(T('admNotePh'))}" aria-label="${esc(T('admNotePh'))}"></div><div class="acts">${u.suspended?`<button class="pri" data-aact="unsuspend" data-uid="${esc(u.uid)}">${esc(T('admUnsuspend'))}</button>`:`<button class="dng" data-aact="suspend" data-uid="${esc(u.uid)}">${esc(T('admSuspend'))}</button>`}</div></div>`
-    +counts(T('admListingsBy'),admUserDetail.listings)
-    +counts(T('admResBy'),admUserDetail.reservations)
-    +counts(T('admPayBy'),admUserDetail.payments)
-    +counts(T('admRepBy'),admUserDetail.reports);
-  }
-  const rows=(d.results||[]).map(u=>`<button class="mrow" data-admuser="${esc(u.uid)}" style="width:100%;text-align:start;background:none;border:0;border-radius:0;border-bottom:1px solid var(--line)"><div class="av">👤</div><div style="flex:1"><b><bdi dir="ltr">@${esc(u.username||u.uid)}</bdi></b><small>${esc(u.role)}${u.company_name?' · '+esc(u.company_name):''}${u.suspended?' · '+esc(T('admSuspendedOn')):''}</small></div></button>`).join('');
-  const note=q.length<3?`<p class="note">${esc(T('admUserMin'))}</p>`:(rows||`<p class="note">${esc(T('admUserNone'))}</p>`);
-  return head+note;
- },
- money(d){
-  const rows=(d.payments||[]).map(p=>{
-   // The address is what the owner copies into Pi's own wallet app to send the Pi back, so it is isolated in its own
-   // LTR run (bdi) even on an Arabic page, and it has a copy button: retyping 56 characters is how a refund goes to
-   // the wrong account. The note and the optional txid live on the row they belong to.
-   const stuck=p.stuck?`<span class="chip2">${esc(T('admStuck'))}</span> `:'';
-   const addr=p.payer_address?`<div class="loc"><bdi dir="ltr">${esc(p.payer_address)}</bdi> <button class="ib" data-aact="copyaddr" data-addr="${esc(p.payer_address)}" aria-label="${esc(T('admCopy'))}" title="${esc(T('admCopy'))}">⧉</button></div>`:'';
-   return `<div class="mrow rrow"><div class="av">π</div><div style="flex:1"><b>${esc(p.kind)} · ${esc(String(p.amount))} π</b><small>${stuck}${esc(p.status)} · ${esc(day(p.created_at))} · <bdi dir="ltr">@${esc(p.payer||p.uid||'')}</bdi></small>${p.listing_title?`<div class="loc">${esc(p.listing_title)}</div>`:''}${addr}<div class="loc">${esc(p.refund_note||p.note||'')}</div><input class="rnote" maxlength="500" placeholder="${esc(T('admNotePh'))}" aria-label="${esc(T('admNotePh'))}"><input class="txi" maxlength="64" dir="ltr" placeholder="${esc(T('admTxidPh'))}" aria-label="${esc(T('admTxid'))}"></div><div class="acts">${p.status==='unapplied'?`<button class="pri" data-aact="retry" data-pid="${esc(p.pi_payment_id)}">${esc(T('admRetry'))}</button>`:''}<button class="pri" data-aact="refunded" data-pid="${esc(p.pi_payment_id)}">${esc(T('admRefunded'))}</button></div></div>`;
-  }).join('');
-  const mig=d.migrated===false?`<p class="note">${esc(T('admNoMig'))}</p>`:'';
-  return `<h3 class="serif" style="font-size:24px;margin:0 0 12px">${esc(T('admPayments'))}</h3>`+mig+(rows||`<p class="note">${esc(T('admNoPayments'))}</p>`);
- },
- audit(d){
-  // Read only: there is no edit and no delete here, and the table itself refuses both. Each row says who did what to
-  // whom, when, and why - the target is a person or a listing when it can be resolved, never a bare id.
-  const rows=(d.rows||[]).map(r=>`<div class="mrow"><div class="av">🕘</div><div style="flex:1"><b>${esc(T('admAct_'+String(r.action).replace(/-/g,'_'))||r.action)}</b><small><bdi dir="ltr">@${esc(r.admin)}</bdi> · ${esc(day(r.created_at))}${r.target_label?' · '+esc(r.target_label):''}</small>${r.note?`<div class="loc">${esc(r.note)}</div>`:''}</div></div>`).join('');
-  const filters=`<div class="addteam" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="admAuditAction" class="rnote" maxlength="60" value="${esc(admAuditAction)}" placeholder="${esc(T('admAuditAction'))}" aria-label="${esc(T('admAuditAction'))}"><input id="admAuditTarget" class="rnote" maxlength="80" value="${esc(admAuditTarget)}" placeholder="${esc(T('admAuditTarget'))}" aria-label="${esc(T('admAuditTarget'))}"><button class="ncb" data-aact="audit-filter" style="margin:0">${esc(T('admSearch'))}</button></div>`;
-  return `<h3 class="serif" style="font-size:24px;margin:0 0 12px">${esc(T('admTab_audit'))}</h3>`+filters+(rows||`<p class="note">${esc(T('admAuditNone'))}</p>`)
-   +(d.next?`<button class="ncb" data-aact="audit-more" data-cursor="${esc(d.next)}">${esc(T('admAuditMore'))}</button>`:'');
- },
- companies(d){
-  const rows=(d.companies||[]).map(c=>{
-   const st=c.verified?`${esc(T('admVerified'))}${c.verified_at?' \u00b7 '+esc(day(c.verified_at)):''}`:esc(T('admNot'));
-   // The note is asked for inside the confirmation step, so a decision cannot be taken without a reason beside it.
-   if(admPending&&admPending.uid===c.uid)return `<div class="mrow rrow"><div class="av">🏢</div><div style="flex:1"><b>${esc(c.name||c.username)}</b><small><bdi dir="ltr">@${esc(c.username)}</bdi> \u00b7 ${st}</small><div class="addteam"><input class="rnote" maxlength="500" placeholder="${esc(T('admNotePh'))}" aria-label="${esc(T('admNotePh'))}"></div></div><div class="acts"><button class="pri" data-aact="go" data-uid="${esc(c.uid)}">${esc(T('admConfirm'))}</button><button data-aact="no">${esc(T('admCancel'))}</button></div></div>`;
-   const acts=c.verified?`<button data-aact="unverify" data-uid="${esc(c.uid)}">${esc(T('admUnverify'))}</button>`
-    :`<button class="pri" data-aact="verify" data-uid="${esc(c.uid)}">${esc(T('admVerify'))}</button>`;
-   return `<div class="mrow"><div class="av">🏢</div><div style="flex:1"><b>${esc(c.name||c.username)}</b><small><bdi dir="ltr">@${esc(c.username)}</bdi> \u00b7 ${st}</small></div><div class="acts">${acts}</div></div>`;
-  }).join('');
-  const mig=d.migrated===false?`<p class="note">${esc(T('admNoMig'))}</p>`:'';
-  return `<h3 class="serif" style="font-size:24px;margin:0 0 8px">${esc(T('admTitle'))}</h3><p class="note" style="margin:0 0 14px">${esc(T('admSub'))}</p>`+mig+(rows||`<p class="note">${esc(T('admNone'))}</p>`);
- },
- funnel(d){
-  const rows=((d&&d.days)||[]).slice().reverse().map(dd=>`<div class="mrow"><div class="av">${esc(String(dd).slice(5))}</div><div style="flex:1"><b>${esc(dd)}</b><small dir="${lang==='ar'?'rtl':'ltr'}">${((d.names||[]).map(n=>{const c='<bdi>'+esc(String(((d.counts||{})[dd]||{})[n]||0))+'</bdi>',lab=esc(T('ev_'+n)||n);return '<span class="fpair">'+(lang==='ar'?c+lab:lab+c)+'</span>'}).join(' · '))}</small></div></div>`).join('');
-  return `<h3 class="serif" style="font-size:24px;margin:0 0 12px">${esc(T('admFunnel'))}</h3>`+(rows||`<p class="note">${esc(T('admNothing'))}</p>`);
- }
-};
-
-/* Every button in the console, in one delegated handler. A decision needs its reason from its own row, and the
-   destructive ones are two-step: the first press asks, the second acts, so a mis-tap on a phone changes nothing. */
-function admBind(){
- const el=$('adm');if(!el)return;
- el.onclick=async e=>{
-  if(e.target.closest('#admBack'))return admBack();
-  const person=e.target.closest('[data-admuser]');
-  if(person){
-   try{admUserDetail=await api('/api/my?what=admin-users&uid='+encodeURIComponent(person.dataset.admuser));await admRefresh()}catch(err){toast(err.message||T('err'))}
-   return;
-  }
-  const tabBtn=e.target.closest('[data-admtab]');
-  if(tabBtn){const t=tabBtn.dataset.admtab;if(t===admTab)return;admTab=t;admPending=null;el.innerHTML=admShell(t);return renderAdm(t)}
-  const act=e.target.closest('[data-aact]');if(!act)return;
-  const a=act.dataset.aact;
-  if(a==='copyaddr'){
-   // A refund address is copied, never retyped. The button says so in both languages, and a browser that refuses
-   // the clipboard is told apart from a copy that worked.
-   try{await navigator.clipboard.writeText(act.dataset.addr||'');act.textContent='✓';toast(T('admCopyOk'))}catch(err){toast(T('err'))}
-   return;
-  }
-  if(a==='open'){location.hash='#p'+act.dataset.lid;return}   // in the app, never a new tab or another site
-  if(a==='audit-filter'){
-   const ai=$('admAuditAction'),ti=$('admAuditTarget');
-   admAuditAction=((ai&&ai.value)||'').trim();admAuditTarget=((ti&&ti.value)||'').trim();
-   try{admData.audit=await api('/api/my?what=admin-audit'+auditQuery());await admRefresh()}catch(err){toast(err.message||T('err'))}
-   return;
-  }
-  if(a==='audit-more'){
-   // the cursor is opaque: the page hands back exactly what the server gave it, and never builds one
-   try{
-    const next=await api('/api/my?what=admin-audit'+auditQuery(act.dataset.cursor));
-    admData.audit={rows:[...(admData.audit.rows||[]),...(next.rows||[])],next:next.next};
-    await admRefresh();
-   }catch(err){toast(err.message||T('err'))}
-   return;
-  }
-  if(a==='user-search'){
-   const i=$('admUserQ');admUserQ=((i&&i.value)||'').trim();admUserDetail=null;
-   try{admData.users=await api('/api/my?what=admin-users&q='+encodeURIComponent(admUserQ));await admRefresh()}catch(err){toast(err.message||T('err'))}
-   return;
-  }
-  if(a==='suspend'||a==='unsuspend'){
-   const why=admNoteOf(act);
-   if(why.length<5)return toast(T('admNoteNeed'));
-   if(act.dataset.armed!=='1'){
-    act.dataset.armed='1';act.textContent=T('admAsk');
-    setTimeout(()=>{if(act.isConnected){act.dataset.armed='';act.textContent=a==='suspend'?T('admSuspend'):T('admUnsuspend')}},6000);
-    return;
-   }
-   try{
-    await api('/api/my',{method:'POST',body:{action:a==='suspend'?'admin-user-suspend':'admin-user-unsuspend',uid:act.dataset.uid,note:why}});
-    admUserDetail=await api('/api/my?what=admin-users&uid='+encodeURIComponent(act.dataset.uid));
-    admData.users=await api('/api/my?what=admin-users&q='+encodeURIComponent(admUserQ));
-    await admRefresh();toast(T('admDone'))
-   }catch(err){toast(err.message||T('err'))}
-   return;
-  }
-  if(a==='no'){admPending=null;return admRefresh()}
-  if(a==='verify'||a==='unverify'){admPending={uid:act.dataset.uid,act:a};return admRefresh()}
-  if(a==='go'){
-   if(!admPending)return;
-   const why=admNoteOf(act);
-   if(why.length<5)return toast(T('admNoteNeed'));
-   try{
-    await api('/api/my',{method:'POST',body:{action:admPending.act==='verify'?'admin-company-verify':'admin-company-unverify',uid:admPending.uid,note:why}});
-    admPending=null;admData.companies=undefined;await admRefresh();toast(T('admDone'))
-   }catch(err){toast(err.message||T('err'))}
-   return;
-  }
-  if(a==='review'||a==='restore'||a==='ldelete'||a==='refunded'||a==='retry'){
-   const why=admNoteOf(act);
-   if(why.length<5)return toast(a==='review'?T('admClearNeed'):T('admNoteNeed'));
-   if(act.dataset.armed!=='1'){
-    act.dataset.armed='1';act.textContent=T('admAsk');
-    setTimeout(()=>{if(act.isConnected){act.dataset.armed='';act.textContent=a==='review'?T('admClear'):a==='restore'?T('admRestore'):a==='ldelete'?T('admDelete'):a==='retry'?T('admRetry'):T('admRefunded')}},6000);
-    return;
-   }
-   const lid=act.dataset.lid,pid=act.dataset.pid,row=admRow(act);
-   const txi=a==='refunded'&&row?row.querySelector('.txi'):null,tx=((txi&&txi.value)||'').trim();
-   const body=a==='restore'?{action:'admin-listing-restore',id:lid,note:why}
-    :a==='ldelete'?{action:'admin-listing-delete',id:lid,note:why}
-    :a==='review'?{action:'admin-review-clear',id:lid,note:why}
-    :a==='retry'?{action:'admin-payment-retry',pi_payment_id:pid,note:why}
-    :{action:'admin-payment-refunded',pi_payment_id:pid,note:why,...(tx?{refund_txid:tx}:{})};
-   try{await api('/api/my',{method:'POST',body});admData[admTab]=undefined;await admRefresh();toast(T('admDone'))}catch(err){toast(err.message||T('err'))}
-  }
- };
-}
-
-// One guard for the writes a suspended account may not make. The server refuses them anyway - this only stops the
-// person from filling in a form that will be refused, and says why in the page's own language.
-function susBlocked(){if(me&&me.suspended){toast(T('susBody'));return true}return false}
-function susBanner(){
- if(!me||!me.suspended)return '';
- const contact=(CFG&&CFG.contact_email)?`<div class="loc"><bdi dir="ltr">${esc(CFG.contact_email)}</bdi></div>`:'';
- return `<div class="warn" role="status" style="margin:0 0 14px"><b>${esc(T('susTitle'))}</b><div>${esc(T('susBody'))}</div>${contact?`<small>${esc(T('susContact'))}</small>${contact}`:''}</div>`;
-}
 function renderDash(){const {role,ls,rs,co}=dashData,el=$('dash').querySelector('.dw');
  if(susBanner())el.innerHTML=susBanner();
  if(role==='company')renderCompany(el,co,rs);
@@ -1051,7 +812,6 @@ if(msgSendEl)msgSendEl.onclick=async()=>{
  try{if(susBlocked())return;await api('/api/my',{method:'POST',body:{action:'message-send',reservation_id:msgRid,body:v}});i.value='';await renderThread()}catch(err){toast(err.message||T('err'))}
 };
 const availEl=$('availF');if(availEl)availEl.onchange=()=>reloadListings();
-admBind();
 $('dash').onclick=async e=>{
  if(e.target.closest('#dBack'))return dashBack();
  if(e.target.closest('#dRole'))return openRolePicker();
@@ -1163,6 +923,14 @@ async function askSend(q){q=(q||'').trim();if(!q||!askCtx)return;const lg=$('ask
 $('askNew').onclick=()=>{if(askCtx){chat.ask=[];$('askLog').innerHTML=`<div class="m a">${T('askhi')}</div>`;toast(T('newok'))}};
 $('askSend').onclick=()=>askSend($('askQ').value);$('askQ').onkeydown=e=>{if(e.key==='Enter')askSend(e.target.value)};
 $('askSug').onclick=e=>{if(e.target.tagName==='BUTTON')askSend(e.target.textContent)};
+// A suspended account is told why, wherever it tries to write. Not part of the console: the dashboards use it.
+function susBlocked(){if(me&&me.suspended){toast(T('susBody'));return true}return false}
+function susBanner(){
+ if(!me||!me.suspended)return '';
+ const contact=(CFG&&CFG.contact_email)?`<div class="loc"><bdi dir="ltr">${esc(CFG.contact_email)}</bdi></div>`:'';
+ return `<div class="warn" role="status" style="margin:0 0 14px"><b>${esc(T('susTitle'))}</b><div>${esc(T('susBody'))}</div>${contact?`<small>${esc(T('susContact'))}</small>${contact}`:''}</div>`;
+}
+
 function hidePg(){const lf=window._lastFocus;window._lastFocus=null;window.curPg=null;window._fromCard=false;$('pg').classList.remove('on');$('lb').classList.remove('on');document.body.style.overflow='';try{if(lf&&document.body.contains(lf))lf.focus({preventScroll:true})}catch(e){}}
 function route(){
  const h=location.hash,m=/^#p([\w-]+)$/.exec(h),am=/^#admin(?:\/([a-z]+))?$/.exec(h);
