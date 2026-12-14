@@ -62,3 +62,17 @@ Every price and payment is in Pi. Sellers set their own Pi price; the page reads
 - The listing photos in the public page's sample cards are illustrations.
 - No email is sent: there is no mail provider connected.
 - The map view uses an inline SVG world outline, with no external tile requests, until the map task adds them.
+
+## Company verification (the badge)
+
+Policy, as the owner set it: a badge exists **only** for company accounts (`account_role = 'company'`). Individual sellers never get one. Only the platform owner grants or revokes it, manually, after reviewing documents. No API route lets an account request, set or influence it. The badge means exactly "the company's identity and documents were reviewed on the date shown" and is not a guarantee of any listing; the UI and the terms say so in both languages, and an unverified company is shown as "Unverified company".
+
+How it is enforced:
+- `api/_my_admin.js`, reached through `POST /api/my` with `{action:'admin-company-verify'|'admin-company-unverify', uid, note}`. The admin role is re-read from `profiles.role` on every call, never taken from the session. The note is 5 to 500 characters. Demo accounts are refused. If the audit row cannot be written, the change is rolled back: an admin action that cannot be recorded does not happen.
+- `GET /api/my?what=admin-companies` lists every company with its badge state, for the owner console in the page (rendered only when the profile reports the platform role `admin`).
+- `scripts/verify-company.js` (`npm run company:verify -- --uid <uid> --note "<5-500 chars>" [--unverify]`) does the same from a terminal, for the days before the console is open.
+- The badge is cleared automatically when a verified company renames itself or leaves the company role, with a `company-verify-reset` row in the audit trail.
+- `admin_audit` is append-only: a trigger raises on UPDATE and DELETE, so the record of who granted what cannot be edited away.
+- Public reads never expose `company_verified_by` or `company_verified_note`: a listing publishes `seller_company {name, verified, verified_at}` and nothing else.
+
+The columns and the audit table come from `db/schema.sql`. Until that migration is applied the app degrades: listings still read (the query falls back without the badge columns), role changes still work, and the owner console says the columns are missing instead of failing.
