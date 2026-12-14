@@ -386,3 +386,43 @@ test('the public list never shows a demo-owned listing, whatever its status', as
   const direct = await call(api.listings, { query: { id: '99999999-9999-4999-8999-999999999999' } });
   assert.equal(direct.c, 404, 'and it cannot be opened by id either');
 });
+
+test('a member who left the company loses control of the company listings they posted', async () => {
+  const tables = base();
+  const db = fake(tables); const api = routes(db);
+  const TEAM = '22222222-2222-4222-8222-222222222222';
+  // while on the team, the member may edit the company listing they posted
+  const before = await call(api.listings, { method: 'PATCH', uid: U.member, query: { id: TEAM }, body: { title: 'Team Flat edited' } });
+  assert.equal(before.c, 200);
+  // the company removes them
+  const removed = await call(api.my, { method: 'POST', uid: U.company, body: { action: 'team-remove', uid: U.member } });
+  assert.equal(removed.c, 200);
+  assert.equal(tables.company_members.length, 0);
+  // posting it was never what granted control: now they may not edit, delete or read it
+  const edit = await call(api.listings, { method: 'PATCH', uid: U.member, query: { id: TEAM }, body: { title: 'nope' } });
+  assert.equal(edit.c, 403);
+  const del = await call(api.listings, { method: 'DELETE', uid: U.member, query: { id: TEAM } });
+  assert.equal(del.c, 403);
+  // and it is gone from their own dashboard, while the company still sees it
+  const mine = await call(api.my, { uid: U.member, query: { what: 'listings' } });
+  assert.deepEqual(mine.body.listings.map(l => l.id), [], 'the ex-member no longer sees the company listing');
+  const company = await call(api.my, { uid: U.company, query: { what: 'company' } });
+  assert.deepEqual(company.body.listings.map(l => l.id), [TEAM], 'the company still owns it');
+  // the holder keeps control of it
+  const holder = await call(api.listings, { method: 'PATCH', uid: U.company, query: { id: TEAM }, body: { title: 'held' } });
+  assert.equal(holder.c, 200);
+});
+
+test('a company listing nobody can manage is not readable by a stranger, and a personal listing is unaffected', async () => {
+  const tables = base();
+  tables.listings[1].status = 'pending_payment'; // not live, so only its managers may read it
+  const db = fake(tables); const api = routes(db);
+  const TEAM = '22222222-2222-4222-8222-222222222222';
+  const stranger = await call(api.listings, { uid: U.stranger, query: { id: TEAM } });
+  assert.equal(stranger.c, 404, 'a non-active company listing is invisible to a stranger');
+  const holder = await call(api.listings, { uid: U.company, query: { id: TEAM } });
+  assert.equal(holder.c, 200);
+  // a personal listing still belongs to the person who posted it, whatever company they later joined or left
+  const personal = await call(api.listings, { method: 'PATCH', uid: U.owner, query: { id: '11111111-1111-4111-8111-111111111111' }, body: { title: 'still mine' } });
+  assert.equal(personal.c, 200);
+});

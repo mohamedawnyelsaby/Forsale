@@ -15,8 +15,11 @@ const NOT_DEMO = `owner_uid=not.in.(${DEMO_UIDS.join(',')})`;
 // isCompanyMember must be the answer for THIS listing's company_uid, not "member of some company".
 function canManage(user, listing, isCompanyMember) {
   if (!user || !listing) return false;
-  if (String(listing.owner_uid) === String(user.uid)) return true;
-  return Boolean(listing.company_uid) && Boolean(isCompanyMember);
+  // A listing posted for a company belongs to the company, not to whoever happened to post it: when a member
+  // leaves the team, their old listings stay with the company and they lose control of them. Posting it was
+  // never the thing that granted control - being the company, or being on its team today, is.
+  if (listing.company_uid) return Boolean(isCompanyMember) || String(listing.company_uid) === String(user.uid);
+  return String(listing.owner_uid) === String(user.uid);
 }
 
 // The company a person posts for, if any: their own company when they hold the company role, otherwise the
