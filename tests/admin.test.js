@@ -554,3 +554,35 @@ test('the audit log is admin only and has no write path at all', async () => {
   }
   assert.equal(db.tables.admin_audit.length, 2, 'nothing was written');
 });
+
+/* ---------- T5 step 6: the whole console, closed to anyone who is not an admin ---------- */
+test('every console view is refused to a plain account, and none of them is guessable', async () => {
+  const views = ['admin-companies', 'admin-flagged', 'admin-review', 'admin-payments', 'admin-overview', 'admin-funnel', 'admin-users', 'admin-audit'];
+  for (const what of views) {
+    const db = withFlagged(); const api = routes(db);
+    for (const uid of [USER, CO]) {
+      const r = await call(api, { method: 'GET', uid, query: { what } });
+      assert.equal(r.c, 403, `${what} answered ${r.c} to ${uid}`);
+    }
+  }
+});
+
+test('every console action is refused to a plain account, and writes nothing at all', async () => {
+  const actions = [
+    { action: 'admin-company-verify', uid: CO, note: 'let me verify' },
+    { action: 'admin-company-unverify', uid: CO, note: 'let me unverify' },
+    { action: 'admin-listing-restore', id: FLAGGED, note: 'let me restore it' },
+    { action: 'admin-listing-delete', id: FLAGGED, note: 'let me delete it' },
+    { action: 'admin-review-clear', id: FLAGGED, note: 'let me clear it' },
+    { action: 'admin-payment-refunded', pi_payment_id: 'pay-1', note: 'let me refund it' },
+    { action: 'admin-user-suspend', uid: CO, note: 'let me suspend them' },
+    { action: 'admin-user-unsuspend', uid: CO, note: 'let me unsuspend them' }
+  ];
+  for (const body of actions) {
+    const db = withFlagged(); const api = routes(db);
+    const before = JSON.stringify(db.tables);
+    const r = await call(api, { method: 'POST', uid: USER, body });
+    assert.equal(r.c, 403, body.action);
+    assert.equal(JSON.stringify(db.tables), before, body.action + ' wrote something');
+  }
+});

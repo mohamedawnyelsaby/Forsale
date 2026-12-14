@@ -297,3 +297,42 @@ test('the audit tab reads the log, pages with the cursor the server gave it, and
   assert.match(t, /sent back 1/); assert.match(t, /sent back 3/, 'the next page is appended');
   assert.equal(d.querySelector('#adm [data-aact="audit-more"]'), null, 'and the control goes away at the end');
 });
+
+test('hostile text is text in every tab that carries it', async () => {
+  const EVIL = '<img src=x onerror="alert(1)">';
+  flagged = [{ id: '44444444-4444-4444-8444-444444444444', title: EVIL, city: EVIL, price_pi: 1, description: EVIL, owner: EVIL, photos: [], reports: [{ reason: 'scam', note: EVIL, created_at: '2026-12-14T00:00:00Z' }] }];
+  const w = page(true, [{ uid: 'u-co', username: EVIL, name: EVIL, verified: false }]);
+  await wait(150);
+  const base = w.fetch;
+  w.fetch = async (u, o) => {
+    const p = String(u);
+    if (!p.includes('what=admin-users') && !p.includes('what=admin-audit')) return base(u, o);
+    const b = p.includes('what=admin-audit')
+      ? { rows: [{ id: '00000000-0000-4000-8000-000000000001', admin: EVIL, action: 'payment-refunded', target: 'pay-1', target_kind: null, target_label: EVIL, note: EVIL, created_at: '2026-12-14T00:00:00Z' }], next: null }
+      : { results: [{ uid: 'u-x', username: EVIL, role: 'user', company_name: EVIL, suspended: false }], min: 3 };
+    return { ok: true, json: async () => b, text: async () => JSON.stringify(b) };
+  };
+  w.eval("admUserQ = 'nile'");   // the users tab shows results once there is a search, as a person would type one
+  for (const tab of ['reports', 'companies', 'users', 'audit']) {
+    w.eval(`location.hash = '#admin/${tab}'`); await wait(250);
+    const d = w.document;
+    assert.equal(d.querySelectorAll('#adm img[src="x"]').length, 0, tab + ' parsed markup from user text');
+    assert.equal(d.querySelectorAll('#adm script').length, 0, tab + ' ran script from user text');
+    assert.ok(view(w).includes(EVIL), tab + ' did not show the text at all');
+  }
+  flagged = [];
+});
+
+test('the console fits a 380px phone: the tab bar wraps and nothing is fixed wider than the screen', async () => {
+  const src = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
+  assert.match(src, /\.chips\{display:flex;gap:8px;flex-wrap:wrap\}/, 'the tab bar wraps rather than scrolling sideways');
+  // no rule in the console sets a width wider than a 380px phone
+  // a declaration, not a media condition: (min-width:1500px) is a viewport query and not a fixed width
+  const wide = [...src.matchAll(/(?<!\()min-width\s*:\s*(\d{3,})px/g)].map(m => Number(m[1])).filter(n => n > 380);
+  assert.deepEqual(wide, [], 'nothing demands more than 380px');
+  const w = page(true, []);
+  await wait(150); await open(w, 'overview');
+  const el = w.document.querySelector('#adm');
+  assert.ok(el, 'the view exists');
+  assert.equal(el.getAttribute('style'), null, 'it carries no inline width');
+});
