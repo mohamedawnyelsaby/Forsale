@@ -49,7 +49,7 @@ Vercel's Hobby plan allows **100 deployments per rolling 24 hours across the who
    curl -s https://api.github.com/repos/mohamedawnyelsaby/Forsale/commits/<sha>/status | head -c 400
    ```
    `"state":"success"` with `"Deployment has completed"` means it is live. `"Deployment rate limited"` means **no deployment was created** and the commit is not live: say so rather than assuming it shipped.
-4. **Run the smoke set against the live URL.** Every line below states what "good" is.
+4. **Run the smoke set against the live URL.** `npm run smoke:prod -- https://forsale-homes.vercel.app` runs the whole list below in one go, prints each check with its timing, flags anything slower than two seconds, and exits non-zero if any check fails. The list and the script are the same list: when one changes, change both. The lines are written out here as well, because a person reading a failed run needs to see what was supposed to happen.
 
 ```sh
 H=https://forsale-homes.vercel.app
