@@ -61,7 +61,7 @@ curl -s -o /dev/null -w '%{http_code}\n' "$H/api/my?what=alerts"             # 4
 curl -s -o /dev/null -w '%{http_code}\n' "$H/api/my?what=admin-funnel"       # 401 without a session
 curl -s -o /dev/null -w '%{http_code}\n' -X POST $H/api/my \
   -H 'content-type: application/json' -d '{"action":"event","events":[]}'     # 401 without a session
-curl -s -o /dev/null -w '%{http_code}\n' $H/api/health                       # 404 in production while HEALTH_KEY is unset (that is the design, not a fault)
+curl -s -o /dev/null -w '%{http_code}\n' $H/api/health                       # 401: HEALTH_KEY is set in production and the call had no key. 404 would mean the key is unset (both are the door being closed, not a fault)
 curl -s -o /dev/null -w '%{http_code}\n' $H/privacy                          # 200
 curl -s -o /dev/null -w '%{http_code}\n' $H/terms                            # 200
 ```
