@@ -66,7 +66,9 @@ module.exports = wrap(async (req, res) => {
   try {
     const seen = await db.rest('GET', 'photo_hashes', { query: `hash=eq.${hash}&owner_uid=neq.${enc(user.uid)}&select=hash&limit=1` });
     duplicate = seen.length > 0;
-    await db.rest('POST', 'photo_hashes', { body: { hash, owner_uid: user.uid }, prefer: 'resolution=ignore-duplicates' });
+    // path is the object key of the full image, so a listing save can ask this table which photos it holds without
+    // the browser telling it anything
+    await db.rest('POST', 'photo_hashes', { body: { hash, owner_uid: user.uid, path: stem + '.jpg' }, prefer: 'resolution=ignore-duplicates' });
   } catch (e) {
     console.error('[photos] hash not recorded:', String(e && e.message).slice(0, 120));   // never the uid or the url
   }

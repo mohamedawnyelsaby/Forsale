@@ -17,6 +17,23 @@ const pub = r => ({
   seller_company: F.companyOf(r)
 });
 
+// A photo that was already uploaded by another account is a signal for a human, never a refusal: the listing is
+// saved, and needs_review is set for the admin console. The mapping from a photo URL to its hash row is derived here,
+// from the object key under our own storage prefix, so nothing the browser sends can hide it.
+async function photoFlag(photos, uid) {
+  let base;
+  try { base = db.publicUrl(''); } catch (e) { return false; }
+  const keys = (photos || []).map(u => String(u)).filter(u => u.startsWith(base) && !u.includes('..'))
+    .map(u => u.slice(base.length)).filter(Boolean);
+  if (!keys.length) return false;
+  // the hashes of this account's own photos, then whether any of those images also sits under another account
+  const mine = await db.rest('GET', 'photo_hashes', { query: `path=in.(${keys.map(k => enc(k)).join(',')})&owner_uid=eq.${enc(uid)}&select=hash` }).catch(() => []);
+  const hashes = [...new Set(mine.map(r => String(r.hash)))].filter(h => /^[0-9a-f]{64}$/.test(h));
+  if (!hashes.length) return false;
+  const other = await db.rest('GET', 'photo_hashes', { query: `hash=in.(${hashes.join(',')})&owner_uid=neq.${enc(uid)}&select=hash&limit=1` }).catch(() => []);
+  return other.length > 0;
+}
+
 function clean(b, uid, partial) {
   const o = {}, has = k => b[k] !== undefined;
   const str = (k, min, max) => { const v = String(b[k]).replace(/\s+/g, ' ').trim(); if (v.length < min || v.length > max) throw httpErr(400, `${k} must be ${min}-${max} characters`); return v; };
@@ -90,7 +107,9 @@ module.exports = wrap(async (req, res) => {
     // a company account, or a member posting on its behalf, puts the listing under the company; everyone else
     // keeps it personal. posted_by always records the person, so a company dashboard can say who posted what.
     const company_uid = await companyOf(db, user.uid).catch(() => null);
-    const row = (await db.rest('POST', 'listings', { body: { ...o, owner_uid: user.uid, posted_by: user.uid, company_uid, status: 'pending_payment' }, prefer: 'return=representation' }))[0];
+    const body = { ...o, owner_uid: user.uid, posted_by: user.uid, company_uid, status: 'pending_payment' };
+    if (o.photos && o.photos.length && await photoFlag(o.photos, user.uid)) body.needs_review = true;
+    const row = (await db.rest('POST', 'listings', { body, prefer: 'return=representation' }))[0];
     return res.status(201).json(pub(row));
   }
 
@@ -108,6 +127,7 @@ module.exports = wrap(async (req, res) => {
       o.status = b.status;
     }
     if (!Object.keys(o).length) throw httpErr(400, 'nothing to update');
+    if (o.photos && o.photos.length && await photoFlag(o.photos, user.uid)) o.needs_review = true;
     o.updated_at = new Date().toISOString();
     const row = (await db.rest('PATCH', 'listings', { query: `id=eq.${id}`, body: o, prefer: 'return=representation' }))[0];
     return res.json(pub(row));
