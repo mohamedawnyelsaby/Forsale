@@ -12,6 +12,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const NASTY = '<img src=x onerror="alert(1)">Co';
 
 let review = [];
+let flagged = [];
 function page(admin, companies) {
   return new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://x.test/', beforeParse(w) {
     w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
@@ -30,7 +31,7 @@ function page(admin, companies) {
       else if (u.includes('what=reservations')) body = { reservations: [] };
       else if (u.includes('what=admin-companies')) body = { migrated: true, companies };
       else if (u.includes('what=admin-review')) body = { listings: review };
-      else if (u.includes('what=admin-flagged')) body = { listings: [] };
+      else if (u.includes('what=admin-flagged')) body = { listings: flagged };
       else if (u.includes('what=admin-payments')) body = { payments: [] };
       else if (u.includes('what=admin-overview')) body = { days: 14, totals: { accounts: 7, listings: 3, payments: 4, reservations: 2 }, payments_by_status: { completed: 3, refund_due: 1 }, reservations_by_status: { paid: 2 }, flagged_open: 1, refunds_due: 1, per_day: [{ day: '2026-12-14', accounts: 2, listings: 1 }] };
       else if (u.includes('what=admin-funnel')) body = { days: ['2026-12-14'], names: ['view'], counts: { '2026-12-14': { view: 6 } }, total: 6 };
@@ -179,4 +180,52 @@ test('the overview is labelled counts, not a row of numbers without a key', asyn
   }
   assert.doesNotMatch(t, /\d + \+ \d + \+ \d/, 'the unlabelled "a + b + c" row is gone');
   assert.match(t, /completed 3/, 'a payment status carries its own name');
+});
+
+test('a flagged listing is shown with its photos, its seller and every report, and no reporter', async () => {
+  const NASTY_DESC = '<script>alert(1)</script> a flat that is not real';
+  flagged = [{
+    id: '44444444-4444-4444-8444-444444444444', title: NASTY, city: 'Cairo', price_pi: 10,
+    description: NASTY_DESC, owner: 'seller-x',
+    photos: ['https://storage.test/listing-photos/u-x/home.jpg', 'https://storage.test/listing-photos/u-x/home-t.jpg'],
+    reports: [{ reason: 'scam', note: 'asked for money off-platform', created_at: '2026-12-14T00:00:00Z' }]
+  }];
+  const w = page(true, []);
+  await wait(150); await open(w, 'reports');
+  const d = w.document, t = view(w);
+  assert.ok(t.includes('Nile') || t.includes('<img'), 'the row rendered');
+  assert.equal(d.querySelectorAll('#adm img[src="x"]').length, 0, 'the hostile title made no element');
+  assert.ok(t.includes(NASTY_DESC.slice(0, 20)), 'the description is shown as text');
+  assert.equal(d.querySelectorAll('#adm script').length, 0, 'and its markup is not parsed');
+  const imgs = [...d.querySelectorAll('#adm img')].map(i => i.getAttribute('src'));
+  assert.deepEqual(imgs, ['https://storage.test/listing-photos/u-x/home.jpg', 'https://storage.test/listing-photos/u-x/home-t.jpg'], 'thumbnails come from our own storage');
+  assert.match(t, /seller-x/, 'the seller is named');
+  assert.match(t, /scam/, 'the reason is there');
+  assert.match(t, /asked for money off-platform/, 'and the note');
+  assert.doesNotMatch(t, /reporter/i, 'and never the reporter');
+
+  // the listing opens inside the app, never in a new tab or another site
+  const openBtn = [...d.querySelectorAll('#adm [data-aact="open"]')][0];
+  assert.ok(openBtn, 'there is a way to open the listing');
+  assert.equal(openBtn.getAttribute('target'), null);
+  assert.equal(openBtn.dataset.lid, '44444444-4444-4444-8444-444444444444');
+  // the page serves a listing it asks for, so opening it settles instead of retrying
+  w.fetch = async u => {
+    const b = String(u).includes('/api/listings?id=') ? { id: '44444444-4444-4444-8444-444444444444', title: 'Long', city: 'Cairo', type: 'apt', price_pi: 10, beds: 1, baths: 1, area: 50, description: '', amenities: [], photos: [], status: 'active', seller: 'seller-x', created_at: '2026-12-14T00:00:00Z' } : {};
+    return { ok: true, json: async () => b, text: async () => JSON.stringify(b) };
+  };
+  openBtn.click(); await wait(200);
+  assert.equal(w.location.hash, '#p44444444-4444-4444-8444-444444444444', 'the listing opens in the app');
+  flagged = [];
+});
+
+test('a long description is truncated rather than printed whole', async () => {
+  flagged = [{ id: '44444444-4444-4444-8444-444444444444', title: 'Long', city: 'Cairo', price_pi: 10, description: 'x'.repeat(400), owner: 'seller-x', photos: [], reports: [] }];
+  const w = page(true, []);
+  await wait(150); await open(w, 'reports');
+  const t = view(w);
+  assert.ok(t.includes('x'.repeat(140)), 'the start of the description is shown');
+  assert.equal(t.includes('x'.repeat(200)), false, 'and not all of it');
+  assert.match(t, /No reports recorded/, 'a listing with no report says so');
+  flagged = [];
 });

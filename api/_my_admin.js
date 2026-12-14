@@ -104,16 +104,26 @@ async function unverify(db, user, b) {
 
 // ---------- the rest of the console ----------
 
-// Listings that reporters took off the public list, with what was said about them, so the owner can decide.
+/* Listings that reporters took off the public list, with what was said about them, so the owner can decide.
+   Each row carries what a decision needs: the photos (so a bait listing is obvious at a glance), a truncated
+   description, the price, the city, the seller's username and every report with its reason, note and date.
+   Never the reporter: a report is a signal about a listing, not a person to be identified to the seller's side. */
+const FLAGGED_FIELDS = 'id,title,city,price_pi,description,photos,owner_uid,created_at';
 async function adminFlagged(db, user) {
   await requireAdmin(db, user);
   const rows = await db.rest('GET', 'listings', {
-    query: 'status=eq.flagged&select=id,title,city,price_pi,owner_uid,created_at&order=created_at.desc&limit=100'
+    query: `status=eq.flagged&select=${FLAGGED_FIELDS}&order=created_at.desc&limit=100`
   });
   if (!rows.length) return { listings: [] };
-  const reports = await db.rest('GET', 'reports', {
-    query: `listing_id=in.(${rows.map(r => r.id).join(',')})&select=listing_id,reason,note,created_at&order=created_at.desc&limit=500`
-  }).catch(() => []);
+  const ids = rows.map(r => r.id);
+  const uids = [...new Set(rows.map(r => String(r.owner_uid || '')).filter(Boolean))];
+  const [reports, people] = await Promise.all([
+    db.rest('GET', 'reports', {
+      query: `listing_id=in.(${ids.join(',')})&select=listing_id,reason,note,created_at&order=created_at.desc&limit=500`
+    }).catch(() => []),
+    uids.length ? db.rest('GET', 'profiles', { query: `pi_uid=in.(${uids.map(enc).join(',')})&select=pi_uid,username` }).catch(() => []) : []
+  ]);
+  const name = new Map(people.map(p => [String(p.pi_uid), String(p.username || '')]));
   const byListing = new Map();
   for (const r of reports) {
     const k = String(r.listing_id);
@@ -121,7 +131,17 @@ async function adminFlagged(db, user) {
     byListing.get(k).push({ reason: r.reason, note: r.note || '', created_at: r.created_at });
   }
   return {
-    listings: rows.map(l => ({ ...l, reports: byListing.get(String(l.id)) || [] }))
+    listings: rows.map(l => ({
+      id: l.id,
+      title: l.title,
+      city: l.city,
+      price_pi: l.price_pi,
+      description: String(l.description || ''),
+      photos: Array.isArray(l.photos) ? l.photos.slice(0, 10) : [],
+      owner: name.get(String(l.owner_uid)) || '',
+      created_at: l.created_at,
+      reports: byListing.get(String(l.id)) || []
+    }))
   };
 }
 

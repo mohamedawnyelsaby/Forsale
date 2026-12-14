@@ -235,11 +235,28 @@ test('every console action is closed to a non-admin, and writes nothing', async 
   }
 });
 
-test('the flagged list carries the reports, and restoring puts it back up with an audit row', async () => {
-  const db = withFlagged(); const api = routes(db);
+test('the flagged list carries everything a decision needs, and never the reporter', async () => {
+  const db = withFlagged();
+  db.tables.listings[0].photos = ['https://storage.test/listing-photos/u-x/home.jpg', 'https://storage.test/listing-photos/u-x/home-t.jpg'];
+  db.tables.listings[0].description = 'A flat that does not exist, described at length.';
+  db.tables.profiles.push({ pi_uid: 'u-x', username: 'seller-x' });
+  const api = routes(db);
   const list = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-flagged' } });
   assert.equal(list.c, 200);
-  assert.equal(list.body.listings[0].reports[0].reason, 'scam');
+  const row = list.body.listings[0];
+  assert.equal(row.reports[0].reason, 'scam');
+  assert.match(row.reports[0].note, /off-platform/);
+  assert.ok(row.reports[0].created_at, 'each report carries its date');
+  assert.equal(row.owner, 'seller-x', 'the seller is named');
+  assert.equal(row.photos.length, 2, 'the photos come with it');
+  assert.match(row.description, /does not exist/);
+  assert.equal(row.price_pi, 10);
+  assert.equal(JSON.stringify(row).includes('r1'), false, 'the reporter is never in the payload');
+  assert.equal(/reporter/.test(JSON.stringify(row)), false);
+});
+
+test('restoring a flagged listing puts it back up with an audit row', async () => {
+  const db = withFlagged(); const api = routes(db);
   const r = await call(api, { method: 'POST', uid: ADMIN, body: { action: 'admin-listing-restore', id: FLAGGED, note: 'reports were mistaken' } });
   assert.equal(r.c, 200);
   assert.equal(db.tables.listings[0].status, 'active');
