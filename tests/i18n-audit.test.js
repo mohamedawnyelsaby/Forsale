@@ -89,3 +89,18 @@ test('the saved-search toast has its own key, so it does not show the section he
   }
   assert.match(src, /toast\(r&&r\.saved\?T\('savedSearchOk'\):T\('savedSearchAgain'\)\)/);
 });
+
+test('the Pi memo follows the page language, because the payer reads it in their own wallet', async () => {
+  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  assert.match(src, /const payMemo=\(kind,extra\)=>lang==='ar'/, 'the memo must be language-aware');
+  assert.equal(src.includes("pay(CFG.fee,'Listing fee'"), false, 'no fee payment may send an English memo regardless of language');
+  assert.match(src, /pay\(CFG\.reserve,payMemo\('reserve',x\.t\[lang\]\|\|x\.t\.en\)/, 'the reservation memo carries the title in the page language');
+});
+
+test('the Arabic calls connecting a wallet connecting, not calling', async () => {
+  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const ar = src.slice(src.indexOf('ar:{'), src.indexOf('ar:{') + 40000);
+  assert.equal(/login:'اتصل/.test(ar), false, 'the primary button must not say "get in touch"');
+  assert.match(ar, /login:'اربط/);
+  assert.match(ar, /msgClosed:'[^']*انتهى الحجز/, 'الحجز is masculine');
+});
