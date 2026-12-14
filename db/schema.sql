@@ -218,7 +218,7 @@ begin
   end if;
 end $$;
 
-/* ---------- One-time clean-up, run this block on its own ----------
+-- ---------- One-time clean-up: run this block on its own ----------
 -- A database that predates this rule may already hold two live reservations for one listing, which would stop the
 -- unique index below from being created. Nothing is deleted: the oldest reservation keeps the listing and the
 -- others are marked expired so a human can refund them. Deterministic: oldest by created_at, ties broken by id.
