@@ -222,6 +222,27 @@ create index if not exists listings_title_trgm on listings using gin (title gin_
 create index if not exists listings_status_price on listings (status, price_pi, id);
 create index if not exists listings_status_type_city on listings (status, type, city);
 
+/* ---------- Photo hashes (SPEC B T7) ----------
+   The sha256 of the normalized image, recorded on every upload. The same photo under a different account is a
+   signal for a human, never an automatic refusal: the upload still succeeds and the listing it ends up on is
+   flagged needs_review, which only an admin clears. The primary key is (hash, owner_uid) so one account uploading
+   its own photo twice is a no-op rather than a second row.
+*/
+create table if not exists photo_hashes (
+  hash       text not null,
+  owner_uid  text not null,
+  listing_id uuid,
+  created_at timestamptz not null default now(),
+  primary key (hash, owner_uid)
+);
+create index if not exists photo_hashes_hash on photo_hashes (hash);
+create index if not exists photo_hashes_listing on photo_hashes (listing_id);
+
+-- A listing whose photos were seen under another account waits for an admin. Default false: nothing is flagged
+-- unless something actually looked wrong, and a listing that predates this column is not retro-flagged.
+alter table listings add column if not exists needs_review boolean not null default false;
+create index if not exists listings_needs_review on listings (needs_review) where needs_review;
+
 /* ---------- The application role ----------
    The app connects as its own role, which is NOT the owner of these tables and therefore cannot change this
    schema. It needs the grants below to read and write, and it needs them again after every new table is added
