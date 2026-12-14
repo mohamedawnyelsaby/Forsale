@@ -33,6 +33,17 @@ async function meView(db, user) {
   return { profile: pubProfile(p), company, memberships };
 }
 
+// Two companies may not carry the same name. Compared the way a person reads it: case and runs of spaces
+// ignored. Checked here as well as by the unique index, because the index is a migration and this code has to
+// be correct before that migration reaches the database.
+const normName = s => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+async function nameTaken(db, name, uid) {
+  const rows = await db.rest('GET', 'profiles', { query: 'account_role=eq.company&select=pi_uid,company_name' });
+  const n = normName(name);
+  return rows.some(r => String(r.pi_uid) !== String(uid) && normName(r.company_name) === n);
+}
+
 async function setRole(db, user, b) {
   const role = String(b.account_role || '');
   if (!ROLES.includes(role)) throw httpErr(400, 'invalid role');
@@ -42,6 +53,7 @@ async function setRole(db, user, b) {
   if (role === 'company') {
     const name = String(b.company_name || '').replace(/\s+/g, ' ').trim();
     if (name.length < 2 || name.length > 120) throw httpErr(400, 'company name must be 2-120 characters');
+    if (await nameTaken(db, name, user.uid)) throw httpErr(409, 'that company name is already taken');
     patch.company_name = name;
   } else if (p.account_role === 'company') {
     // leaving the company role would orphan its listings and its team, so refuse while either exists
@@ -51,11 +63,19 @@ async function setRole(db, user, b) {
     ]);
     if (ls.length || mem.length) throw httpErr(400, 'the company still has listings or team members');
   }
-  const row = (await db.rest('PATCH', 'profiles', {
-    query: `pi_uid=eq.${enc(user.uid)}`,
-    body: patch,
-    prefer: 'return=representation'
-  }))[0];
+  let row;
+  try {
+    row = (await db.rest('PATCH', 'profiles', {
+      query: `pi_uid=eq.${enc(user.uid)}`,
+      body: patch,
+      prefer: 'return=representation'
+    }))[0];
+  } catch (e) {
+    // the unique index on company_name is the real guard once it is applied; it must read as a 409 to the
+    // person filling the form, not as a server error, and it also covers the race two sign-ups can lose.
+    if (e && e.code === '23505') throw httpErr(409, 'that company name is already taken');
+    throw e;
+  }
   return { profile: pubProfile(row) };
 }
 

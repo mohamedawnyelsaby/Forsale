@@ -478,3 +478,52 @@ test('an ex-member cannot hide or revive the company listing either, only the co
   const row = db.tables.listings.find(l => l.id === TEAM);
   assert.equal(row.status, 'active', 'the row is untouched');
 });
+
+/* ---------- a company name belongs to one company ---------- */
+test('a second company may not take a name another company already has, whatever the case or spacing', async () => {
+  const tables = base();
+  const db = fake(tables); const api = routes(db);
+  const dup = await call(api.my, { method: 'POST', uid: U.stranger, body: { action: 'role', account_role: 'company', company_name: '  nile   REALTY ' } });
+  assert.equal(dup.c, 409, 'a name differing only in case and spacing is the same name');
+  assert.equal(db.tables.profiles.find(p => p.pi_uid === U.stranger).account_role, 'buyer', 'the role did not change');
+  const fresh = await call(api.my, { method: 'POST', uid: U.stranger, body: { action: 'role', account_role: 'company', company_name: 'Delta Homes' } });
+  assert.equal(fresh.c, 200);
+  assert.equal(fresh.body.profile.company_name, 'Delta Homes');
+});
+
+test('a company renaming itself onto another company name is refused, and keeping its own name is not', async () => {
+  const tables = base();
+  const db = fake(tables); const api = routes(db);
+  const steal = await call(api.my, { method: 'POST', uid: U.company, body: { action: 'role', account_role: 'company', company_name: 'OTHER CO' } });
+  assert.equal(steal.c, 409);
+  assert.equal(db.tables.profiles.find(p => p.pi_uid === U.company).company_name, 'Nile Realty', 'the stored name is untouched');
+  const same = await call(api.my, { method: 'POST', uid: U.company, body: { action: 'role', account_role: 'company', company_name: 'nile  realty' } });
+  assert.equal(same.c, 200, 're-saving its own name, in another case, is not a conflict with itself');
+  assert.equal(same.body.profile.company_name, 'nile  realty'.replace(/\s+/g, ' ').trim());
+});
+
+test('when the unique index rejects the name, the person sees 409 and not a server error', async () => {
+  const tables = base();
+  const db = fake(tables); const api = routes(db);
+  const realRest = db.rest;
+  db.rest = async (method, table, opts) => {
+    if (method === 'PATCH' && table === 'profiles') throw Object.assign(new Error('database rejected the request'), { status: 400, code: '23505' });
+    return realRest(method, table, opts);
+  };
+  const r = await call(api.my, { method: 'POST', uid: U.stranger, body: { action: 'role', account_role: 'company', company_name: 'Brand New Co' } });
+  assert.equal(r.c, 409, 'the index losing the race still reads as a taken name');
+});
+
+test('a person on two teams always resolves to the same company, by an explicit order', async () => {
+  const tables = base();
+  tables.company_members.push({ company_uid: U.other, member_uid: U.member, role: 'member', created_at: '2026-12-06T00:00:00Z' });
+  const db = fake(tables); const api = routes(db);
+  const r = await call(api.listings, {
+    method: 'POST', uid: U.member,
+    body: { title: 'Two Teams Flat', city: 'Cairo', type: 'apt', price_pi: 15 }
+  });
+  assert.equal(r.c, 201);
+  const call_ = db.calls.filter(c => c.table === 'company_members' && c.method === 'GET' && c.query.includes('member_uid=eq.')).pop();
+  assert.match(call_.query, /order=created_at\.asc,company_uid\.asc/, 'the membership read is ordered, never whatever the database returns');
+  assert.match(call_.query, /limit=1/);
+});

@@ -27,7 +27,11 @@ function canManage(user, listing, isCompanyMember) {
 async function companyOf(db, uid) {
   const p = (await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=pi_uid,account_role` }))[0];
   if (p && p.account_role === 'company') return String(uid);
-  const m = await db.rest('GET', 'company_members', { query: `member_uid=eq.${enc(uid)}&select=company_uid&limit=1` });
+  // Ordered explicitly: a person on two teams must always resolve to the same company, not to whichever row
+  // the database happened to return. Oldest membership first, then by company id, so the rule is readable.
+  const m = await db.rest('GET', 'company_members', {
+    query: `member_uid=eq.${enc(uid)}&select=company_uid&order=created_at.asc,company_uid.asc&limit=1`
+  });
   return m.length ? String(m[0].company_uid) : null;
 }
 
