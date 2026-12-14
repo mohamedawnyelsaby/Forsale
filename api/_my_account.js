@@ -28,7 +28,13 @@ async function meView(db, user) {
       db.rest('GET', 'listings', { query: `company_uid=eq.${enc(user.uid)}&status=neq.deleted&select=id` }),
       db.rest('GET', 'company_members', { query: `company_uid=eq.${enc(user.uid)}&select=member_uid` })
     ]);
-    company = { uid: user.uid, name: p.company_name || '', members: members.length, listings: listings.length };
+    const badge = await badgeOf(db, user.uid);
+    company = {
+      uid: user.uid, name: p.company_name || '', members: members.length, listings: listings.length,
+      // the company sees its own status, read-only: granting is not something an account can do
+      verified: Boolean(badge && badge.company_verified),
+      verified_at: (badge && badge.company_verified_at) || null
+    };
   }
   // admin is the platform role (profiles.role), not the person's own choice of buyer/seller/company
   return { profile: pubProfile(p), admin: p.role === 'admin', company, memberships };

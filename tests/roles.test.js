@@ -355,7 +355,11 @@ test('company dashboard: team, who posted what, requests and counts', async () =
   const dash = d.getElementById('dash');
   assert.match(dash.querySelector('.pgbar b').textContent, /Company dashboard/);
   assert.match(dash.textContent, /Nile Realty/);
-  assert.doesNotMatch(dash.textContent, /verified/i, 'nothing on the dashboard grades the company');
+  // This used to assert that nothing graded the company. The owner has since made the badge part of the product
+  // (his decision, SPEC C), so the assertion is now the opposite: the status is shown, read-only, with its meaning.
+  assert.match(dash.textContent, /Unverified company/, 'the company sees its own status');
+  assert.match(dash.textContent, /removes the verification/, 'and is told that renaming costs the badge');
+  assert.doesNotMatch(dash.textContent, /Verify\b/, 'the company cannot grant it to itself');
   assert.match(dash.textContent, /@omar/);
   assert.match(dash.textContent, /posted by @omar/);
   assert.match(dash.textContent, /@kate/);
