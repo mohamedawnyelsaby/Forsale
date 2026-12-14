@@ -84,6 +84,58 @@ async function reconcileAll(db, { limit = 50, budgetMs = 8000, olderThanMs = 10 
   return { checked, applied, cancelled, untouched: rows.length - checked };
 }
 
+/* ---------- invariants ----------
+
+   Six statements that must be true of the money, checked and reported, never repaired. A repair here would be a
+   guess: the console's retry and the owner's refund are the two ways a human settles a row, and this only says
+   where to look. Read-only, bounded, and each check returns a count plus up to ten ids - enough to act on, not
+   enough to page through. */
+async function checkInvariants(db, { sample = 10 } = {}) {
+  const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
+  const hourAgo = new Date(Date.now() - 3600e3).toISOString();
+  // Each check is one statement: the database counts, and hands back at most `sample` ids to look at. Nothing here
+  // reads rows to count them, and nothing here writes.
+  const q = (text, values = []) => db.raw(text, values).then(r => (Array.isArray(r) && r[0]) || { n: null, ids: null }).catch(() => ({ n: null, ids: null }));
+  const slice = `[1:${Math.max(1, Math.min(50, sample))}]`;
+  const check = r => ({ count: Number(r.n) || 0, ids: (r.ids || []).filter(Boolean) });
+
+  const [reserved, openRes, noRow, pending, owed, approved] = await Promise.all([
+    // 1. a home marked reserved must have exactly one paid reservation
+    q(`select count(*)::int as n, (array_agg(l.id))${slice} as ids from listings l
+        where l.status = 'reserved'
+          and (select count(*) from reservations r where r.listing_id = l.id and r.status = 'paid') <> 1`),
+    // 2. a live reservation must be backed by a completed payment
+    q(`select count(*)::int as n, (array_agg(r.id))${slice} as ids from reservations r
+        left join payments p on p.pi_payment_id = r.payment_id
+        where r.status in ('paid','confirmed') and (p.status is null or p.status <> 'completed')`),
+    // 3. a completed reservation payment must have its reservation row
+    q(`select count(*)::int as n, (array_agg(p.pi_payment_id))${slice} as ids from payments p
+        where p.status = 'completed' and p.kind = 'reservation'
+          and not exists (select 1 from reservations r where r.payment_id = p.pi_payment_id)`),
+    // 4. a completed listing fee must have published the listing
+    q(`select count(*)::int as n, (array_agg(p.pi_payment_id))${slice} as ids from payments p
+        join listings l on l.id = p.listing_ref
+        where p.status = 'completed' and p.kind = 'listing_fee' and l.status = 'pending_payment'`),
+    // 5. money owed back must not sit for a week
+    q(`select count(*)::int as n, (array_agg(pi_payment_id))${slice} as ids from payments
+        where status = 'refund_due' and created_at < $1`, [weekAgo]),
+    // 6. an approved payment must not sit for an hour
+    q(`select count(*)::int as n, (array_agg(pi_payment_id))${slice} as ids from payments
+        where status = 'approved' and created_at < $1`, [hourAgo])
+  ]);
+
+  const checks = {
+    reserved_without_one_paid_reservation: check(reserved),
+    open_reservation_payment_not_completed: check(openRes),
+    completed_reservation_without_reservation: check(noRow),
+    completed_listing_fee_still_pending: check(pending),
+    refund_due_older_than_7d: check(owed),
+    approved_older_than_1h: check(approved)
+  };
+  const total = Object.values(checks).reduce((n, c) => n + c.count, 0);
+  return { ok: total === 0, total, checked_at: new Date().toISOString(), checks };
+}
+
 // How much money is sitting in a state a human has to deal with. Counts and an age, never a uid, a key or a txid.
 async function unappliedSummary(db) {
   const rows = await db.rest('GET', 'payments', {
@@ -122,10 +174,12 @@ async function alertTelegram(summary, fetchFn) {
 
 // A webhook if one is configured, a log line otherwise. The body carries counts only, so nothing private can leak
 // through a URL someone later pastes into a chat. Telegram, when configured, is an extra sink with the same rule.
-async function alertUnapplied(db, { fetchFn = (typeof fetch === 'function' ? fetch : null), failedReservations = 0 } = {}) {
+async function alertUnapplied(db, { fetchFn = (typeof fetch === 'function' ? fetch : null), failedReservations = 0, invariants = null } = {}) {
   const summary = { ...(await unappliedSummary(db)) };
   if (failedReservations) summary.failed_reservations = failedReservations;
-  const total = summary.unapplied + summary.refund_due + failedReservations;
+  // A broken invariant is worth a human's attention even when no money is sitting unapplied.
+  if (invariants && invariants.total) summary.violations = invariants.total;
+  const total = summary.unapplied + summary.refund_due + failedReservations + (summary.violations || 0);
   if (!total) return { ...summary, alerted: false };
   const url = String(process.env.ALERT_WEBHOOK_URL || '').trim();
   let result;
@@ -154,8 +208,12 @@ async function alertUnapplied(db, { fetchFn = (typeof fetch === 'function' ? fet
 async function runDaily(db) {
   const expired = await expireReservations(db).catch(e => ({ error: String(e.message || e).slice(0, 120) }));
   const reconciled = await reconcileAll(db).catch(e => ({ error: String(e.message || e).slice(0, 120) }));
-  const alert = await alertUnapplied(db, { failedReservations: (expired && expired.failed) || 0 }).catch(e => ({ error: String(e.message || e).slice(0, 120) }));
-  return { expired, reconciled, alert };
+  const invariants = await checkInvariants(db).catch(e => ({ error: String(e.message || e).slice(0, 120) }));
+  const alert = await alertUnapplied(db, {
+    failedReservations: (expired && expired.failed) || 0,
+    invariants
+  }).catch(e => ({ error: String(e.message || e).slice(0, 120) }));
+  return { expired, reconciled, invariants, alert };
 }
 
 // The lazy runner used by /api/my: at most once a minute per instance, so a busy dashboard does not become a
@@ -167,4 +225,4 @@ async function runLazy(db) {
   return expireReservations(db);
 }
 
-module.exports = { expireReservations, runLazy, reconcileAll, unappliedSummary, alertUnapplied, alertTelegram, runDaily, BATCH };
+module.exports = { expireReservations, runLazy, reconcileAll, unappliedSummary, alertUnapplied, alertTelegram, runDaily, checkInvariants, BATCH };

@@ -82,6 +82,12 @@ module.exports = async (req, res) => {
     }
   }
 
+  // The money invariants, read-only: counts and a few ids, so a violation is visible without opening the database.
+  if (db.configured()) {
+    try { out.invariants = await require('./_jobs').checkInvariants(db); }
+    catch (e) { out.invariants = { error: 'unavailable' }; }
+  }
+
   if (req.query && req.query.test) {
     if (Date.now() - lastTest < 8000) return res.status(429).json({ ...out, test: 'Please wait a few seconds and retry.' });
     lastTest = Date.now();

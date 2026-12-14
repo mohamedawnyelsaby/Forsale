@@ -247,6 +247,8 @@ async function adminOverview(db, user) {
     q(`select count(*)::int as n from listings where status = 'flagged'`, []),
     q(`select count(*)::int as n from payments where status in ('unapplied','refund_due')`, [])
   ]);
+  // The same six invariants the health output reports, so the owner sees a broken money state where he works.
+  const invariants = await require('./_jobs').checkInvariants(db).catch(() => null);
   const newAccounts = byDay(accounts), newListings = byDay(listings);
   const days = [...new Set([...Object.keys(newAccounts), ...Object.keys(newListings)])].sort();
   const paymentsByStatus = byStatus(payments), reservationsByStatus = byStatus(reservations);
@@ -258,6 +260,7 @@ async function adminOverview(db, user) {
     reservations_by_status: reservationsByStatus,
     flagged_open: total(flagged),
     refunds_due: total(owed),
+    invariants: invariants ? { ok: invariants.ok, total: invariants.total, checks: invariants.checks } : null,
     totals: {
       accounts: Object.values(newAccounts).reduce((a, b) => a + b, 0),
       listings: Object.values(newListings).reduce((a, b) => a + b, 0),

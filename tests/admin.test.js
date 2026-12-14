@@ -327,8 +327,10 @@ test('the overview counts in the database, and every number is labelled', async 
   assert.equal(b.refunds_due, 5);
   assert.deepEqual(b.per_day, [{ day: '2026-12-14', accounts: 2, listings: 1 }], 'the daily rows carry their labels');
 
-  // counted by the database: every query groups and counts, none of them reads rows to count them here
-  assert.equal(db.rawCalls.length, 6, 'six counts, six statements');
+  // counted by the database: every query groups and counts, none of them reads rows to count them here.
+  // Twelve now: the overview's six, plus the six money invariants it reports alongside them (B3), which are counts
+  // and a few ids, never a read.
+  assert.equal(db.rawCalls.length, 12, 'six counts for the window and six for the invariants');
   for (const c of db.rawCalls) assert.match(c.text, /group by|count\(\*\)/i, 'a count is not a read: ' + c.text.slice(0, 60));
   const wide = db.calls.filter(c => c.method === 'GET' && /limit=500/.test(c.query || ''));
   assert.equal(wide.length, 0, 'nothing reads five hundred rows to count them in JavaScript');
