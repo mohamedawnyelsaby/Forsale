@@ -18,18 +18,19 @@ test('the point on a listing is in the schema file, idempotently', () => {
 });
 
 test('each check constraint is added only when an equivalent one is not already there', () => {
-  // three guards, one per constraint, each asking pg_constraint by definition rather than by name: the live
-  // databases already carry these under names chosen when they were applied by hand.
+  // three guards, one per rule, each asking pg_constraint by definition rather than by name: the running databases
+  // already carry these under names chosen when they were applied by hand.
   const guards = flat.match(/if not exists \(\s*select 1 from pg_constraint[\s\S]*?\)\s*then alter table listings add constraint/gi) || [];
   assert.equal(guards.length, 3, 'three guarded constraint additions');
-  assert.match(flat, /pg_get_constraintdef\(oid\)/, 'the guard reads the definition, not the name');
-  assert.match(flat, /check \(lat is null or \(lat >= -90 and lat <= 90\)\)/, 'latitude range');
-  assert.match(flat, /check \(lng is null or \(lng >= -180 and lng <= 180\)\)/, 'longitude range');
-  assert.match(flat, /check \(\(lat is null and lng is null\) or \(lat is not null and lng is not null\)\)/, 'both or neither');
+  assert.match(flat, /pg_get_constraintdef\(c\.oid\)/, 'the guard reads the definition, not the name');
+  assert.match(flat, /check \(lat is null or lat between -90 and 90\)/, 'latitude range');
+  assert.match(flat, /check \(lng is null or lng between -180 and 180\)/, 'longitude range');
+  assert.match(flat, /check \(\(lat is null\) = \(lng is null\)\)/, 'both or neither');
 });
 
-test('the box query has its partial index', () => {
-  assert.match(flat, /create index if not exists listings_geo_bbox on listings \(lat, lng\) where lat is not null and lng is not null/, 'partial index on the point');
+test('the box query has its partial index, created only when the table has none on lat', () => {
+  assert.match(flat, /create index listings_point on listings \(lat, lng\) where lat is not null/, 'partial index on the point');
+  assert.match(flat, /if not exists \(\s*select 1 from pg_indexes[\s\S]*?\)\s*then create index listings_point/, 'and only when no index on the table already covers lat');
 });
 
 test('the schema file never destroys data', () => {
