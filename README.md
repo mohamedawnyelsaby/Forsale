@@ -87,14 +87,20 @@ Before migrating production, take a Neon backup branch of it.
 
 Every price and payment is in Pi. Sellers set their own Pi price; the page reads the fees from `/api/config`. Before a mainnet launch, re-check the Pi App Studio and mainnet listing checklist.
 
+## AI spend caps
+
+Marwan's model calls are counted twice: per day across the platform (`AI_DAILY_CAP`, default 2000) and per day for one account (`AI_USER_DAILY_CAP`, default 30). Both are optional and both are no-ops when unset, because the defaults live in the code; setting either is a deliberate change to how much a day can cost. A call over either cap is refused rather than queued, and the refusal is an ordinary answer to the user, not an error. The counters are rows in the same table the rate limiter uses, so they survive a cold start and are shared by every instance.
+
+Both are listed in `.env.example` with the same defaults, and `tests/env-docs.test.js` fails the build if any variable read by `api/` or `scripts/` is missing from that file.
+
 ## Tests
 
-`npm install && npm test` runs the whole suite in one invocation: 274 tests, about 27 seconds wall on the development box (measured 14 December 2026). `npm run db:check` runs the same query shapes against a real database and cleans up after itself; it needs `DATABASE_URL` in the environment.
+`npm install && npm test` runs the whole suite in one invocation: 292 tests, about 30 seconds wall on the development box (measured 14 December 2026). `npm run db:check` runs the same query shapes against a real database and cleans up after itself; it needs `DATABASE_URL` in the environment.
 
 ## Continuous integration and dependency updates
 
 - `.github/workflows/ci.yml` runs `npm ci` and `npm test` on every push to `main` and on every pull request, with a 15-minute timeout and read-only repository access. The Node version is not repeated there: it is read from `engines.node` in `package.json` (`26.x`), the same field Vercel builds with, so CI and the runtime that serves the site cannot drift apart.
-- The suite is **not** split into fast and slow parts. It was measured at 274 tests in 26.8 seconds wall, well inside the timeout, and a second script would only be one more thing to keep in step. If it ever runs to minutes, `test` stays complete and CI runs both parts.
+- The suite is **not** split into fast and slow parts. It was measured at 292 tests in 30.9 seconds wall, well inside the timeout, and a second script would only be one more thing to keep in step. If it ever runs to minutes, `test` stays complete and CI runs both parts.
 - `.github/dependabot.yml` opens weekly grouped updates: npm minor and patch together, GitHub Actions together, majors on their own so a breaking change is read rather than merged in a bundle.
 
 ## Logs and error reporting
