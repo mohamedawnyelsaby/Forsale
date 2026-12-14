@@ -142,3 +142,14 @@ username containing markup), and **Audit**.
 
 Expected everywhere: the text is visible as text, no alert fires, and no element is created from it. A company name
 containing markup, in **Companies**, behaves the same way.
+
+## 10. The first real listing, end to end
+
+Do this once on the sandbox, with a real Pi account, and read the log afterwards.
+
+| Step | Expected |
+| --- | --- |
+| Sign in with Pi | The session is issued; your username appears in the header |
+| Add a listing and pay the 1 π fee | The Pi sheet opens, the fee is approved, the sheet completes, and the listing appears as **Live** |
+| Look at the listing on the public list | It is there, with its photos, and it can be opened by someone else |
+| If the fee is refused with "belongs to another user" | The log has one `uid_mismatch_suspect` line with the LENGTHS and character classes of the two ids, never the ids. That means the login identity and the payment identity are written differently, and it needs fixing before anyone else tries to publish |

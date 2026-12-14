@@ -436,3 +436,24 @@ test('cancel: a payment with no ledger row that Pi attributes to someone else is
   assert.equal(r.c, 403);
   assert.equal(posts(/\/cancel$/).length, 0);
 });
+
+test('a listing fee refused for ownership logs the shapes of the two ids, never the ids', async () => {
+  seedFee({ owner: OTHER });
+  const lines = [];
+  const realError = console.error;
+  console.error = (...a) => lines.push(a.join(' '));
+  try {
+    const r = await callApprove({ paymentId: 'pay-fee-1' }, bearer(BUYER));
+    assert.equal(r.c, 400);
+  } finally { console.error = realError; }
+
+  const line = lines.find(l => l.includes('uid_mismatch_suspect'));
+  assert.ok(line, 'the mismatch is recorded');
+  const entry = JSON.parse(line);
+  assert.equal(entry.event, 'uid_mismatch_suspect');
+  assert.equal(entry.payer_uid_len, BUYER.length);
+  assert.equal(entry.owner_uid_len, OTHER.length);
+  assert.equal(entry.payer_uid_class, 'other', 'a uid with a dash in it is not plain alphanumeric');
+  assert.ok(!line.includes(BUYER) && !line.includes(OTHER), 'never the ids themselves');
+  assert.equal(entry.listing_id, LID, 'the listing is named, so the log can be acted on');
+});

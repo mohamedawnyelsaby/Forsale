@@ -4,6 +4,7 @@ const { piPayment, isDemoPayment } = require('../_pay');
 const { requireUser, isSuspended } = require('../_auth');
 const db = require('../_db');
 const { wrap, httpErr, enc, UUID } = require('../_util');
+const log = require('../_log');
 
 // Called when a payment is created. We read it from Pi (never trust the browser) and only approve
 // exact, valid payments.
@@ -13,6 +14,17 @@ const { wrap, httpErr, enc, UUID } = require('../_util');
 // the user is still looking at the Pi payment sheet: the Pi SDK shows them the error and no Pi moves.
 // The only Pi call before the decision is the read of the payment itself, which is how we learn what
 // is being paid for. With no database there is nothing to read for, so we refuse without calling Pi.
+// What a uid looks like without being one: how long it is and what it is made of. Enough to see that the login
+// identity and the payment identity disagree in FORMAT, which is the one thing a refusal message cannot say.
+const shape = v => {
+  const s = String(v == null ? '' : v);
+  const cls = /^[0-9]+$/.test(s) ? 'digits'
+    : /^[0-9a-f-]+$/i.test(s) ? 'hex-dash'
+      : /^[A-Za-z0-9_]+$/.test(s) ? 'alnum'
+        : 'other';
+  return { len: s.length, cls };
+};
+
 const NO_DB = 'the marketplace database is not configured, so this payment cannot be taken';
 const SAMPLE = 'this is a sample listing, not a real property, so it cannot be reserved';
 
@@ -45,7 +57,17 @@ module.exports = wrap(async (req, res) => {
     if (!UUID.test(lid)) throw httpErr(400, 'invalid listing');
     const l = (await db.rest('GET', 'listings', { query: `id=eq.${lid}&select=id,owner_uid,status` }))[0];
     if (!l) throw httpErr(400, 'this listing no longer exists, so it cannot be published');
-    if (l.owner_uid !== uid) throw httpErr(400, 'this listing belongs to another user, so it cannot be paid for here');
+    if (l.owner_uid !== uid) {
+      // The likeliest cause is that the two identities are the same person written two ways - the login says one
+      // string, Pi's payment says another. That is invisible in the refusal, so log the SHAPES: lengths and character
+      // classes only, never the uids themselves, which are personal data.
+      log.warn('uid_mismatch_suspect', {
+        listing_id: l.id,
+        payer_uid_len: shape(uid).len, payer_uid_class: shape(uid).cls,
+        owner_uid_len: shape(l.owner_uid).len, owner_uid_class: shape(l.owner_uid).cls
+      });
+      throw httpErr(400, 'this listing belongs to another user, so it cannot be paid for here');
+    }
     if (l.status !== 'pending_payment') throw httpErr(400, 'this listing is not waiting for payment, so it cannot be paid for again');
     kind = 'listing_fee'; ref = l.id;
   } else if (m.type === 'reserve') {
