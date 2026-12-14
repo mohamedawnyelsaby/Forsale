@@ -120,6 +120,16 @@ async function adminFlagged(db, user) {
   };
 }
 
+// Listings whose photos were also uploaded by another account. Nothing is wrong for certain: the same agency may
+// legitimately re-post its own photo, which is why this is a queue for a human and not a refusal at upload time.
+async function adminReview(db, user) {
+  await requireAdmin(db, user);
+  const rows = await db.rest('GET', 'listings', {
+    query: 'needs_review=eq.true&select=id,title,city,price_pi,owner_uid,status,photos,created_at&order=created_at.desc&limit=100'
+  });
+  return { listings: rows };
+}
+
 // Money that needs a human: Pi taken for something this server could not deliver, and refunds still owed.
 async function adminPayments(db, user) {
   await requireAdmin(db, user);
@@ -147,6 +157,21 @@ async function adminOverview(db, user) {
     signups,
     counts: [...days.values()].sort((a, b) => b.day.localeCompare(a.day)).slice(0, 14)
   };
+}
+
+// Clearing a review flag: the reason goes to the audit log, which is where a decision's reasoning belongs.
+async function reviewClear(db, user, b) {
+  await requireAdmin(db, user);
+  const id = String(b.id || '');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw httpErr(400, 'invalid id');
+  const why = note(b.note);
+  const rows = await db.rest('GET', 'listings', { query: `id=eq.${id}&select=id,needs_review` });
+  if (!rows.length) throw httpErr(404, 'not found');
+  if (!rows[0].needs_review) throw httpErr(400, 'that listing is not waiting for review');
+  const upd = await db.rest('PATCH', 'listings', { query: `id=eq.${id}`, body: { needs_review: false }, prefer: 'return=representation' });
+  if (!upd || !upd.length) throw httpErr(502, 'nothing was changed');
+  await auditAction(db, user, 'listing-review-clear', id, why);
+  return { ok: true, id };
 }
 
 const auditAction = (db, admin, action, target, why) =>
@@ -181,6 +206,6 @@ async function paymentRefunded(db, user, b) {
 }
 
 module.exports = {
-  adminCompanies, adminFlagged, adminPayments, adminOverview, listingDecision, paymentRefunded,
+  adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded,
   verify, unverify, requireAdmin, setVerified, NOTE_MIN, NOTE_MAX
 };

@@ -28,7 +28,7 @@ const { meView, setRole } = require('./_my_account');
 const { companyView, team } = require('./_my_company');
 const { listingsView } = require('./_my_listings');
 const { reservationsView, reservationAction } = require('./_my_reservations');
-const { adminCompanies, adminFlagged, adminPayments, adminOverview, listingDecision, paymentRefunded, verify, unverify } = require('./_my_admin');
+const { adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, verify, unverify } = require('./_my_admin');
 const { threadsView, threadView, sendMessage, markRead } = require('./_my_messages');
 
 module.exports = wrap(async (req, res) => {
@@ -46,6 +46,7 @@ module.exports = wrap(async (req, res) => {
     if (what === 'reservations') return res.json(await reservationsView(db, user));
     if (what === 'admin-companies') return res.json(await adminCompanies(db, user));
     if (what === 'admin-flagged') return res.json(await adminFlagged(db, user));
+    if (what === 'admin-review') return res.json(await adminReview(db, user));
     if (what === 'admin-payments') return res.json(await adminPayments(db, user));
     if (what === 'admin-overview') return res.json(await adminOverview(db, user));
     if (what === 'threads') return res.json(await threadsView(db, user));
@@ -61,6 +62,7 @@ module.exports = wrap(async (req, res) => {
     if (action === 'messages-seen') return res.json(await markRead(db, user, req.body || {}));
     if (action === 'reservation-confirm' || action === 'reservation-release') return res.json(await reservationAction(db, user, req.body || {}));
     if (action === 'admin-listing-restore') return res.json(await listingDecision(db, user, req.body || {}, 'active'));
+    if (action === 'admin-review-clear') return res.json(await reviewClear(db, user, req.body || {}));
     if (action === 'admin-listing-delete') return res.json(await listingDecision(db, user, req.body || {}, 'deleted'));
     if (action === 'admin-payment-refunded') return res.json(await paymentRefunded(db, user, req.body || {}));
     if (action === 'admin-company-verify') return res.json(await verify(db, user, req.body || {}));

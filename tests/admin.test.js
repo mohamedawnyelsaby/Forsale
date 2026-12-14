@@ -249,3 +249,44 @@ test('the overview counts what happened, per day, from real rows', async () => {
   const today = r.body.counts[0];
   assert.ok(today.day && typeof today.listings === 'number' && typeof today.payments === 'number');
 });
+
+/* ---------- the photo-duplicate queue (SPEC B T7) ---------- */
+const flagged = () => {
+  const db = fake();
+  db.tables.listings = [
+    { id: '55555555-5555-4555-8555-555555555555', owner_uid: USER, title: 'Duplicated Flat', city: 'Cairo', price_pi: 100, status: 'pending_payment', photos: ['https://cdn.test/forsale/u-user/x.jpg'], needs_review: true, created_at: '2026-12-14T00:00:00Z' },
+    { id: '66666666-6666-4666-8666-666666666666', owner_uid: USER, title: 'Clean Flat', city: 'Giza', price_pi: 90, status: 'active', photos: [], needs_review: false, created_at: '2026-12-13T00:00:00Z' }
+  ];
+  return db;
+};
+
+test('the review queue is admin only, and it lists only what is flagged', async () => {
+  const db = flagged(); const api = routes(db);
+  const plain = await call(api, { method: 'GET', uid: USER, query: { what: 'admin-review' } });
+  assert.equal(plain.c, 403, 'a plain account cannot read it');
+  const ok = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-review' } });
+  assert.equal(ok.c, 200);
+  assert.deepEqual(ok.body.listings.map(l => l.id), ['55555555-5555-4555-8555-555555555555']);
+});
+
+test('clearing a flag needs a reason, writes it to the audit log, and cannot be done twice', async () => {
+  const db = flagged(); const api = routes(db);
+  const noNote = await call(api, { method: 'POST', uid: ADMIN, body: { action: 'admin-review-clear', id: '55555555-5555-4555-8555-555555555555', note: 'no' } });
+  assert.equal(noNote.c, 400, 'a reason is required, like every other admin action');
+  assert.equal(db.tables.admin_audit.length, 0);
+
+  const plain = await call(api, { method: 'POST', uid: USER, body: { action: 'admin-review-clear', id: '55555555-5555-4555-8555-555555555555', note: 'let me clear my own flag' } });
+  assert.equal(plain.c, 403);
+  assert.equal(db.tables.listings[0].needs_review, true, 'and nothing changed');
+
+  const ok = await call(api, { method: 'POST', uid: ADMIN, body: { action: 'admin-review-clear', id: '55555555-5555-4555-8555-555555555555', note: 'same agency, photo re-used with permission' } });
+  assert.equal(ok.c, 200);
+  assert.equal(db.tables.listings[0].needs_review, false, 'the flag is gone');
+  const row = db.tables.admin_audit.find(a => a.action === 'listing-review-clear');
+  assert.ok(row, 'the decision is recorded');
+  assert.equal(row.target, '55555555-5555-4555-8555-555555555555');
+  assert.match(row.note, /same agency/);
+
+  const again = await call(api, { method: 'POST', uid: ADMIN, body: { action: 'admin-review-clear', id: '55555555-5555-4555-8555-555555555555', note: 'clearing it again' } });
+  assert.equal(again.c, 400, 'a listing that is not waiting for review is not cleared again');
+});
