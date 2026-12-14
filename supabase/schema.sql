@@ -149,3 +149,12 @@ create or replace function admin_audit_immutable() returns trigger language plpg
 drop trigger if exists admin_audit_no_change on admin_audit;
 create trigger admin_audit_no_change before update or delete on admin_audit
   for each row execute function admin_audit_immutable();
+
+-- The shared rate limiter (api/_limit.js). One row per key per window, bumped by an atomic upsert, so the limit
+-- holds across serverless instances instead of resetting with each one.
+create table if not exists rate_hits (
+  key text not null,
+  bucket timestamptz not null,
+  n int not null default 0,
+  primary key (key, bucket)
+);

@@ -3,6 +3,7 @@ const { wrap, httpErr } = require('./_util');
 const { issue, secret } = require('./_session');
 const { DEMO_UIDS } = require('./_own');
 const { PI } = require('./_pi');
+const { limit } = require('./_limit');
 const APP_STUDIO_LOGIN = 'https://backend.appstudio-u7cm9zhmha0ruwv8.piappengine.com/pi/auth/v1/login';
 
 // Two kinds of Pi apps use this backend, so there are two ways to validate the Pi accessToken (one exchange per sign-in, in this order):
@@ -91,6 +92,11 @@ const handler = wrap(async (req, res) => {
     const user = { uid: account.uid, username: account.username };
     return res.json({ sessionToken: issue(user), user, demo: true });
   }
+
+  // 20 sign-in attempts per 10 minutes per IP. Before the token is checked, so a flood cannot cost two
+  // upstream calls per request. The demo branch above is preview-only and never counts.
+  const ip = String((req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim() || 'unknown';
+  if (!(await limit('login:' + ip, 20, 600))) throw httpErr(429, 'too many sign-in attempts, try again later');
 
   const accessToken = req.body && req.body.accessToken;
   if (typeof accessToken !== 'string' || !/^\S{10,4000}$/.test(accessToken)) throw httpErr(400, 'invalid accessToken');

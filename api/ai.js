@@ -1,16 +1,13 @@
 const { LISTINGS, cfg } = require('./_data');
 const db = require('./_db');
+const { limit } = require('./_limit');
 const { UUID } = require('./_util');
 
 // Providers with automatic failover (first working one answers):
 //   GEMINI_API_KEY (free, Google AI Studio) -> GROQ_API_KEY (free, console.groq.com) -> ANTHROPIC_API_KEY (paid)
 // Optional: AI_PROVIDERS=gemini,groq,anthropic (order), GEMINI_MODEL, GROQ_MODEL.
-const hits = new Map(); // soft per-IP limit (serverless instances are not shared)
-const limited = ip => {
-  const now = Date.now(), h = (hits.get(ip) || []).filter(t => now - t < 3600e3);
-  if (h.length >= 20) { hits.set(ip, h); return true; }
-  h.push(now); hits.set(ip, h); return false;
-};
+// 20 questions an hour per IP, counted in the shared table so it holds across instances
+const QUESTIONS_PER_HOUR = 20;
 // fetch with a hard timeout so a slow provider can't eat the whole function time
 const tfetch = (u, o, ms) => fetch(u, { ...o, signal: AbortSignal.timeout(ms) });
 const str = v => String(v || '').slice(0, 80);
@@ -149,7 +146,7 @@ const handler = async (req, res) => {
   const order = chain();
   if (!order.length) return res.status(503).json({ text: 'AI is not configured yet.' });
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
-  if (limited(ip)) return res.status(429).json({ text: 'Too many questions for now. Please try again later.' });
+  if (!(await limit('ai:' + ip, QUESTIONS_PER_HOUR, 3600))) return res.status(429).json({ text: 'Too many questions for now. Please try again later.' });
 
   const b = req.body || {};
   const lang = b.lang === 'ar' ? 'Arabic' : 'English';

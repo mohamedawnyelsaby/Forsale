@@ -59,7 +59,8 @@ async function rest(method, table, { query = '', body, prefer } = {}) {
   }
 }
 
-// Escape hatch for maintenance scripts only (scripts/db-check.js cleanup). Never called from a route.
+// Escape hatch for the two things db.rest() cannot express: scripts/db-check.js cleanup, and the atomic counter
+// in api/_limit.js (insert ... on conflict do update returning n). Nothing else. Values are always parameters.
 async function raw(text, values) {
   if (!configured()) throw Object.assign(new Error('database not configured'), { status: 503 });
   return (await db().query(text, values)).rows;

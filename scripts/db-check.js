@@ -32,6 +32,19 @@ async function cleanup() {
     console.error('DATABASE_URL is not set. Nothing to check.');
     process.exit(2);
   }
+  await check('the shared rate limiter counts across instances', async () => {
+    const { limit } = require('../api/_limit');
+    const key = 'probe-limit-' + Date.now();
+    const seen = [];
+    for (let i = 0; i < 3; i++) seen.push(await limit(key, 2, 3600));
+    // a second key must not be affected by the first
+    const other = await limit(key + '-b', 2, 3600);
+    await db.raw('delete from rate_hits where key like $1', ['probe-limit-%']);
+    if (JSON.stringify(seen) !== JSON.stringify([true, true, false])) throw new Error(`expected true,true,false, got ${JSON.stringify(seen)}`);
+    if (!other) throw new Error('a second key was refused by the first key\'s count');
+    return 'two allowed, the third refused, counters are per key';
+  });
+
   await cleanup();
 
   await check('ping (connection + schema)', async () => (await db.ping()) && 'listings table reachable');
