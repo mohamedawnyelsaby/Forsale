@@ -48,7 +48,13 @@ module.exports = async (req, res) => {
     database: db.configured(),
     ai_failover: [has('GEMINI_API_KEY'), has('GROQ_API_KEY'), has('ANTHROPIC_API_KEY')].filter(Boolean).length >= 2
   };
-  // Only for a caller who has the key: how many payments are stuck unapplied, and since when.
+  // Only for a caller who has the key: which optional migrations this database actually has. A missing one is not
+  // an error - the code degrades safely - but it has to be visible, or "the badge never shows" is a mystery.
+  if (db.configured()) {
+    try { out.schema = await require('./_schema').probe(db); }
+    catch (e) { out.schema = { error: 'unavailable' }; }
+  }
+  // How many payments are stuck unapplied, and since when.
   if (db.configured()) {
     try {
       const rows = await db.rest('GET', 'payments', { query: 'status=eq.unapplied&select=created_at&order=created_at.asc&limit=1000' });

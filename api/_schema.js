@@ -1,0 +1,37 @@
+// Which optional migrations this database actually has.
+//
+// Every feature below arrived as a migration that a database may not have yet: the code degrades safely without it,
+// which is why the degradation has to be visible somewhere. api/_fields.js logs the fallback it takes, and the
+// key-protected /api/health reports this object, so "the badge columns are missing in production" is a fact someone
+// can read rather than a mystery.
+//
+// One query, one round trip, booleans only: no row data, no names of people, nothing that would matter if the answer
+// were seen. information_schema is scoped with current_schema() so a search_path change cannot make a present table
+// look absent.
+const FEATURES = {
+  geo: { from: 'information_schema.columns', where: "table_name = 'listings' and column_name = 'lat'" },
+  badge: { from: 'information_schema.columns', where: "table_name = 'profiles' and column_name = 'company_verified'" },
+  deleted_at: { from: 'information_schema.columns', where: "table_name = 'profiles' and column_name = 'deleted_at'" },
+  reservations: { from: 'information_schema.tables', where: "table_name = 'reservations'" },
+  messages: { from: 'information_schema.tables', where: "table_name = 'messages'" },
+  photo_hashes: { from: 'information_schema.tables', where: "table_name = 'photo_hashes'" },
+  ai_cache: { from: 'information_schema.tables', where: "table_name = 'ai_cache'" },
+  saved_searches: { from: 'information_schema.tables', where: "table_name = 'saved_searches'" },
+  events: { from: 'information_schema.tables', where: "table_name = 'events'" },
+  rate_hits: { from: 'information_schema.tables', where: "table_name = 'rate_hits'" }
+};
+
+const sql = () => 'select ' + Object.entries(FEATURES)
+  .map(([name, f]) => `exists (select 1 from ${f.from} where table_schema = current_schema() and ${f.where}) as "${name}"`)
+  .join(', ');
+
+async function probe(db) {
+  if (!db || typeof db.raw !== 'function' || (db.configured && !db.configured())) return null;
+  const rows = await db.raw(sql());
+  const row = (rows && rows[0]) || {};
+  const out = {};
+  for (const name of Object.keys(FEATURES)) out[name] = row[name] === true;
+  return out;
+}
+
+module.exports = { probe, sql, FEATURES };
