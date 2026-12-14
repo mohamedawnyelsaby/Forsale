@@ -272,7 +272,7 @@ section{scroll-margin-top:76px}.chat{scroll-margin-top:86px}
 </header>
 
 <section id="browse"><div class="wrap">
-  <div class="head"><div><h2 data-i="feat">Featured properties</h2><p data-i="featp">Sample listings. Real properties are coming soon.</p></div>
+  <div class="head"><div><h2 data-i="feat">Featured properties</h2><p data-i="featp">Sample listings. Real properties are coming soon.</p><p class="note" id="listNote" data-i="loadFail" hidden></p></div>
   <div class="chips" id="chips"></div></div>
   <div class="bar2"><span id="count"></span><button class="ncb" id="saveSearch" hidden></button><div id="favbar" class="favbar"></div><div class="vtog" role="group" aria-label="View"><button id="vList" class="on"></button><button id="vMap"></button></div><label class="sortl" style="gap:6px"><input type="checkbox" id="availF"> <span data-i="availOnly">Available only</span></label><label class="sortl"><span data-i="sort">Sort</span> <select id="sort" aria-label="Sort"><option value="feat" data-i="sortF">Featured</option><option value="pa" data-i="sortA">Price: low to high</option><option value="pd" data-i="sortD">Price: high to low</option><option value="ar" data-i="sortM">Largest area</option></select></label><select id="bedsF" aria-label="Beds"></select></div>
   <div class="grid" id="grid"></div>
@@ -430,9 +430,9 @@ async function reloadListings(){
  track('search');
  try{const d=await api('/api/listings?'+searchQS().toString()),real=(d&&d.listings||[]).map(fromDb);
   srv.next=(d&&d.next)||null;srv.more=!!srv.next;
-  L.length=0;L.push(...real);if(!real.length||CFG.samples)L.push(...SAMPLES);
+  if($('listNote'))$('listNote').hidden=true;L.length=0;L.push(...real);if(!real.length||CFG.samples)L.push(...SAMPLES);
   render();if(!window.curPg)route();
- }catch(e){srv.next=null;srv.more=false;if(!L.length){L.push(...SAMPLES);render()}}}
+ }catch(e){srv.next=null;srv.more=false;if($('listNote'))$('listNote').hidden=false;if(!L.length){L.push(...SAMPLES);render()}}}
 // The next page, from the cursor the server handed back. A keyset cursor is a position in the order, so a listing
 // added while someone scrolls cannot make the next page repeat or skip one.
 async function moreListings(){
