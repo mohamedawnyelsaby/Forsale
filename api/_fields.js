@@ -1,9 +1,11 @@
 // The columns a listing is read with, in one place, so the public list and the dashboards cannot drift apart.
+// lat/lng arrive with the T10 migration; a database without them still serves listings through SAFE, which does
+// not name them, so deploying this code before the migration changes nothing a visitor can see.
 //
 // The company join carries the badge. The badge columns arrive with a migration, and a database that does not
 // have them yet must still serve listings: every read falls back to the same query without them, so deploying
 // this code before the migration changes nothing a visitor can see.
-const FULL = 'id,owner_uid,posted_by,company_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,created_at,owner:profiles(username),company:profiles(company_name,company_verified,company_verified_at)';
+const FULL = 'id,owner_uid,posted_by,company_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,created_at,lat,lng,owner:profiles(username),company:profiles(company_name,company_verified,company_verified_at)';
 const SAFE = 'id,owner_uid,posted_by,company_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,created_at,owner:profiles(username),company:profiles(company_name)';
 
 const missing = e => e && (e.code === '42703' || e.code === '42P01' || e.status === 400);

@@ -25,6 +25,18 @@ const unb64 = s => { try { return JSON.parse(Buffer.from(String(s), 'base64url')
 // LIKE metacharacters are escaped so a query of "%" searches for a percent sign, not for everything.
 const likePattern = q => '%' + String(q).replace(/[\\%_]/g, m => '\\' + m) + '%';
 
+// west,south,east,north in degrees. Anything that is not exactly four numbers inside the world, with west before
+// east and south before north, is not a box: it is dropped the same way an unreadable price is, never applied as
+// a zero that would return nothing.
+function parseBbox(v) {
+  if (v == null || v === '') return null;
+  const parts = String(v).split(',').map(x => Number(String(x).trim()));
+  if (parts.length !== 4 || parts.some(x => !Number.isFinite(x))) return null;
+  const [w, s, e, n] = parts;
+  if (s < -90 || n > 90 || w < -180 || e > 180 || s >= n || w >= e) return null;
+  return { w, s, e, n };
+}
+
 function parse(query) {
   const q = query || {};
   const str = (v, max) => { const s = String(v == null ? '' : v).trim(); return s ? s.slice(0, max) : null; };
@@ -34,12 +46,13 @@ function parse(query) {
   const type = TYPES.includes(String(q.type || '')) ? String(q.type) : null;
   const limit = Math.min(Math.max(Number(q.limit) || DEFAULT_LIMIT, 1), MAX_LIMIT);
   const cursor = q.cursor ? unb64(q.cursor) : null;
+  const bbox = parseBbox(q.bbox);
   const validCursor = cursor && SORTS[cursor.s] && cursor.s === sort && cursor.i && UUID.test(String(cursor.i))
     && (sort === 'newest' ? !Number.isNaN(Date.parse(String(cursor.k))) : Number.isFinite(Number(cursor.k)));
   return {
     q: str(q.q, 120), city: str(q.city, 80), type,
     min: num(q.min_price, 0, 1e9), max: num(q.max_price, 0, 1e9),
-    beds: num(q.beds, 0, 50), sort, status, limit,
+    beds: num(q.beds, 0, 50), sort, status, limit, bbox,
     cursor: validCursor ? { k: cursor.k, i: String(cursor.i) } : null
   };
 }
@@ -59,13 +72,19 @@ async function search(rawQuery) {
     "($8::text is null or search_tsv @@ plainto_tsquery('simple', $8))"
   ];
   if (p.city) values[2] = likePattern(p.city);
+  if (p.bbox) {
+    // a listing with no point is not in any box: it is left out rather than shown at 0,0 in the Gulf of Guinea
+    values.push(p.bbox.s, p.bbox.n, p.bbox.w, p.bbox.e);
+    where.push(`(lat is not null and lat between $${values.length - 3}::numeric and $${values.length - 2}::numeric`
+      + ` and lng between $${values.length - 1}::numeric and $${values.length}::numeric)`);
+  }
   if (p.cursor) {
     values.push(p.cursor.k, p.cursor.i);
     where.push(`(${s.key}, id) ${s.cmp} ($${values.length - 1}::${s.cast}, $${values.length}::uuid)`);
   }
   values.push(p.limit + 1);   // one extra row tells us whether there is a next page, without a count
   const sql = `select id, owner_uid, posted_by, company_uid, title, city, type, price_pi, beds, baths, area,
-                      description, amenities, photos, status, created_at
+                      description, amenities, photos, status, created_at, lat, lng
                  from listings
                 where ${where.join(' and ')}
                 order by ${s.order}
@@ -81,4 +100,4 @@ async function search(rawQuery) {
   };
 }
 
-module.exports = { search, parse, SORTS, MAX_LIMIT, DEFAULT_LIMIT };
+module.exports = { search, parse, parseBbox, SORTS, MAX_LIMIT, DEFAULT_LIMIT };

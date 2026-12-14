@@ -61,7 +61,17 @@ Every price and payment is in Pi. Sellers set their own Pi price; the page reads
 - Privacy and terms are drafts and need the owner's details.
 - The listing photos in the public page's sample cards are illustrations.
 - No email is sent: there is no mail provider connected.
-- The map view uses an inline SVG world outline, with no external tile requests, until the map task adds them.
+- The browse map view still draws the inline SVG world outline with pins placed by price, with no tile requests. The seller form and the listing page use real tiles (see below).
+
+## Maps and tiles (T10)
+
+A listing can carry a point: `listings.lat` and `listings.lng`, `numeric(9,6)`, with a range check each (`-90..90`, `-180..180`) and a check that they are both set or both null. `api/listings.js` refuses half a point, a value outside the world, and anything that is not a number, before the database sees it. A point is stored to about 10 cm.
+
+What a visitor sees is rounded to three decimals, about 110 m: close enough to show the neighbourhood, too coarse to walk to a particular door. The person who placed it, and the company that owns the listing, get the stored value exactly. A search can be narrowed with `bbox=west,south,east,north`; a listing with no point is never inside a box.
+
+The map is Leaflet 1.9.4, vendored under `public/vendor/leaflet` (MIT, licence included) rather than loaded from a CDN, and the tiles are OpenStreetMap's, with the attribution shown on every map. That attribution is the condition for using their tiles, so it stays visible: it is not decoration and must not be hidden by CSS. The tile request carries the tile coordinates and nothing else.
+
+This is fine at this scale. It is not fine for heavy traffic: OpenStreetMap's tile service is run on donated capacity and its usage policy rules out a busy commercial site. If the app grows, the tile source moves to our own (a self-hosted tile server or a paid provider) and the URL in `TILES` changes; the attribution stays. The enforced CSP allows `https://tile.openstreetmap.org` in `img-src` for exactly this, and nothing else was widened.
 
 ## Company verification (the badge)
 

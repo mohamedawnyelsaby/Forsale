@@ -9,10 +9,20 @@ const AMENITIES = ['elev', 'sec', 'park', 'view', 'smart', 'pool', 'sea', 'garde
 // kept for the modules that still import it; reads go through api/_fields.js
 const FIELDS = F.FULL;
 
-const pub = r => ({
+// The point on the map, and who gets to see how precise it is.
+//
+// A public page carries it rounded to three decimals, about 110 metres: enough to show the neighbourhood, too
+// coarse to walk to a particular door. The person who posted the listing, and the company that owns it, get the
+// value as it was stored, because they are the ones who placed it.
+const round3 = v => { const n = Number(v); return Math.round(n * 1000) / 1000 };
+const pointOrNull = v => (v === null || v === undefined || v === '' ? null : Number(v));
+
+const pub = (r, precise) => ({
   id: r.id, title: r.title, city: r.city, type: r.type, price_pi: Number(r.price_pi), beds: r.beds, baths: r.baths,
   area: Number(r.area), description: r.description, amenities: r.amenities || [], photos: r.photos || [], status: r.status,
   seller: (r.owner && r.owner.username) || '', created_at: r.created_at,
+  lat: precise ? pointOrNull(r.lat) : (r.lat == null ? null : round3(r.lat)),
+  lng: precise ? pointOrNull(r.lng) : (r.lng == null ? null : round3(r.lng)),
   // the company behind a listing, and nothing more about it than its name and its badge
   seller_company: F.companyOf(r)
 });
@@ -47,6 +57,23 @@ function clean(b, uid, partial) {
   if (has('area')) o.area = num('area', 0, 1e7);
   if (has('description')) { const d = String(b.description).trim(); if (d.length > 2000) throw httpErr(400, 'description is too long'); o.description = d; }
   if (has('amenities')) { if (!Array.isArray(b.amenities)) throw httpErr(400, 'amenities is invalid'); o.amenities = [...new Set(b.amenities.map(String).filter(a => AMENITIES.includes(a)))]; }
+  // A point is both numbers or neither: half a coordinate is not a place. The database refuses that shape too, so
+  // it is refused here first, with a message, instead of surfacing as a constraint violation. Clearing a point is
+  // two explicit nulls, not a missing field, so a partial update cannot wipe one by accident.
+  if (has('lat') !== has('lng')) throw httpErr(400, 'lat and lng go together');
+  if (has('lat')) {
+    const empty = v => v === null || v === '';
+    if (empty(b.lat) && empty(b.lng)) { o.lat = null; o.lng = null; }
+    else {
+      const lat = Number(b.lat), lng = Number(b.lng);
+      if (empty(b.lat) || empty(b.lng) || !Number.isFinite(lat) || !Number.isFinite(lng)) throw httpErr(400, 'lat and lng must both be numbers');
+      if (lat < -90 || lat > 90) throw httpErr(400, 'lat is out of range');
+      if (lng < -180 || lng > 180) throw httpErr(400, 'lng is out of range');
+      // stored to about 10 cm; the rounding a visitor sees happens on the way out, not here
+      o.lat = Math.round(lat * 1e6) / 1e6;
+      o.lng = Math.round(lng * 1e6) / 1e6;
+    }
+  }
   if (has('photos')) {
     if (!Array.isArray(b.photos) || b.photos.length > 10) throw httpErr(400, 'up to 10 photos');
     const prefix = db.publicUrl(uid + '/');
@@ -85,12 +112,13 @@ module.exports = wrap(async (req, res) => {
       if (!r) throw httpErr(404, 'not found');
       // A listing that is not live, or one a demo account owns, is visible only to whoever may manage it: the
       // poster, or its company's team. A visitor gets the same 404 either way, so a fixture can never be opened.
-      if (r.status !== 'active' || DEMO_UIDS.includes(String(r.owner_uid))) {
-        const u = await optionalUser(req);
-        const member = u && r.company_uid ? await isMember(db, r.company_uid, u.uid) : false;
-        if (!canManage(u, r, member)) throw httpErr(404, 'not found');
-      }
-      return res.json(pub(r));
+      // One lookup answers both questions: whether this viewer may see a listing that is not live, and whether they
+      // are entitled to the exact point rather than the rounded one.
+      const u = await optionalUser(req);
+      const member = u && r.company_uid ? await isMember(db, r.company_uid, u.uid) : false;
+      const mine = canManage(u, r, member);
+      if ((r.status !== 'active' || DEMO_UIDS.includes(String(r.owner_uid))) && !mine) throw httpErr(404, 'not found');
+      return res.json(pub(r, mine));
     }
     // Search, filters and keyset pagination live in api/_search.js: a search needs row-value comparisons and a
     // generated tsvector, which the translator cannot express, so that module is one of the two allowed users of
@@ -114,7 +142,7 @@ module.exports = wrap(async (req, res) => {
     const body = { ...o, owner_uid: user.uid, posted_by: user.uid, company_uid, status: 'pending_payment' };
     if (o.photos && o.photos.length && await photoFlag(o.photos, user.uid)) body.needs_review = true;
     const row = (await db.rest('POST', 'listings', { body, prefer: 'return=representation' }))[0];
-    return res.status(201).json(pub(row));
+    return res.status(201).json(pub(row, true));
   }
 
   if (req.method === 'PATCH' || req.method === 'DELETE') {
@@ -134,8 +162,9 @@ module.exports = wrap(async (req, res) => {
     if (o.photos && o.photos.length && await photoFlag(o.photos, user.uid)) o.needs_review = true;
     o.updated_at = new Date().toISOString();
     const row = (await db.rest('PATCH', 'listings', { query: `id=eq.${id}`, body: o, prefer: 'return=representation' }))[0];
-    return res.json(pub(row));
+    return res.json(pub(row, true));
   }
   throw httpErr(405, 'method not allowed');
 });
 module.exports.pub = pub;
+module.exports.clean = clean;

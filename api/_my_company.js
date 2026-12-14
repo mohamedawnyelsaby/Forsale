@@ -30,7 +30,7 @@ async function companySnapshot(db, companyUid) {
   const byListing = {};
   resv.forEach(r => { (byListing[r.listing_id] = byListing[r.listing_id] || []).push({ id: r.id, buyer: (r.buyer && r.buyer.username) || '', created_at: r.created_at, status: r.status }); });
 
-  const rows = listings.map(l => ({ ...pub(l), posted_by: l.posted_by || '', posted_by_name: who(l.posted_by), reservations: byListing[l.id] || [] }));
+  const rows = listings.map(l => ({ ...pub(l, true), posted_by: l.posted_by || '', posted_by_name: who(l.posted_by), reservations: byListing[l.id] || [] }));
   return {
     company: { uid: companyUid, name: co.company_name || '', holder: co.username || '' },
     members: members.map(m => ({ uid: m.member_uid, username: who(m.member_uid), role: m.role, joined: m.created_at,
