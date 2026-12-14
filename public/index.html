@@ -528,7 +528,9 @@ $('grid').onclick=e=>{
 
 
 /* Pi Network */
-const J=b=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+// The payment routes need the session too: a payment id is not a permission, so every call that acts on one says
+// who is asking.
+const J=b=>({method:'POST',headers:{'Content-Type':'application/json',...(A.token?{Authorization:'Bearer '+A.token}:{})},body:JSON.stringify(b)});
 // an unfinished payment blocks new ones: finish it if it reached the blockchain, otherwise cancel it
 // Pi reports an unfinished payment during authenticate, before the session exists, so the call is queued and
 // sent once there is a token: the cancel and complete routes now require one.

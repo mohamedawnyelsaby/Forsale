@@ -178,22 +178,54 @@ test('an amount that does not match is refused before Pi is asked to approve', a
   await mock.close();
 });
 
-test("another user's payment: the ownership check is between the ledger and Pi, not the caller", async () => {
-  // What this records is what the handler does today, and it is worth knowing: complete() checks that the ledger row
-  // and Pi's record name the same user, but it never looks at who is calling. A signed-in stranger who knows a
-  // payment id can therefore finish someone else's payment. The money is not at risk - the effect is applied to the
-  // ledger row's uid, so the reservation lands for the buyer and nothing is credited to the caller - but the caller
-  // is not asked to be the payer. Reported to the owner rather than changed inside a test commit.
+test("another user's payment is refused: a payment id is not a permission", async () => {
+  // The hole this closes: complete() checked that the ledger row and Pi's record named the same user, but never
+  // checked who was asking, so a signed-in stranger who knew a payment id could finish someone else's payment.
   const mock = await piMock.start({ payments: [reservePayment()] });
   const db = makeDb({ listings: [listing()] });
   const api = load(db, mock.url);
 
   await call(api.approve, { paymentId: 'pay-res-1' }, bearer(BUYER));
+  const before = JSON.stringify(db.tables);
   const c = await call(api.complete, { paymentId: 'pay-res-1', txid: TXID }, bearer(OTHER));
-  assert.equal(c.c, 200, 'today it completes');
+
+  assert.equal(c.c, 403);
+  assert.match(c.body.error, /not yours/);
+  assert.equal(JSON.stringify(db.tables), before, 'nothing was written: no ledger change, no reservation, no listing change');
+  assert.equal(mock.get('pay-res-1').status.developer_completed, false, 'and Pi was never asked to complete it');
+  await mock.close();
+});
+
+test('the payer still completes their own payment, and no session is refused outright', async () => {
+  const mock = await piMock.start({ payments: [reservePayment()] });
+  const db = makeDb({ listings: [listing()] });
+  const api = load(db, mock.url);
+
+  await call(api.approve, { paymentId: 'pay-res-1' }, bearer(BUYER));
+  const anon = await call(api.complete, { paymentId: 'pay-res-1', txid: TXID }, null);
+  assert.equal(anon.c, 401, 'no session, no completion');
+  assert.equal(db.tables.reservations.length, 0);
+
+  const mine = await call(api.complete, { paymentId: 'pay-res-1', txid: TXID }, bearer(BUYER));
+  assert.equal(mine.c, 200);
   assert.equal(db.tables.reservations.length, 1);
-  assert.equal(db.tables.reservations[0].buyer_uid, BUYER, 'and the home is held for the buyer, never for the caller');
-  assert.equal(db.tables.payments[0].uid, BUYER);
+  assert.equal(db.tables.reservations[0].buyer_uid, BUYER);
+  await mock.close();
+});
+
+test('the reconciler has no session and is unaffected: it applies what Pi says from Pi\'s own record', async () => {
+  const mock = await piMock.start({ payments: [reservePayment()] });
+  const db = makeDb({ listings: [listing()] });
+  const api = load(db, mock.url);
+
+  await call(api.approve, { paymentId: 'pay-res-1' }, bearer(BUYER));
+  mock.get('pay-res-1').status.developer_completed = true;
+  mock.get('pay-res-1').transaction = { txid: TXID, verified: true };
+  db.tables.payments[0].created_at = new Date(Date.now() - 30 * 60e3).toISOString();
+
+  const out = await api.jobs.reconcileAll(db);
+  assert.equal(out.applied, 1, 'the job finishes a payment nobody is signed in for');
+  assert.equal(db.tables.reservations.length, 1);
   await mock.close();
 });
 
