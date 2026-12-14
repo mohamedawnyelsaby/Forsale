@@ -10,7 +10,8 @@
     "db:check": "node scripts/db-check.js",
     "push:verified": "sh scripts/push-verified.sh",
     "company:verify": "node scripts/verify-company.js",
-    "db:migrate": "node scripts/db-migrate.js"
+    "db:migrate": "node scripts/db-migrate.js",
+    "eval:ai": "node scripts/eval-ai.js"
   },
   "engines": {
     "node": "26.x"

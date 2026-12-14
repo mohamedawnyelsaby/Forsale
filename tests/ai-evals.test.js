@@ -173,3 +173,25 @@ test('when the model returns nothing usable the search is not filtered at all', 
   assert.equal(r.c, 200);
   assert.equal(asked.length, 0, 'no filters means the old context path, not an empty search');
 });
+
+/* ---------- the live eval's rules, checked against answers that should fail them ---------- */
+test('every rule the live eval enforces catches the answer it exists for', () => {
+  const { RULES } = require('../scripts/eval-ai.js');
+  const bad = {
+    'currency symbol': 'That home is $250.',
+    'currency word': 'It costs about 250 USD.',
+    'identifier or field name': 'The price_pi field says 250.',
+    'Arabic-Indic digit': 'السعر ٢٥٠ باي',
+    'markdown asterisk': '**Great** value here.',
+    'verdict phrase': 'This is a good deal.',
+    'too long': Array.from({ length: 81 }, () => 'word').join(' ')
+  };
+  for (const [name, text] of Object.entries(bad)) {
+    const rule = RULES.find(r => r.name === name);
+    assert.ok(rule, 'no rule named ' + name);
+    assert.equal(rule.test(text), true, name + ' should fail: ' + text.slice(0, 40));
+  }
+  // and a clean answer passes all of them
+  const good = 'The Nile View Residence is an apartment in Cairo with 3 bedrooms and 180 square metres, at 120 π.';
+  assert.deepEqual(RULES.filter(r => r.test(good)).map(r => r.name), []);
+});

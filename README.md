@@ -98,14 +98,22 @@ has happened here twice. The documented procedure is therefore:
 1. Run the DDL as its own batch, never the whole file in one paste.
 2. Run the `do $$ ... $$` clean-up block at the end of `db/schema.sql` **on its own**, last, because the editor
    cannot parse a block containing semicolons.
-3. Read the catalog back and paste that result into the report. Never trust the editor's message:
+3. **If the migration created a table, re-run the grants block and read the privilege back.** `grant ... on all
+   tables` only covers the tables that existed when it ran, so a table created afterwards is invisible to the app
+   role: reads return nothing and writes fail, both silently if the caller catches the error. This has cost two
+   debugging rounds. Prove it with a query, not with the migration's success message:
+   ```sql
+   select has_table_privilege('forsale_app', 'the_new_table', 'select') as can_select,
+          has_table_privilege('forsale_app', 'the_new_table', 'insert') as can_insert;
+   ```
+4. Read the catalog back and paste that result into the report. Never trust the editor's message:
    ```sql
    select table_name from information_schema.tables where table_schema='public' order by 1;
    select table_name || '.' || column_name from information_schema.columns where table_schema='public' order by 1;
    select indexname from pg_indexes where schemaname='public' order by 1;
    select distinct trigger_name from information_schema.triggers;
    ```
-4. Before production, take a Neon backup branch of it, and check the pre-state (row counts, whether the objects
+5. Before production, take a Neon backup branch of it, and check the pre-state (row counts, whether the objects
    already exist) so the after-state means something.
 
 `npm run db:migrate` does all of this properly — it sends the file to Postgres as one server-parsed script and reads
