@@ -72,28 +72,56 @@ async function unappliedSummary(db) {
   };
 }
 
+// An optional Telegram message, alongside the webhook and never instead of it. Counts only: no uid, no payment id,
+// no key. The bot token is part of the URL, so it must never reach a log line or an error message: the failure below
+// is a fixed sentence, not e.message, precisely because e.message can carry the URL.
+async function alertTelegram(summary, fetchFn) {
+  const token = String(process.env.ALERT_TELEGRAM_BOT_TOKEN || '').trim();
+  const chat = String(process.env.ALERT_TELEGRAM_CHAT_ID || '').trim();
+  if (!token || !chat || !fetchFn) return null;
+  const parts = [`Forsale: ${summary.unapplied} payment(s) unapplied`, `${summary.refund_due} awaiting a refund`];
+  if (summary.oldest_minutes != null) parts.push(`oldest ${summary.oldest_minutes} min`);
+  const text = parts.join(', ') + '.';
+  try {
+    const r = await fetchFn(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chat, text, disable_web_page_preview: true }),
+      signal: AbortSignal.timeout(8000)
+    });
+    return { ok: Boolean(r && r.ok), status: r ? r.status : 0 };
+  } catch (e) {
+    return { ok: false, error: 'telegram unreachable' };
+  }
+}
+
 // A webhook if one is configured, a log line otherwise. The body carries counts only, so nothing private can leak
-// through a URL someone later pastes into a chat.
+// through a URL someone later pastes into a chat. Telegram, when configured, is an extra sink with the same rule.
 async function alertUnapplied(db, { fetchFn = (typeof fetch === 'function' ? fetch : null) } = {}) {
   const summary = await unappliedSummary(db);
   const total = summary.unapplied + summary.refund_due;
   if (!total) return { ...summary, alerted: false };
   const url = String(process.env.ALERT_WEBHOOK_URL || '').trim();
+  let result;
   if (!url || !fetchFn) {
     console.log('[jobs] payments needing attention:', JSON.stringify(summary));
-    return { ...summary, alerted: false, logged: true };
+    result = { ...summary, alerted: false, logged: true };
+  } else {
+    try {
+      const r = await fetchFn(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source: 'forsale', ...summary }),
+        signal: AbortSignal.timeout(8000)
+      });
+      result = { ...summary, alerted: r.ok, status: r.status };
+    } catch (e) {
+      result = { ...summary, alerted: false, error: 'webhook unreachable' };
+    }
   }
-  try {
-    const r = await fetchFn(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: 'forsale', ...summary }),
-      signal: AbortSignal.timeout(8000)
-    });
-    return { ...summary, alerted: r.ok, status: r.status };
-  } catch (e) {
-    return { ...summary, alerted: false, error: 'webhook unreachable' };
-  }
+  const telegram = await alertTelegram(summary, fetchFn);
+  if (telegram) result.telegram = telegram;
+  return result;
 }
 
 // The daily run: safe to call twice, safe to call while a user is doing the same thing, and never unbounded.
@@ -113,4 +141,4 @@ async function runLazy(db) {
   return expireReservations(db);
 }
 
-module.exports = { expireReservations, runLazy, reconcileAll, unappliedSummary, alertUnapplied, runDaily, BATCH };
+module.exports = { expireReservations, runLazy, reconcileAll, unappliedSummary, alertUnapplied, alertTelegram, runDaily, BATCH };
