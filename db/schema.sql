@@ -236,6 +236,10 @@ create table if not exists photo_hashes (
   primary key (hash, owner_uid)
 );
 create index if not exists photo_hashes_hash on photo_hashes (hash);
+-- The object key of the stored full image, so a listing save can ask "were any of these photos seen under another
+-- account" without the browser telling it: the mapping from photo URL to row is ours, not the caller's.
+alter table photo_hashes add column if not exists path text;
+create index if not exists photo_hashes_path on photo_hashes (path);
 create index if not exists photo_hashes_listing on photo_hashes (listing_id);
 
 -- A listing whose photos were seen under another account waits for an admin. Default false: nothing is flagged
