@@ -44,17 +44,46 @@ async function nameTaken(db, name, uid) {
   return rows.some(r => String(r.pi_uid) !== String(uid) && normName(r.company_name) === n);
 }
 
+// The badge columns arrive with a migration. They are read on their own, so a database that does not have them
+// yet still changes roles normally instead of failing the whole request.
+async function badgeOf(db, uid) {
+  try {
+    const rows = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=company_verified,company_verified_at` });
+    return rows[0] || null;
+  } catch (e) { return null; }
+}
+
+// Cleared as a set: the constraint wants verified false and verified_at null together.
+const CLEAR_BADGE = { company_verified: false, company_verified_at: null, company_verified_by: null, company_verified_note: null };
+
+// The audit table is a migration too. A reset that cannot be recorded is still a reset: the badge must never
+// survive a rename just because the log table is missing.
+async function auditReset(db, uid, note) {
+  try { await db.rest('POST', 'admin_audit', { body: { admin_uid: uid, action: 'company-verify-reset', target: uid, note } }); }
+  catch (e) { /* not migrated yet: the reset itself still happened */ }
+}
+
 async function setRole(db, user, b) {
   const role = String(b.account_role || '');
   if (!ROLES.includes(role)) throw httpErr(400, 'invalid role');
   const p = await profileOf(db, user.uid);
   if (!p) throw httpErr(409, 'profile not created yet');
   const patch = { account_role: role };
+  let resetReason = null;   // set when this change makes a granted badge untrue
   if (role === 'company') {
     const name = String(b.company_name || '').replace(/\s+/g, ' ').trim();
     if (name.length < 2 || name.length > 120) throw httpErr(400, 'company name must be 2-120 characters');
     if (await nameTaken(db, name, user.uid)) throw httpErr(409, 'that company name is already taken');
     patch.company_name = name;
+    // A verified company that renames itself would be claiming a review of a name nobody reviewed. The badge goes,
+    // and the audit trail says why. Renaming back does not restore it: only the owner can grant it again.
+    if (p.account_role === 'company' && normName(p.company_name) !== normName(name)) {
+      const badge = await badgeOf(db, user.uid);
+      if (badge && badge.company_verified) {
+        Object.assign(patch, CLEAR_BADGE);
+        resetReason = `company renamed from "${String(p.company_name || '')}" to "${name}"`;
+      }
+    }
   } else if (p.account_role === 'company') {
     // leaving the company role would orphan its listings and its team, so refuse while either exists
     const [ls, mem] = await Promise.all([
@@ -62,6 +91,11 @@ async function setRole(db, user, b) {
       db.rest('GET', 'company_members', { query: `company_uid=eq.${enc(user.uid)}&select=member_uid&limit=1` })
     ]);
     if (ls.length || mem.length) throw httpErr(400, 'the company still has listings or team members');
+    const badge = await badgeOf(db, user.uid);
+    if (badge && badge.company_verified) {
+      Object.assign(patch, CLEAR_BADGE);
+      resetReason = 'left the company role';
+    }
   }
   let row;
   try {
@@ -76,6 +110,7 @@ async function setRole(db, user, b) {
     if (e && e.code === '23505') throw httpErr(409, 'that company name is already taken');
     throw e;
   }
+  if (resetReason) await auditReset(db, user.uid, resetReason);
   return { profile: pubProfile(row) };
 }
 

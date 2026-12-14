@@ -527,3 +527,83 @@ test('a person on two teams always resolves to the same company, by an explicit 
   assert.match(call_.query, /order=created_at\.asc,company_uid\.asc/, 'the membership read is ordered, never whatever the database returns');
   assert.match(call_.query, /limit=1/);
 });
+
+/* ---------- the badge never survives a change that would make it a lie ---------- */
+const verifiedCompany = (tables, uid, name = 'Nile Realty') => {
+  const p = tables.profiles.find(x => x.pi_uid === uid);
+  Object.assign(p, { account_role: 'company', company_name: name, company_verified: true, company_verified_at: '2026-12-10T00:00:00Z', company_verified_by: 'owner', company_verified_note: 'documents reviewed' });
+  return p;
+};
+
+test('renaming a verified company clears the badge and writes the audit row', async () => {
+  const tables = base();
+  const p = verifiedCompany(tables, U.company);
+  const db = fake(tables); const api = routes(db);
+  const r = await call(api.my, { method: 'POST', uid: U.company, body: { action: 'role', account_role: 'company', company_name: 'Nile Realty Group' } });
+  assert.equal(r.c, 200);
+  assert.equal(p.company_name, 'Nile Realty Group');
+  assert.equal(p.company_verified, false, 'the badge is gone');
+  assert.equal(p.company_verified_at, null);
+  assert.equal(p.company_verified_by, null);
+  assert.equal(p.company_verified_note, null);
+  const log = db.tables.admin_audit || [];
+  assert.equal(log.length, 1, 'the reset is on the record');
+  assert.equal(log[0].action, 'company-verify-reset');
+  assert.match(log[0].note, /renamed/);
+});
+
+test('renaming an unverified company changes nothing but the name', async () => {
+  const tables = base();
+  const p = tables.profiles.find(x => x.pi_uid === U.company);
+  p.account_role = 'company'; p.company_name = 'Nile Realty';
+  const db = fake(tables); const api = routes(db);
+  const r = await call(api.my, { method: 'POST', uid: U.company, body: { action: 'role', account_role: 'company', company_name: 'Nile Homes' } });
+  assert.equal(r.c, 200);
+  assert.equal(p.company_name, 'Nile Homes');
+  assert.equal((db.tables.admin_audit || []).length, 0, 'nothing to record: there was no badge');
+});
+
+test('leaving the company role clears a badge that was granted', async () => {
+  const tables = base();
+  tables.profiles.push({ pi_uid: 'u-lone', username: 'lone', account_role: 'company', company_name: 'Lone Co' });
+  const p = verifiedCompany(tables, 'u-lone', 'Lone Co');
+  const db = fake(tables); const api = routes(db);
+  const r = await call(api.my, { method: 'POST', uid: 'u-lone', body: { action: 'role', account_role: 'seller' } });
+  assert.equal(r.c, 200);
+  assert.equal(p.account_role, 'seller');
+  assert.equal(p.company_verified, false);
+  assert.equal(p.company_verified_at, null);
+  const log = db.tables.admin_audit || [];
+  assert.equal(log.length, 1);
+  assert.match(log[0].note, /left the company role/);
+});
+
+test('team changes never touch the badge', async () => {
+  const tables = base();
+  const p = verifiedCompany(tables, U.company);
+  const db = fake(tables); const api = routes(db);
+  const add = await call(api.my, { method: 'POST', uid: U.company, body: { action: 'team-add', username: 'stranger' } });
+  assert.equal(add.c, 200);
+  const rm = await call(api.my, { method: 'POST', uid: U.company, body: { action: 'team-remove', uid: U.member } });
+  assert.equal(rm.c, 200);
+  assert.equal(p.company_verified, true, 'a team is not a claim about the company name or its documents');
+  assert.equal(p.company_verified_by, 'owner');
+});
+
+test('no field named company_verified or verified in a body is ever copied into the write', async () => {
+  const tables = base();
+  const p = tables.profiles.find(x => x.pi_uid === U.stranger);
+  const db = fake(tables); const api = routes(db);
+  const r = await call(api.my, {
+    method: 'POST', uid: U.stranger,
+    body: {
+      action: 'role', account_role: 'company', company_name: 'Fresh Co',
+      company_verified: true, company_verified_at: '2026-12-14T00:00:00Z', company_verified_by: 'me', company_verified_note: 'trust me', verified: true
+    }
+  });
+  assert.equal(r.c, 200);
+  assert.equal(p.company_verified, undefined, 'the badge is not a field a person can send');
+  assert.equal(p.company_verified_by, undefined);
+  assert.equal(p.verified, undefined);
+  assert.equal(p.account_role, 'company');
+});
