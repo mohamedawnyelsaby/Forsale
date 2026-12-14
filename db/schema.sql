@@ -200,6 +200,28 @@ create table if not exists rate_hits (
   primary key (key, bucket)
 );
 
+/* ---------- Search (SPEC B T5) ----------
+   The public list filters by city, type, price, beds and a text term, and pages through the result with a keyset
+   cursor instead of an offset. Two things make that fast without a full scan:
+
+   search_tsv is a generated column, so it is computed once on write and never by the reader, and the query plans
+   against an index. 'simple' is deliberate: the site is bilingual and a language-specific stemmer would quietly
+   mis-handle half the rows (Arabic titles under an English config). Trigrams on city and title cover the prefix
+   and typo-ish case that full-text does not, which is how a search box is actually used.
+
+   The two composite indexes match the two sort orders: price ascending and descending both read the same
+   (status, price_pi) index, newest reads listings_status_created from above. Idempotent throughout.
+*/
+create extension if not exists pg_trgm;
+alter table listings
+  add column if not exists search_tsv tsvector
+  generated always as (to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(city, '') || ' ' || coalesce(description, ''))) stored;
+create index if not exists listings_search_tsv on listings using gin (search_tsv);
+create index if not exists listings_city_trgm on listings using gin (city gin_trgm_ops);
+create index if not exists listings_title_trgm on listings using gin (title gin_trgm_ops);
+create index if not exists listings_status_price on listings (status, price_pi, id);
+create index if not exists listings_status_type_city on listings (status, type, city);
+
 /* ---------- The application role ----------
    The app connects as its own role, which is NOT the owner of these tables and therefore cannot change this
    schema. It needs the grants below to read and write, and it needs them again after every new table is added

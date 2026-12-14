@@ -65,7 +65,17 @@ function fake(tables) {
     if (method === 'DELETE') { tables[table] = rows.filter(r => !match(r, filters)); return undefined; }
     throw new Error('fake db: unsupported method ' + method);
   };
-  return { configured: () => true, rest, calls, tables, publicUrl: p => 'https://cdn.test/' + p };
+  // the public list reads through db.raw (api/_search.js); answer it from the same tables
+  const raw = async (sql, values) => {
+    calls.push({ method: 'GET', table: 'listings', query: String(sql), values: values || [] });
+    if (!/from listings/.test(String(sql))) return [];
+    const [statuses, demoUids] = values;
+    const limit = values[values.length - 1];
+    return (tables.listings || [])
+      .filter(l => statuses.includes(l.status) && !demoUids.map(String).includes(String(l.owner_uid)))
+      .slice(0, Number(limit));
+  };
+  return { configured: () => true, rest, raw, calls, tables, publicUrl: p => 'https://cdn.test/' + p };
 }
 
 // load the routes against a given fake data layer
@@ -383,9 +393,10 @@ test('the public list never shows a demo-owned listing, whatever its status', as
   const list = await call(api.listings, { query: {} });
   assert.equal(list.c, 200);
   assert.deepEqual(list.body.listings.map(l => l.title).sort(), ['Other Co Flat', 'Solo Flat', 'Team Flat'], 'the real listings come back, the demo one does not');
-  const filter = db.calls.find(c => c.table === 'listings' && /not\.in/.test(c.query));
+  const filter = db.calls.find(c => c.table === 'listings' && /from listings/.test(c.query));
   assert.ok(filter, 'the exclusion is in the query, not a filter after the fact');
-  assert.match(filter.query, /owner_uid=not\.in\.\(demo_buyer,demo_seller,demo_company,demo_agent\)/);
+  assert.deepEqual(filter.values[1], ['demo_buyer', 'demo_seller', 'demo_company', 'demo_agent'],
+    'the demo accounts are excluded as parameters, in the query itself');
 
   const direct = await call(api.listings, { query: { id: '99999999-9999-4999-8999-999999999999' } });
   assert.equal(direct.c, 404, 'and it cannot be opened by id either');

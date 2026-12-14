@@ -7,14 +7,14 @@ const fresh = m => { const p = path.join(root, m); delete require.cache[require.
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const res = () => { const r = { c: 200, body: null, status(c) { this.c = c; return this; }, json(j) { this.body = j; }, setHeader() {} }; return r; };
 
-function page(store = {}, hash = '') {
+function page(store = {}, hash = '', fetchImpl = null) {
   return new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://x.test/' + hash, beforeParse(w) {
     Object.entries(store).forEach(([k, v]) => w.localStorage.setItem(k, v));
     w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
     w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
     w.Element.prototype.scrollIntoView = () => {}; w.Element.prototype.scrollTo = () => {}; w.scrollTo = () => {};
     w.matchMedia = () => ({ matches: false });
-    w.fetch = async () => ({ ok: true, json: async () => ({ text: 'ok', sessionToken: 'tok-0123456789abcdef', user: { uid: 'u1', username: 'tester' } }) });
+    w.fetch = fetchImpl || (async () => ({ ok: true, json: async () => ({ text: 'ok', sessionToken: 'tok-0123456789abcdef', user: { uid: 'u1', username: 'tester' } }) }));
     w.Pi = { init() {}, authenticate: async () => ({ accessToken: 'pi-access-0123456789', user: { username: 'tester' } }), createPayment() {} };
   } }).window;
 }
@@ -98,4 +98,30 @@ test('"New chat" clears the conversation and its memory', async () => {
   click(d.getElementById('chatNew')); assert.equal(d.querySelectorAll('#log .m').length, 1);
   d.getElementById('aq').value = 'three'; click(d.getElementById('send')); await wait(40);
   assert.equal(calls[2].history.length, 0);
+});
+
+test('the list reads a page from the server and appends the next one from the cursor it was given', async () => {
+  const base = { owner_uid: 'seller_1', posted_by: 'seller_1', company_uid: null, city: 'Cairo', type: 'apt', price_pi: 10,
+    beds: 1, baths: 1, area: 50, description: '', amenities: [], photos: [], status: 'active', created_at: '2026-12-01T00:00:00Z' };
+  const one = { ...base, id: '11111111-1111-4111-8111-111111111111', title: 'First Flat' };
+  const two = { ...base, id: '22222222-2222-4222-8222-222222222222', title: 'Second Flat' };
+  const urls = [];
+  const w = page({}, '', async url => {
+    urls.push(String(url));
+    if (/\/api\/config/.test(url)) return { ok: true, json: async () => ({ db: true, show_samples: false, reserve_pi: 1, listing_fee_pi: 1 }) };
+    if (/cursor=/.test(url)) return { ok: true, json: async () => ({ listings: [two], next: null }) };
+    if (/\/api\/listings/.test(url)) return { ok: true, json: async () => ({ listings: [one], next: 'CURSOR-A' }) };
+    return { ok: true, json: async () => ({}) };
+  });
+  await wait(400);
+  const doc = w.document;
+  assert.equal(doc.querySelectorAll('#grid .card').length, 1, 'the first page is on the page');
+  const more = doc.querySelector('#more');
+  assert.ok(more, 'a page with more behind it offers the next one');
+  more.click();
+  await wait(300);
+  assert.equal(doc.querySelectorAll('#grid .card').length, 2, 'the second page is appended, not swapped in');
+  assert.ok(urls.some(u => /cursor=CURSOR-A/.test(u)), 'the cursor the server handed back is what the next request sends');
+  assert.equal(doc.querySelector('#more'), null, 'the last page offers nothing more');
+  assert.ok(!urls.some(u => /offset|page=/.test(u)), 'paging never falls back to an offset');
 });

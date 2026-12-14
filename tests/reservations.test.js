@@ -47,7 +47,18 @@ function fake(seed = {}) {
     if (method === 'PATCH') { const out = rows.filter(r => match(r, filters)); out.forEach(r => Object.assign(r, body)); return rep ? out : undefined; }
     throw new Error('unsupported ' + method);
   };
-  return { configured: () => true, rest, calls, tables, raw: async () => [] };
+  // the public list goes through db.raw (api/_search.js): answer it from the same tables, so a test sees the
+  // rows it would see in production rather than an empty list
+  const raw = async (sql, values) => {
+    calls.push({ method: 'GET', table: 'listings', query: String(sql), values: values || [] });
+    if (!/from listings/.test(String(sql))) return [];
+    const [statuses, demoUids] = values;
+    const limit = values[values.length - 1];
+    return (tables.listings || [])
+      .filter(l => statuses.includes(l.status) && !demoUids.map(String).includes(String(l.owner_uid)))
+      .slice(0, Number(limit));
+  };
+  return { configured: () => true, rest, calls, tables, raw };
 }
 
 function routes(db) {
@@ -138,9 +149,11 @@ test('the public list shows reserved homes, and available=1 leaves them out', as
   assert.equal(all.c, 200);
   const available = await call(api.listings, { method: 'GET', query: { available: '1' } });
   assert.equal(available.c, 200);
-  const seen = db.calls.filter(c => c.table === 'listings' && c.method === 'GET' && /status=/.test(c.query));
-  assert.ok(seen.some(c => /status=in\.\(active,reserved\)/.test(c.query)), 'the default list includes reserved');
-  assert.ok(seen.some(c => /status=eq\.active/.test(c.query)), 'available=1 asks only for active');
+  // the filter now lives in the parameterised search query: the first parameter is the status list
+  const seen = db.calls.filter(c => c.table === 'listings' && c.method === 'GET' && /from listings/.test(c.query));
+  const statusLists = seen.map(c => (c.values || [])[0]);
+  assert.ok(statusLists.some(v => Array.isArray(v) && v.includes('active') && v.includes('reserved')), 'the default list includes reserved');
+  assert.ok(statusLists.some(v => Array.isArray(v) && v.length === 1 && v[0] === 'active'), 'available=1 asks only for active');
 });
 
 test('a buyer is told their Pi is coming back', async () => {
