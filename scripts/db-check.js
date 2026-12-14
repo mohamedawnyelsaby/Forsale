@@ -238,6 +238,45 @@ async function cleanup() {
     return 'update and delete both refused, nothing left behind';
   });
 
+  await check('the payer address and the refund proof are there, and the database refuses anything that is not one', async () => {
+    const cols = await db.raw(`select table_name, column_name, data_type from information_schema.columns
+                                where (table_name = 'payments' and column_name in ('payer_address','refund_txid'))
+                                   or (table_name = 'profiles' and column_name in ('suspended_at','suspended_by','suspended_note'))
+                                order by table_name, column_name`);
+    if (cols.length !== 5) throw new Error('expected five columns, found ' + cols.map(c => c.table_name + '.' + c.column_name).join(', '));
+    const type = Object.fromEntries(cols.map(c => [c.column_name, c.data_type]));
+    if (type.payer_address !== 'text' || type.refund_txid !== 'text') throw new Error('payer_address or refund_txid is not text');
+    if (type.suspended_at !== 'timestamp with time zone') throw new Error('suspended_at is ' + type.suspended_at);
+
+    const SHAPE = 'probe-payment-shape';
+    let bad = '';
+    try { await db.raw(`insert into payments (pi_payment_id, uid, kind, amount, status, payer_address) values ($1,$2,'reservation',5,'approved','not-an-address')`, [SHAPE, BUYER]); }
+    catch (e) { bad = e.code || 'error'; }
+    if (bad !== '23514') throw new Error('a payer address that is not an address was accepted (' + (bad || 'it succeeded') + ')');
+
+    let good = '';
+    try {
+      await db.raw(`insert into payments (pi_payment_id, uid, kind, amount, status, payer_address) values ($1,$2,'reservation',5,'approved',$3)`,
+        [SHAPE, BUYER, 'G' + 'A'.repeat(55)]);
+    } catch (e) { good = e.message; }
+    if (good) throw new Error('a 56-character Stellar-style address was refused: ' + good);
+    await db.raw('delete from payments where pi_payment_id = $1', [SHAPE]);
+
+    let partial = '';
+    try { await db.raw(`update profiles set suspended_at = now() where pi_uid = $1`, [SELLER]); }
+    catch (e) { partial = e.code || 'error'; }
+    if (partial !== '23514') throw new Error('a suspension with no note and no admin was accepted (' + (partial || 'it succeeded') + ')');
+    return 'five columns, the address shape is enforced, a half-recorded suspension is refused';
+  });
+
+  await check('the suspended index exists, and only over the accounts that are suspended', async () => {
+    const rows = await db.raw(`select indexdef from pg_indexes where schemaname = current_schema() and indexname = 'profiles_suspended'`);
+    const def = rows.length ? String(rows[0].indexdef) : '';
+    if (!def) throw new Error('the partial index on profiles.suspended_at is missing');
+    if (!/where \(suspended_at is not null\)/i.test(def)) throw new Error('the index is not partial: ' + def);
+    return 'partial index present';
+  });
+
   await cleanup();
 
   const width = Math.max(...rows.map(r => r[1].length));

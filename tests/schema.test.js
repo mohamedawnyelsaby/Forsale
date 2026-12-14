@@ -42,3 +42,30 @@ test('the schema file never destroys data', () => {
   assert.equal(/truncate/i.test(flat), false, 'no truncate');
   assert.equal(/delete\s+from/i.test(flat), false, 'no deletes');
 });
+
+/* ---------- this run: payer address, refund proof, suspension ---------- */
+
+test('the payer address and the refund proof are in the schema file, with their shapes', () => {
+  assert.match(flat, /alter table payments add column if not exists payer_address text/, 'payer_address is added if absent');
+  assert.match(flat, /check \(payer_address is null or payer_address ~ '\^G\[A-Z2-7\]\{55\}\$'\)/, 'only a 56-character Stellar-style address, or null');
+  assert.match(flat, /alter table payments add column if not exists refund_txid text/, 'refund_txid is added if absent');
+  assert.match(flat, /check \(refund_txid is null or refund_txid ~ '\^\[0-9a-f\]\{64\}\$'\)/, 'only a 64-character lowercase hex id, or null');
+});
+
+test('a suspension is one decision in three parts, and the database refuses half of it', () => {
+  for (const col of ['suspended_at timestamptz', 'suspended_by text', 'suspended_note text']) {
+    assert.match(flat, new RegExp('alter table profiles add column if not exists ' + col), col + ' is added if absent');
+  }
+  assert.match(flat, /check \(suspended_note is null or char_length\(suspended_note\) <= 500\)/, 'the note is bounded');
+  assert.match(flat, /profiles_suspended_all_or_nothing check/, 'the three are guarded together');
+  assert.match(flat, /\(suspended_at is null and suspended_by is null and suspended_note is null\)\s*or \(suspended_at is not null and suspended_by is not null and suspended_note is not null\)/,
+    'all three set, or all three null');
+  assert.match(flat, /create index if not exists profiles_suspended on profiles \(suspended_at\) where suspended_at is not null/,
+    'the partial index the suspension check reads');
+});
+
+test('every new constraint is dropped by name first, so running the file twice is a no-op', () => {
+  for (const name of ['payments_payer_address_shape', 'payments_refund_txid_shape', 'profiles_suspended_note_check', 'profiles_suspended_all_or_nothing']) {
+    assert.match(flat, new RegExp('drop constraint if exists ' + name), name + ' is not dropped before it is added');
+  }
+});

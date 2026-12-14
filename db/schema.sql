@@ -385,3 +385,42 @@ begin
     raise notice 'reservations: no duplicate live reservations, nothing changed';
   end if;
 end $$;
+
+/* ---------- This run: the payer's address, the proof of a refund, and account suspension ----------
+
+   payer_address is the address that actually paid, read from Pi's own payment record (PaymentDTO.from_address)
+   after the server has verified the payment - never from the browser. It exists so a refund can be sent by hand:
+   Pi has no automatic refund path for this app, so the owner needs somewhere to send the Pi back to. A missing
+   address is null and never blocks a payment; a shape check keeps anything that is not a Pi/Stellar account out
+   of the column. The address is stored only for user-to-app payments.
+
+   refund_txid is the transaction id of the refund the owner sent from their own wallet. It is the proof that the
+   money went back, and the ledger row is what changes when it does.
+
+   The three suspension columns are one decision recorded in three parts, so they are all set or all null: a
+   suspended_at with no note would be an account nobody can explain, and a note with no date is not a decision.
+*/
+alter table payments add column if not exists payer_address text;
+alter table payments drop constraint if exists payments_payer_address_shape;
+alter table payments add constraint payments_payer_address_shape
+  check (payer_address is null or payer_address ~ '^G[A-Z2-7]{55}$');
+
+alter table payments add column if not exists refund_txid text;
+alter table payments drop constraint if exists payments_refund_txid_shape;
+alter table payments add constraint payments_refund_txid_shape
+  check (refund_txid is null or refund_txid ~ '^[0-9a-f]{64}$');
+
+alter table profiles add column if not exists suspended_at timestamptz;
+alter table profiles add column if not exists suspended_by text;
+alter table profiles add column if not exists suspended_note text;
+
+alter table profiles drop constraint if exists profiles_suspended_note_check;
+alter table profiles add constraint profiles_suspended_note_check
+  check (suspended_note is null or char_length(suspended_note) <= 500);
+
+alter table profiles drop constraint if exists profiles_suspended_all_or_nothing;
+alter table profiles add constraint profiles_suspended_all_or_nothing check (
+  (suspended_at is null and suspended_by is null and suspended_note is null)
+  or (suspended_at is not null and suspended_by is not null and suspended_note is not null));
+
+create index if not exists profiles_suspended on profiles (suspended_at) where suspended_at is not null;
