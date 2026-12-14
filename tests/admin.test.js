@@ -168,3 +168,84 @@ test('a non-admin cannot reach the owner console by asking for it directly', asy
   }
   assert.equal(db.tables.admin_audit.length, 0);
 });
+
+/* ---------- the rest of the console ---------- */
+const FLAGGED = '44444444-4444-4444-8444-444444444444';
+
+function withFlagged() {
+  const db = fake();
+  db.tables.listings = [{ id: FLAGGED, title: 'Bad Flat', city: 'Cairo', price_pi: 10, owner_uid: 'u-x', status: 'flagged', created_at: new Date().toISOString() }];
+  db.tables.reports = [{ listing_id: FLAGGED, reporter_uid: 'r1', reason: 'scam', note: 'asked for money off-platform', created_at: new Date().toISOString() }];
+  db.tables.payments = [{ pi_payment_id: 'pay-1', uid: 'u-x', kind: 'reservation', amount: 5, status: 'refund_due', note: 'listing taken', created_at: new Date().toISOString() }];
+  return db;
+}
+
+test('every console read is closed to a non-admin', async () => {
+  for (const what of ['admin-companies', 'admin-flagged', 'admin-payments', 'admin-overview']) {
+    const db = withFlagged(); const api = routes(db);
+    assert.equal((await call(api, { method: 'GET', uid: USER, query: { what } })).c, 403, what + ' as a user');
+    assert.equal((await call(api, { method: 'GET', uid: CO, query: { what } })).c, 403, what + ' as a company');
+  }
+});
+
+test('every console action is closed to a non-admin, and writes nothing', async () => {
+  const actions = [
+    { action: 'admin-listing-restore', id: FLAGGED, note: 'looks fine actually' },
+    { action: 'admin-listing-delete', id: FLAGGED, note: 'clearly a scam' },
+    { action: 'admin-payment-refunded', pi_payment_id: 'pay-1', note: 'sent back in Pi' }
+  ];
+  for (const body of actions) {
+    const db = withFlagged(); const api = routes(db);
+    const r = await call(api, { method: 'POST', uid: USER, body });
+    assert.equal(r.c, 403, body.action);
+    assert.equal(db.tables.admin_audit.length, 0, body.action + ' wrote an audit row');
+    assert.equal(db.tables.listings[0].status, 'flagged', body.action + ' changed the listing');
+  }
+});
+
+test('the flagged list carries the reports, and restoring puts it back up with an audit row', async () => {
+  const db = withFlagged(); const api = routes(db);
+  const list = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-flagged' } });
+  assert.equal(list.c, 200);
+  assert.equal(list.body.listings[0].reports[0].reason, 'scam');
+  const r = await call(api, { method: 'POST', uid: ADMIN, body: { action: 'admin-listing-restore', id: FLAGGED, note: 'reports were mistaken' } });
+  assert.equal(r.c, 200);
+  assert.equal(db.tables.listings[0].status, 'active');
+  assert.equal(db.tables.admin_audit[0].action, 'listing-restore');
+  assert.equal(db.tables.admin_audit[0].target, FLAGGED);
+});
+
+test('deleting a flagged listing is recorded as a decision, not a cleanup', async () => {
+  const db = withFlagged(); const api = routes(db);
+  const r = await call(api, { method: 'POST', uid: ADMIN, body: { action: 'admin-listing-delete', id: FLAGGED, note: 'confirmed scam' } });
+  assert.equal(r.c, 200);
+  assert.equal(db.tables.listings[0].status, 'deleted');
+  assert.equal(db.tables.admin_audit[0].action, 'listing-delete');
+});
+
+test('a listing that is not flagged cannot be decided here', async () => {
+  const db = withFlagged(); db.tables.listings[0].status = 'active';
+  const api = routes(db);
+  assert.equal((await call(api, { method: 'POST', uid: ADMIN, body: { action: 'admin-listing-restore', id: FLAGGED, note: 'nothing to restore' } })).c, 400);
+});
+
+test('marking a refund sent records it, and only for a payment that is waiting', async () => {
+  const db = withFlagged(); const api = routes(db);
+  const r = await call(api, { method: 'POST', uid: ADMIN, body: { action: 'admin-payment-refunded', pi_payment_id: 'pay-1', note: 'sent 5 Pi back on 14 Dec' } });
+  assert.equal(r.c, 200);
+  assert.equal(db.tables.payments[0].status, 'refunded');
+  assert.match(db.tables.payments[0].refund_note, /sent 5 Pi back/);
+  assert.equal(db.tables.admin_audit[0].action, 'payment-refunded');
+  const again = await call(api, { method: 'POST', uid: ADMIN, body: { action: 'admin-payment-refunded', pi_payment_id: 'pay-1', note: 'again' } });
+  assert.equal(again.c, 400, 'a completed refund is not refunded twice');
+});
+
+test('the overview counts what happened, per day, from real rows', async () => {
+  const db = withFlagged(); const api = routes(db);
+  const r = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-overview' } });
+  assert.equal(r.c, 200);
+  assert.ok(Array.isArray(r.body.signups));
+  assert.ok(r.body.counts.length >= 1);
+  const today = r.body.counts[0];
+  assert.ok(today.day && typeof today.listings === 'number' && typeof today.payments === 'number');
+});

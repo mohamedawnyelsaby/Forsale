@@ -97,4 +97,90 @@ async function unverify(db, user, b) {
   return setVerified(db, user, b.uid, note(b.note), false);
 }
 
-module.exports = { adminCompanies, verify, unverify, requireAdmin, setVerified, NOTE_MIN, NOTE_MAX };
+// ---------- the rest of the console ----------
+
+// Listings that reporters took off the public list, with what was said about them, so the owner can decide.
+async function adminFlagged(db, user) {
+  await requireAdmin(db, user);
+  const rows = await db.rest('GET', 'listings', {
+    query: 'status=eq.flagged&select=id,title,city,price_pi,owner_uid,created_at&order=created_at.desc&limit=100'
+  });
+  if (!rows.length) return { listings: [] };
+  const reports = await db.rest('GET', 'reports', {
+    query: `listing_id=in.(${rows.map(r => r.id).join(',')})&select=listing_id,reason,note,created_at&order=created_at.desc&limit=500`
+  }).catch(() => []);
+  const byListing = new Map();
+  for (const r of reports) {
+    const k = String(r.listing_id);
+    if (!byListing.has(k)) byListing.set(k, []);
+    byListing.get(k).push({ reason: r.reason, note: r.note || '', created_at: r.created_at });
+  }
+  return {
+    listings: rows.map(l => ({ ...l, reports: byListing.get(String(l.id)) || [] }))
+  };
+}
+
+// Money that needs a human: Pi taken for something this server could not deliver, and refunds still owed.
+async function adminPayments(db, user) {
+  await requireAdmin(db, user);
+  const rows = await db.rest('GET', 'payments', {
+    query: 'status=in.(unapplied,refund_due)&select=pi_payment_id,uid,kind,listing_ref,amount,status,note,refund_note,created_at&order=created_at.asc&limit=200'
+  });
+  return { payments: rows };
+}
+
+// Who has joined recently, and how much happened per day. Counted in the server, from bounded reads.
+async function adminOverview(db, user) {
+  await requireAdmin(db, user);
+  const [signups, listings, payments] = await Promise.all([
+    db.rest('GET', 'profiles', { query: 'select=pi_uid,username,account_role,created_at&order=created_at.desc&limit=50' }).catch(() => []),
+    db.rest('GET', 'listings', { query: 'select=id,status,created_at&order=created_at.desc&limit=500' }).catch(() => []),
+    db.rest('GET', 'payments', { query: 'select=pi_payment_id,status,created_at&order=created_at.desc&limit=500' }).catch(() => [])
+  ]);
+  const day = iso => String(iso || '').slice(0, 10);
+  const days = new Map();
+  const bump = (d, k) => { if (!d) return; const row = days.get(d) || { day: d, signups: 0, listings: 0, payments: 0 }; row[k]++; days.set(d, row); };
+  signups.forEach(p => bump(day(p.created_at), 'signups'));
+  listings.forEach(l => bump(day(l.created_at), 'listings'));
+  payments.forEach(p => bump(day(p.created_at), 'payments'));
+  return {
+    signups,
+    counts: [...days.values()].sort((a, b) => b.day.localeCompare(a.day)).slice(0, 14)
+  };
+}
+
+const auditAction = (db, admin, action, target, why) =>
+  db.rest('POST', 'admin_audit', { body: { admin_uid: admin.uid, action, target, note: why } });
+
+// A flagged listing goes back up, or goes away. Both are decisions with a reason attached.
+async function listingDecision(db, user, b, to) {
+  await requireAdmin(db, user);
+  const why = note(b.note);
+  const id = String(b.id || '');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw httpErr(400, 'invalid listing');
+  const row = (await db.rest('GET', 'listings', { query: `id=eq.${enc(id)}&select=id,status,title` }))[0];
+  if (!row) throw httpErr(404, 'not found');
+  if (row.status !== 'flagged') throw httpErr(400, 'only a flagged listing can be decided here');
+  await db.rest('PATCH', 'listings', { query: `id=eq.${enc(id)}&status=eq.flagged`, body: { status: to, updated_at: new Date().toISOString() } });
+  await auditAction(db, user, to === 'active' ? 'listing-restore' : 'listing-delete', id, why);
+  return { listing: { id, status: to } };
+}
+
+// Marking a refund as sent: the money moved outside this app, so the record is what changes here.
+async function paymentRefunded(db, user, b) {
+  await requireAdmin(db, user);
+  const why = note(b.note);
+  const id = String(b.pi_payment_id || '');
+  if (!/^[\w.-]{4,80}$/.test(id)) throw httpErr(400, 'invalid payment');
+  const row = (await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(id)}&select=pi_payment_id,status` }))[0];
+  if (!row) throw httpErr(404, 'not found');
+  if (!['unapplied', 'refund_due'].includes(row.status)) throw httpErr(400, 'this payment is not waiting for a refund');
+  await db.rest('PATCH', 'payments', { query: `pi_payment_id=eq.${enc(id)}`, body: { status: 'refunded', refund_note: why } });
+  await auditAction(db, user, 'payment-refunded', id, why);
+  return { payment: { pi_payment_id: id, status: 'refunded' } };
+}
+
+module.exports = {
+  adminCompanies, adminFlagged, adminPayments, adminOverview, listingDecision, paymentRefunded,
+  verify, unverify, requireAdmin, setVerified, NOTE_MIN, NOTE_MAX
+};
