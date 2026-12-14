@@ -271,6 +271,19 @@ create table if not exists ai_cache (
 );
 create index if not exists ai_cache_created on ai_cache (created_at desc);
 
+-- Saved searches (T11). The filters are the T5 whitelist, validated in api/_my_alerts.js before they get here, and
+-- stored as jsonb so the count can reuse the same predicate builder the search page uses. last_seen_at is what
+-- turns a count back to zero: nothing is pushed, the page reads how many live listings appeared since it was set.
+create table if not exists saved_searches (
+  id           uuid primary key default gen_random_uuid(),
+  uid          text not null,
+  filters      jsonb not null check (jsonb_typeof(filters) = 'object'),
+  label        text check (label is null or char_length(label) between 1 and 60),
+  last_seen_at timestamptz not null default now(),
+  created_at   timestamptz not null default now()
+);
+create index if not exists saved_searches_uid on saved_searches (uid, created_at desc);
+
 /* ---------- The application role ----------
    The app connects as its own role, which is NOT the owner of these tables and therefore cannot change this
    schema. It needs the grants below to read and write, and it needs them again after every new table is added

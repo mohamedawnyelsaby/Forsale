@@ -15,6 +15,8 @@
 //   POST /api/my {action:'team-add'|'team-remove'}  the company holder manages its team
 //   POST /api/my {action:'admin-company-verify'|'admin-company-unverify', uid, note}  owner only
 //   POST /api/my {action:'reservation-confirm'|'reservation-release', id}  the seller of that listing
+//   GET  /api/my?what=alerts           saved searches, each with the number of new listings since last seen
+//   POST /api/my {action:'search-save'|'search-delete'|'search-seen'}  the person's own saved searches
 //
 // This file is only the dispatcher: authentication, the method/what/action routing, and the error wrapping.
 // The work itself lives in the underscore modules beside it, so a later feature can grow here without a
@@ -31,6 +33,7 @@ const { reservationsView, reservationAction } = require('./_my_reservations');
 const { deleteAccount, exportData } = require('./_my_privacy');
 const { adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, verify, unverify } = require('./_my_admin');
 const { threadsView, threadView, sendMessage, markRead } = require('./_my_messages');
+const { saveSearch, deleteSearch, alerts, seen } = require('./_my_alerts');
 
 module.exports = wrap(async (req, res) => {
   if (!db.configured()) throw httpErr(503, 'database not configured');
@@ -51,6 +54,7 @@ module.exports = wrap(async (req, res) => {
     if (what === 'admin-payments') return res.json(await adminPayments(db, user));
     if (what === 'admin-overview') return res.json(await adminOverview(db, user));
     if (what === 'export') return res.json(await exportData(db, user));
+    if (what === 'alerts') return res.json(await alerts(db, user));
     if (what === 'threads') return res.json(await threadsView(db, user));
     if (what === 'messages') return res.json(await threadView(db, user, (req.query || {}).reservation_id));
     throw httpErr(400, 'unknown view');
@@ -63,6 +67,9 @@ module.exports = wrap(async (req, res) => {
     if (action === 'team-add' || action === 'team-remove') return res.json(await team(db, user, req.body || {}));
     if (action === 'message-send') return res.json(await sendMessage(db, user, req.body || {}));
     if (action === 'messages-seen') return res.json(await markRead(db, user, req.body || {}));
+    if (action === 'search-save') return res.json(await saveSearch(db, user, req.body || {}));
+    if (action === 'search-delete') return res.json(await deleteSearch(db, user, req.body || {}));
+    if (action === 'search-seen') return res.json(await seen(db, user, req.body || {}));
     if (action === 'reservation-confirm' || action === 'reservation-release') return res.json(await reservationAction(db, user, req.body || {}));
     if (action === 'admin-listing-restore') return res.json(await listingDecision(db, user, req.body || {}, 'active'));
     if (action === 'admin-review-clear') return res.json(await reviewClear(db, user, req.body || {}));

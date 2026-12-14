@@ -57,10 +57,10 @@ function parse(query) {
   };
 }
 
-async function search(rawQuery) {
-  const p = parse(rawQuery);
-  const s = SORTS[p.sort];
-  const values = [p.status, DEMO_UIDS, p.city, p.type, p.min, p.max, p.beds, p.q ? p.q : null];
+// The predicates a filter set means, built once and used by both the search page and a saved search's count. If
+// these two ever disagree, a saved search would count something other than what it opens.
+function filterWhere(p) {
+  const values = [p.status, DEMO_UIDS, p.city ? likePattern(p.city) : null, p.type, p.min, p.max, p.beds, p.q ? p.q : null];
   const where = [
     'status = any($1::text[])',
     'owner_uid <> all($2::text[])',
@@ -71,13 +71,31 @@ async function search(rawQuery) {
     '($7::int is null or beds >= $7)',
     "($8::text is null or search_tsv @@ plainto_tsquery('simple', $8))"
   ];
-  if (p.city) values[2] = likePattern(p.city);
   if (p.bbox) {
     // a listing with no point is not in any box: it is left out rather than shown at 0,0 in the Gulf of Guinea
     values.push(p.bbox.s, p.bbox.n, p.bbox.w, p.bbox.e);
     where.push(`(lat is not null and lat between $${values.length - 3}::numeric and $${values.length - 2}::numeric`
       + ` and lng between $${values.length - 1}::numeric and $${values.length}::numeric)`);
   }
+  return { values, where };
+}
+
+// How many live listings match a saved filter set and appeared after the person last looked. Capped at 99: the page
+// shows a number, and a count above 99 tells nobody anything that 99 does not.
+async function countSince(filters, sinceIso) {
+  const p = parse({ ...(filters || {}), status: undefined });
+  p.status = ['active'];   // an alert is about a home that can be taken now, not one already reserved
+  const { values, where } = filterWhere(p);
+  values.push(sinceIso || new Date(0).toISOString());
+  where.push(`created_at > $${values.length}::timestamptz`);
+  const rows = await db.raw(`select least(count(*), 99)::int as n from listings where ${where.join(' and ')}`, values);
+  return rows && rows[0] ? Number(rows[0].n) || 0 : 0;
+}
+
+async function search(rawQuery) {
+  const p = parse(rawQuery);
+  const s = SORTS[p.sort];
+  const { values, where } = filterWhere(p);
   if (p.cursor) {
     values.push(p.cursor.k, p.cursor.i);
     where.push(`(${s.key}, id) ${s.cmp} ($${values.length - 1}::${s.cast}, $${values.length}::uuid)`);
@@ -100,4 +118,4 @@ async function search(rawQuery) {
   };
 }
 
-module.exports = { search, parse, parseBbox, SORTS, MAX_LIMIT, DEFAULT_LIMIT };
+module.exports = { search, countSince, parse, parseBbox, filterWhere, SORTS, MAX_LIMIT, DEFAULT_LIMIT };
