@@ -23,7 +23,7 @@ async function cleanup() {
     `delete from reservations where buyer_uid='${BUYER}'`,
     `delete from payments where pi_payment_id='${PAY}'`,
     `delete from listings where id='${LISTING}'`,
-    `delete from profiles where pi_uid in ('${BUYER}','${SELLER}')`
+    `delete from profiles where pi_uid in ('${BUYER}','${SELLER}','probe-dup')`
   ]) { try { await db.raw(sql); } catch (e) { /* best effort */ } }
 }
 
@@ -133,6 +133,56 @@ async function cleanup() {
     try { await db.rest('GET', 'listings', { query: 'id=like.x' }); } catch (e) { threw = true; }
     if (!threw) throw new Error('unsupported operator did not throw');
     return 'unknown operator rejected';
+  });
+
+  await check('company verification columns exist', async () => {
+    const r = await db.raw(`select column_name from information_schema.columns where table_name = 'profiles' and column_name like 'company_verified%'`);
+    if (r.length !== 4) throw new Error(`expected 4 company_verified columns, found ${r.length}`);
+    return 'company_verified, company_verified_at, company_verified_by, company_verified_note';
+  });
+
+  await check('a personal account cannot carry the company badge', async () => {
+    // a personal profile: account_role left null, which is what every ordinary seller has
+    await db.rest('POST', 'profiles', { body: { pi_uid: SELLER, username: 'probe_seller' }, prefer: 'resolution=merge-duplicates' });
+    let code = '';
+    try {
+      await db.rest('PATCH', 'profiles', {
+        query: `pi_uid=eq.${SELLER}`,
+        body: { company_verified: true, company_verified_at: new Date().toISOString() },
+        prefer: 'return=representation'
+      });
+    } catch (e) { code = e.code || e.message; }
+    if (code !== '23514') throw new Error(`constraint did not refuse it (${code || 'it succeeded'})`);
+    return 'refused by profiles_company_verified_check (23514)';
+  });
+
+  await check('company names are unique, ignoring case and surrounding spaces', async () => {
+    await db.rest('POST', 'profiles', {
+      body: { pi_uid: BUYER, username: 'probe_buyer', account_role: 'company', company_name: 'Probe Realty' },
+      prefer: 'resolution=merge-duplicates'
+    });
+    let code = '';
+    try {
+      await db.rest('POST', 'profiles', {
+        body: { pi_uid: 'probe-dup', username: 'probe_dup', account_role: 'company', company_name: '  probe REALTY ' },
+        prefer: 'resolution=merge-duplicates'
+      });
+    } catch (e) { code = e.code || ''; }
+    if (code !== '23505') throw new Error(`the duplicate was not refused (${code || 'it succeeded'})`);
+    return 'a second company with the same name is refused (23505)';
+  });
+
+  await check('the audit trail refuses both an edit and a delete', async () => {
+    let edit = '', del = '';
+    // each probe runs inside a transaction that is rolled back, so no audit row is left behind
+    try { await db.raw(`begin; insert into admin_audit (admin_uid, action) values ('probe-admin', 'probe'); update admin_audit set note = 'x' where admin_uid = 'probe-admin'; rollback;`); }
+    catch (e) { edit = e.message; }
+    try { await db.raw(`begin; insert into admin_audit (admin_uid, action) values ('probe-admin', 'probe'); delete from admin_audit where admin_uid = 'probe-admin'; rollback;`); }
+    catch (e) { del = e.message; }
+    // a refusal by privilege is also a refusal, but the trigger is the guarantee: require its message
+    if (!/append-only/.test(edit)) throw new Error(`an audit row could be edited: ${edit || 'the update succeeded'}`);
+    if (!/append-only/.test(del)) throw new Error(`an audit row could be deleted: ${del || 'the delete succeeded'}`);
+    return 'update and delete both refused, nothing left behind';
   });
 
   await cleanup();

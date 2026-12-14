@@ -114,3 +114,38 @@ alter table listings add column if not exists company_uid text;
 create index if not exists listings_company on listings (company_uid);
 
 alter table company_members enable row level security;
+
+-- Company verification. The badge exists only for company accounts, only with the date it was granted, and
+-- only with a note short enough to be a sentence. coalesce is load-bearing: with account_role null the plain
+-- comparison is null, and a CHECK constraint only fails on false, so it would let a personal account through.
+alter table profiles add column if not exists company_verified boolean not null default false;
+alter table profiles add column if not exists company_verified_at timestamptz;
+alter table profiles add column if not exists company_verified_by text;
+alter table profiles add column if not exists company_verified_note text;
+alter table profiles drop constraint if exists profiles_company_verified_note_check;
+alter table profiles add constraint profiles_company_verified_note_check
+  check (company_verified_note is null or char_length(company_verified_note) <= 500);
+alter table profiles drop constraint if exists profiles_company_verified_check;
+alter table profiles add constraint profiles_company_verified_check check (
+  (company_verified = false and company_verified_at is null)
+  or (company_verified = true and coalesce(account_role, '') = 'company' and company_verified_at is not null));
+
+-- One company name per platform, ignoring case and surrounding spaces.
+create unique index if not exists profiles_company_name_unique
+  on profiles (lower(btrim(company_name)))
+  where account_role = 'company' and company_name is not null;
+
+-- Who granted or revoked what, and when. Append-only: an audit trail that can be edited is not one.
+create table if not exists admin_audit (
+  id uuid primary key default gen_random_uuid(),
+  admin_uid text not null,
+  action text not null,
+  target text,
+  note text,
+  created_at timestamptz not null default now()
+);
+create or replace function admin_audit_immutable() returns trigger language plpgsql as $fn$
+  begin raise exception 'admin_audit is append-only'; end $fn$;
+drop trigger if exists admin_audit_no_change on admin_audit;
+create trigger admin_audit_no_change before update or delete on admin_audit
+  for each row execute function admin_audit_immutable();
