@@ -9,6 +9,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
 const NASTY = '<img src=x onerror="alert(1)">Co';
 
+let review = [];
 function page(admin, companies) {
   return new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://x.test/', beforeParse(w) {
     w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
@@ -24,6 +25,10 @@ function page(admin, companies) {
       else if (u.includes('what=listings')) body = { listings: [] };
       else if (u.includes('what=reservations')) body = { reservations: [] };
       else if (u.includes('what=admin-companies')) body = { migrated: true, companies };
+      else if (u.includes('what=admin-review')) body = { listings: review };
+      else if (u.includes('what=admin-flagged')) body = { listings: [] };
+      else if (u.includes('what=admin-payments')) body = { payments: [] };
+      else if (u.includes('what=admin-overview')) body = { signups: [], counts: [] };
       return { ok: true, json: async () => body, text: async () => JSON.stringify(body) };
     };
     w.Pi = { init() {}, authenticate: async () => ({ accessToken: 'pi-access-0123456789', user: { username: 'tester' } }), createPayment() {} };
@@ -66,4 +71,37 @@ test('both languages carry the admin strings', async () => {
   for (const k of ['admTitle', 'admSub', 'admVerify', 'admUnverify', 'admConfirm', 'admNotePh', 'admNoMig']) {
     assert.ok(I.en[k] && I.ar[k], k + ' is in both languages');
   }
+});
+
+test('the photo review queue is rendered for an admin, with a note field and a clear button', async () => {
+  review = [{ id: '55555555-5555-4555-8555-555555555555', title: 'Duplicated Flat', city: 'Cairo', price_pi: 100, owner_uid: 'u2', status: 'pending_payment', photos: [] }];
+  const w = page(true, []);
+  await wait(150); await open(w);
+  const d = w.document, t = dash(w);
+  assert.match(t, /Photos to review/, 'the section is there');
+  assert.match(t, /Duplicated Flat/, 'with the flagged listing');
+  assert.match(t, /also uploaded by another account/, 'and why it is here');
+  const row = d.querySelector('#dash .rnote');
+  assert.ok(row, 'a note field for the reason');
+  assert.equal(row.dataset.rid, '55555555-5555-4555-8555-555555555555');
+  const btn = [...d.querySelectorAll('#dash [data-aact="review"]')][0];
+  assert.ok(btn, 'and a clear button');
+  assert.equal(btn.textContent.trim(), 'Clear flag');
+
+  // a reason shorter than 5 characters is refused in the page, before anything is sent
+  let posted = 0;
+  w.fetch = async (u, o) => { if (o && o.method === 'POST') posted++; return { ok: true, json: async () => ({ ok: true }), text: async () => '{}' }; };
+  row.value = 'no';
+  btn.click(); await wait(50);
+  assert.equal(posted, 0, 'nothing was sent');
+  assert.match(d.getElementById('toast').textContent, /checked/i, 'and the page says why');
+  review = [];
+});
+
+test('a plain account sees no review section at all', async () => {
+  review = [{ id: '55555555-5555-4555-8555-555555555555', title: 'Duplicated Flat', city: 'Cairo', price_pi: 100, owner_uid: 'u2', status: 'active', photos: [] }];
+  const w = page(false, []);
+  await wait(150); await open(w);
+  assert.doesNotMatch(dash(w), /Photos to review/);
+  review = [];
 });
