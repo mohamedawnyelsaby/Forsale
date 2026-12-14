@@ -38,6 +38,45 @@ A preview deployment **must** use its own database or Neon branch. Preview and p
 
 Demo mode (`POST /api/login {demo:'buyer'|'seller'|'company'}`) exists only on preview deployments, keyed to `VERCEL_ENV === 'preview'`, and refuses before it reads the request anywhere else. Its fixture listings are deliberately not active, so a visitor can never reserve one.
 
+## Deploying a batch, and proving it
+
+Vercel's Hobby plan allows **100 deployments per rolling 24 hours across the whole account** (vercel.com/docs/limits), so this project deploys in batches, not per commit. The order matters:
+
+1. **Migrate first.** A task that adds a table or a column is applied to the database *before* the code that reads it is pushed (procedure below). A deploy that lands before its migration fails at runtime, and quietly.
+2. **Push once, with the guard.** `sh scripts/push-verified.sh` pushes `main` to `main` over SSH and then proves the remote has the commit. It prints `push confirmed: main is <sha>`, or fails loudly. Do not push to another branch to try something: every push is a deployment, and deployments are rationed.
+3. **Wait for the build, and read the right signal.** The commit status on GitHub is the honest one, not the dashboard's refresh:
+   ```sh
+   curl -s https://api.github.com/repos/mohamedawnyelsaby/Forsale/commits/<sha>/status | head -c 400
+   ```
+   `"state":"success"` with `"Deployment has completed"` means it is live. `"Deployment rate limited"` means **no deployment was created** and the commit is not live: say so rather than assuming it shipped.
+4. **Run the smoke set against the live URL.** Every line below states what "good" is.
+
+```sh
+H=https://forsale-homes.vercel.app
+curl -s -o /dev/null -w '%{http_code}\n' $H                                   # 200
+curl -s $H | grep -c 'flushEvents'                                            # >= 1: the funnel batcher is in the page
+curl -s -o /dev/null -w '%{http_code}\n' $H/api/config                       # 200
+curl -s $H/api/listings | head -c 120                                         # JSON containing a "listings" array
+curl -s -o /dev/null -w '%{http_code}\n' "$H/api/my?what=alerts"             # 401 without a session
+curl -s -o /dev/null -w '%{http_code}\n' "$H/api/my?what=admin-funnel"       # 401 without a session
+curl -s -o /dev/null -w '%{http_code}\n' -X POST $H/api/my \
+  -H 'content-type: application/json' -d '{"action":"event","events":[]}'     # 401 without a session
+curl -s -o /dev/null -w '%{http_code}\n' $H/api/health                       # 404 in production while HEALTH_KEY is unset (that is the design, not a fault)
+curl -s -o /dev/null -w '%{http_code}\n' $H/privacy                          # 200
+curl -s -o /dev/null -w '%{http_code}\n' $H/terms                            # 200
+```
+
+Then, by eye (a phone width and a desktop width, Arabic and English, light and dark):
+
+- the home page: the hero, the search card, the filter bar, the cards, the bottom bar, and **no horizontal scrollbar**;
+- one listing page: photos, price, the map or its "could not load" line, the reserve button;
+- the account sheet: the language and theme rows, Privacy and Terms in the surrounding text colour (not the browser's blue), the footer in Arabic;
+- with an admin account signed in: the console's Funnel section renders one row per day with counts and no identifiers.
+
+A deployment counts as verified only when every line was run **against the commit that is actually serving**. The commit status is what says which commit that is.
+
+**If the build goes red:** do not push again to fix it, that spends another slot. Promote the previous green deployment (Vercel → Deployments → the last green one → ⋯ → Promote to Production), which restores service without a build, then fix forward on `main` and wait for the next window.
+
 ## Migrations
 
 Migrations are additive and idempotent only: create what is missing, widen what is there, never drop or truncate data. The app role cannot run DDL, so they are applied by hand in the Neon SQL editor. The code has to be correct before its migration lands: a constraint is checked in the API as well as by the index, and a missing table degrades to a weaker behaviour rather than an outage (the rate limiter falls back to per-instance counters, for example).
