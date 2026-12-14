@@ -88,3 +88,27 @@ The columns and the audit table come from `db/schema.sql`. Until that migration 
 To run it by hand: `curl -H "Authorization: Bearer $CRON_SECRET" https://forsale-homes.vercel.app/api/health?job=daily`.
 
 Refunds are manual by design: Pi has no automatic refund path in this codebase, so the ledger records `refund_due` with a reason and the owner sends Pi back and marks it `refunded`.
+
+## How to apply a migration (the procedure, not a preference)
+
+The Neon SQL editor splits a script on semicolons and reports the last statement's result, so a paste of the whole
+file can fail in the middle, report "Statement executed successfully", and leave later statements unapplied. That
+has happened here twice. The documented procedure is therefore:
+
+1. Run the DDL as its own batch, never the whole file in one paste.
+2. Run the `do $$ ... $$` clean-up block at the end of `db/schema.sql` **on its own**, last, because the editor
+   cannot parse a block containing semicolons.
+3. Read the catalog back and paste that result into the report. Never trust the editor's message:
+   ```sql
+   select table_name from information_schema.tables where table_schema='public' order by 1;
+   select table_name || '.' || column_name from information_schema.columns where table_schema='public' order by 1;
+   select indexname from pg_indexes where schemaname='public' order by 1;
+   select distinct trigger_name from information_schema.triggers;
+   ```
+4. Before production, take a Neon backup branch of it, and check the pre-state (row counts, whether the objects
+   already exist) so the after-state means something.
+
+`npm run db:migrate` does all of this properly — it sends the file to Postgres as one server-parsed script and reads
+the catalog back — but it needs an **owner** connection string in `MIGRATE_DATABASE_URL`, because the application
+role does not own these tables and cannot run DDL. Keep that variable in the gitignored env file, mode 600, and use
+it only for migrations. Until an owner URL is available, the four steps above are the way.
