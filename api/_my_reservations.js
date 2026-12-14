@@ -9,10 +9,14 @@ async function reservationsView(db, user) {
     query: `buyer_uid=eq.${enc(user.uid)}&select=id,status,created_at,expires_at,resolved_at,payment_id,listing:listings(id,title,city,price_pi,photos,status)&order=created_at.desc`
   });
   const ids = [...new Set(rows.map(r => r.payment_id).filter(Boolean))];
-  let refunds = new Set();
+  let refunds = new Set(), sent = new Map();
   if (ids.length) {
-    const pays = await db.rest('GET', 'payments', { query: `pi_payment_id=in.(${ids.map(enc).join(',')})&select=pi_payment_id,status` }).catch(() => []);
+    // refunded_at arrives with a migration: a database without it still shows whether a refund is owed, and the
+    // date simply does not appear yet, rather than the buyer's dashboard failing to load.
+    const pays = await db.rest('GET', 'payments', { query: `pi_payment_id=in.(${ids.map(enc).join(',')})&select=pi_payment_id,status,refunded_at` })
+      .catch(() => db.rest('GET', 'payments', { query: `pi_payment_id=in.(${ids.map(enc).join(',')})&select=pi_payment_id,status` }).catch(() => []));
     refunds = new Set(pays.filter(p => p.status === 'refund_due').map(p => String(p.pi_payment_id)));
+    sent = new Map(pays.filter(p => p.status === 'refunded').map(p => [String(p.pi_payment_id), p.refunded_at || null]));
   }
   return {
     reservations: rows.map(r => {
@@ -24,7 +28,10 @@ async function reservationsView(db, user) {
         ...r,
         listing_removed: removed,
         listing: removed ? null : r.listing,
-        refund_pending: Boolean(r.payment_id && refunds.has(String(r.payment_id)))
+        refund_pending: Boolean(r.payment_id && refunds.has(String(r.payment_id))),
+        // the money went back: the buyer sees that, and the day it happened
+        refund_sent_at: r.payment_id && sent.has(String(r.payment_id)) ? sent.get(String(r.payment_id)) : null,
+        refund_sent: Boolean(r.payment_id && sent.has(String(r.payment_id)))
       };
     })
   };

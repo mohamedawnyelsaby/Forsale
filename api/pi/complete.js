@@ -1,5 +1,5 @@
 const { piFetch, validId, piKey } = require('../_pi');
-const { piPayment, applyEffects, isDemoPayment } = require('../_pay');
+const { piPayment, applyEffects, isDemoPayment, storePayer } = require('../_pay');
 const { requireUser } = require('../_auth');
 const db = require('../_db');
 const { wrap, httpErr, enc } = require('../_util');
@@ -11,10 +11,10 @@ module.exports = wrap(async (req, res) => {
   const { paymentId, txid } = req.body || {};
   if (!validId(paymentId) || typeof txid !== 'string' || !/^[\w-]{6,200}$/.test(txid)) throw httpErr(400, 'invalid input');
   const demo = /^demo_/.test(String(paymentId));
-  // Pi's own record of this payment. It is declared here, outside the branch below, because the ownership check
-  // further down needs it. It used to be declared inside the else block, which made every real (non-demo)
-  // completion throw a ReferenceError: Pi took the money, this route answered 500, and the effect only landed
-  // later when the reconciler ran on the buyer's next dashboard load.
+  // `pay` is Pi's own record of this payment, and it is read outside the branch because the ownership check below
+  // needs it. It used to be declared inside the else block, which made every real (non-demo) completion throw a
+  // ReferenceError and answer 500: the money moved, the effect was applied later by the reconciler, and the page the
+  // buyer was looking at said the server had failed. The demo branch has no Pi payment to read, so it stays null.
   let pay = null;
   if (demo) {
     // preview demo: the ledger row written at approve time is the whole truth, and the effect is applied as usual
@@ -41,6 +41,13 @@ module.exports = wrap(async (req, res) => {
     }
   }
   if (led) {
+    // The address that paid is on Pi's record of the payment, and it only appears once the transaction exists, so
+    // it is read now - after Pi has verified the transaction - and never from the request body. A missing address
+    // is stored as null and changes nothing about the payment.
+    if (!demo) {
+      const settled = await piPayment(paymentId).catch(() => null);
+      if (settled) await storePayer(paymentId, settled);
+    }
     const out = await applyEffects(led, txid);
     // Pi has the money at this point, so the payment itself is done; but if its effect did not land the page must
     // not be told everything is fine. The ledger row is left 'unapplied' with the reason for a retry or a refund.

@@ -424,3 +424,7 @@ alter table profiles add constraint profiles_suspended_all_or_nothing check (
   or (suspended_at is not null and suspended_by is not null and suspended_note is not null));
 
 create index if not exists profiles_suspended on profiles (suspended_at) where suspended_at is not null;
+
+-- When the refund was sent, so the buyer's own page can say "refund sent" with a date rather than only that a
+-- refund is owed. Set by the same audited action that marks the payment refunded.
+alter table payments add column if not exists refunded_at timestamptz;

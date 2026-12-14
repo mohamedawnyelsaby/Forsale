@@ -3,7 +3,7 @@
 // Two rules decide everything here. The admin role is read from the database on every call, never from the
 // session: a session that was issued to an admin yesterday is not proof that the person is one now. And the
 // badge is only ever set by this path, never by the account itself, so no request body can grant it.
-const { httpErr, enc } = require('./_util');
+const { httpErr, enc, UUID } = require('./_util');
 const { DEMO_UIDS } = require('./_own');
 
 const NOTE_MIN = 5, NOTE_MAX = 500;
@@ -135,13 +135,73 @@ async function adminReview(db, user) {
   return { listings: rows };
 }
 
-// Money that needs a human: Pi taken for something this server could not deliver, and refunds still owed.
+/* Money that needs a human: Pi taken for something this server could not deliver, refunds still owed, and payments
+   that were approved and then went quiet - a payment stuck at 'approved' for more than an hour is either a user who
+   walked away from the payment sheet or a completion this server never heard about, and both need looking at.
+
+   Everything the owner needs to send the Pi back is on the row: who paid, what for, how much, and the address Pi
+   recorded. The address is the payer's, read from Pi's own record; the username is resolved here so a row can never
+   arrive as a bare uid nobody can act on, and the uid is shortened because the owner does not need the whole thing
+   to find a person they are looking at. Oldest first: the person who has been waiting longest is at the top. */
+const PAYMENT_COLUMNS = 'pi_payment_id,uid,kind,listing_ref,amount,status,note,refund_note,created_at';
+const PAYMENT_COLUMNS_NEW = `${PAYMENT_COLUMNS},payer_address,refund_txid,refunded_at`;
+const STUCK_AFTER_MS = 3600e3;
+const shortUid = uid => String(uid || '').slice(0, 8);
+
 async function adminPayments(db, user) {
   await requireAdmin(db, user);
-  const rows = await db.rest('GET', 'payments', {
-    query: 'status=in.(unapplied,refund_due)&select=pi_payment_id,uid,kind,listing_ref,amount,status,note,refund_note,created_at&order=created_at.asc&limit=200'
-  });
-  return { payments: rows };
+  const stuckBefore = new Date(Date.now() - STUCK_AFTER_MS).toISOString();
+  const read = async (query, cols) => db.rest('GET', 'payments', { query: `${query}&select=${cols}&order=created_at.asc` });
+
+  // The three columns arrive with a migration. A database without them still shows the money: the refund still has
+  // to be recordable, so the view degrades to the columns it has and says so, rather than answering 502 and leaving
+  // the owner with no list at all.
+  const load = cols => Promise.all([
+    read('status=in.(unapplied,refund_due)&limit=200', cols),
+    read(`status=eq.approved&created_at=lt.${enc(stuckBefore)}&limit=100`, cols)
+  ]);
+  let migrated = true, waiting, stuck;
+  try {
+    [waiting, stuck] = await load(PAYMENT_COLUMNS_NEW);
+  } catch (e) {
+    migrated = false;
+    [waiting, stuck] = await load(PAYMENT_COLUMNS);
+  }
+
+  const rows = [...waiting, ...stuck].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  if (!rows.length) return { migrated, payments: [] };
+
+  const uids = [...new Set(rows.map(r => String(r.uid || '')).filter(Boolean))];
+  const listingIds = [...new Set(rows.map(r => String(r.listing_ref || '')).filter(v => UUID.test(v)))];
+  const [people, listings] = await Promise.all([
+    uids.length ? db.rest('GET', 'profiles', { query: `pi_uid=in.(${uids.map(enc).join(',')})&select=pi_uid,username` }).catch(() => []) : [],
+    listingIds.length ? db.rest('GET', 'listings', { query: `id=in.(${listingIds.join(',')})&select=id,title` }).catch(() => []) : []
+  ]);
+  const name = new Map(people.map(p => [String(p.pi_uid), String(p.username || '')]));
+  const title = new Map(listings.map(l => [String(l.id), String(l.title || '')]));
+
+  return {
+    migrated,
+    payments: rows.map(r => ({
+      pi_payment_id: r.pi_payment_id,
+      uid: shortUid(r.uid),
+      // never an empty identifier: an account with no username is shown by the start of its uid
+      payer: name.get(String(r.uid)) || shortUid(r.uid),
+      has_username: Boolean(name.get(String(r.uid))),
+      kind: r.kind,
+      amount: r.amount,
+      status: r.status,
+      stuck: r.status === 'approved',
+      listing_id: UUID.test(String(r.listing_ref || '')) ? String(r.listing_ref) : null,
+      listing_title: title.get(String(r.listing_ref)) || null,
+      note: r.note || null,
+      refund_note: r.refund_note || null,
+      payer_address: r.payer_address || null,
+      refund_txid: r.refund_txid || null,
+      refunded_at: r.refunded_at || null,
+      created_at: r.created_at
+    }))
+  };
 }
 
 // Who has joined recently, and how much happened per day. Counted in the server, from bounded reads.
@@ -207,22 +267,27 @@ async function paymentRefunded(db, user, b) {
   await requireAdmin(db, user);
   const why = note(b.note);
   const id = String(b.pi_payment_id || '');
-  if (!/^[\w.-]{4,80}$/.test(id)) throw httpErr(400, 'invalid payment');
+  if (!/[\w.-]{4,80}$/.test(id)) throw httpErr(400, 'invalid payment');
+  // The transaction id of the refund is optional - the owner may mark it before the wallet app gives them one - but
+  // when it is given it has to be a transaction id and nothing else.
+  const rawTx = b.refund_txid == null ? '' : String(b.refund_txid).trim();
+  if (rawTx && !/^[0-9a-f]{64}$/.test(rawTx)) throw httpErr(400, 'refund_txid must be 64 lowercase hex characters');
   const row = (await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(id)}&select=pi_payment_id,status` }))[0];
   if (!row) throw httpErr(404, 'not found');
   if (!['unapplied', 'refund_due'].includes(row.status)) throw httpErr(400, 'this payment is not waiting for a refund');
   await db.tx(async t => {
+    const body = { status: 'refunded', refund_note: why, refunded_at: new Date().toISOString() };
+    if (rawTx) body.refund_txid = rawTx;
     const upd = await t.rest('PATCH', 'payments', {
       query: `pi_payment_id=eq.${enc(id)}&status=in.(unapplied,refund_due)`,
-      body: { status: 'refunded', refund_note: why },
+      body,
       prefer: 'return=representation'
     });
     if (!upd || !upd.length) throw httpErr(409, 'nothing was changed');
-    await auditIn(t, user.uid, 'payment-refunded', id, why);
+    await auditIn(t, user.uid, 'payment-refunded', id, rawTx ? `${why} · txid ${rawTx}` : why);
   });
-  return { payment: { pi_payment_id: id, status: 'refunded' } };
+  return { payment: { pi_payment_id: id, status: 'refunded', refund_txid: rawTx || null } };
 }
-
 // what=admin-funnel: a daily table of counts, and nothing else. No uid_hash, no listing id and no per-person row
 // leaves this function: the owner sees how many of each thing happened on each day, never who did it.
 async function funnel(db, user) {

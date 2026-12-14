@@ -33,6 +33,30 @@ async function unapplied(led, reason) {
   return { applied: false, reason };
 }
 
+/* The address that paid, kept so a refund can be sent by hand.
+   It comes from Pi's own record of the payment (PaymentDTO.from_address), read by this server after the payment was
+   verified - never from the browser, which could claim any address it liked. Only a user-to-app payment has one to
+   keep: an app-to-user payment is money going the other way, and this app does not make those.
+   A payment with no address is not a failed payment. The field is null, the payment carries on, and the console
+   shows the row with nothing to copy: taking money and then refusing to record it because a field was missing
+   would be far worse than a refund the owner has to ask the payer for. */
+const PAYER_ADDRESS = /^G[A-Z2-7]{55}$/;
+const payerOf = pay => {
+  const address = String((pay && pay.from_address) || '').trim();
+  const direction = String((pay && pay.direction) || '');
+  if (!PAYER_ADDRESS.test(address)) return null;
+  if (/app_to_user|a2u/i.test(direction)) return null;
+  return address;
+};
+async function storePayer(paymentId, pay) {
+  const address = payerOf(pay);
+  await db.rest('PATCH', 'payments', {
+    query: `pi_payment_id=eq.${enc(paymentId)}`,
+    body: { payer_address: address }
+  }).catch(() => {});   // the ledger row is not worth failing a payment over
+  return address;
+}
+
 // Money Pi has taken for something this server could not deliver, and which needs the owner to send Pi back by
 // hand. Not 'unapplied': that state means "try again later", and this one means "a human owes this person Pi".
 async function refundDue(dbi, led, reason) {
@@ -104,8 +128,11 @@ async function reconcile(uid) {
     if (Date.now() - new Date(led.created_at).getTime() < 60e3) continue;
     const p = await piPayment(led.pi_payment_id).catch(() => null);
     if (!p || !p.status) continue;
-    if (p.status.developer_completed) await applyEffects(led, p.transaction && p.transaction.txid);
+    if (p.status.developer_completed) {
+      await storePayer(led.pi_payment_id, p);
+      await applyEffects(led, p.transaction && p.transaction.txid);
+    }
     else if (p.status.cancelled || p.status.user_cancelled) await db.rest('PATCH', 'payments', { query: `pi_payment_id=eq.${enc(led.pi_payment_id)}`, body: { status: 'cancelled' } });
   }
 }
-module.exports = { piPayment, demoMode, isDemoPayment, applyEffects, reconcile, refundDue, RESERVATION_DAYS };
+module.exports = { piPayment, demoMode, isDemoPayment, applyEffects, reconcile, refundDue, storePayer, payerOf, PAYER_ADDRESS, RESERVATION_DAYS };

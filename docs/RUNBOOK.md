@@ -21,16 +21,52 @@ Two different situations, and the difference matters:
 - **`unapplied`** means Pi took the payment and the effect did not land, but it may still land: the daily job retries these. Look at `note` (it says why) and at the age. Younger than a day: wait for the next daily run and look again. Older than a day, or the note names a permanent cause (a listing deleted, a seller gone): treat it as `refund_due`.
 - **`refund_due`** means a human owes this person Pi. Nothing in the app ever moves money back by itself: Pi App-to-User payments are not implemented, so the refund is manual, in Pi, to the payer.
 
-The procedure for a `refund_due` payment:
+### The refund, step by step
 
-1. In the console → **Money waiting**, find the row: the Pi payment id, the amount, the age and the note.
-2. Send the Pi to the payer from the Pi wallet, in the amount shown, as one transaction. Keep the Pi transaction id.
-3. Mark it in the console: the row's **Refund sent** button writes `admin-payment-refunded`, which sets the status to `refunded`, keeps the note, and writes an `admin_audit` row naming you and the reason. The row leaves "Money waiting".
-4. If the console is unavailable, the same effect is one SQL statement, and it is the owner's to run:
-   `update payments set status='refunded', refunded_at=now() where pi_payment_id='<id>';`
-   Nothing deletes the row: the record of the payment stays, without the person's name.
+1. **Find the row.** Console → **Money** tab (or `GET /api/my?what=admin-payments`). The list is oldest first, so the
+   person who has waited longest is at the top. Each row shows the payer's username, the shortened uid, what the
+   payment was for (the listing's title, when it was for a listing), the amount, the status and the note saying why
+   the money is owed. A payment stuck at `approved` for more than an hour is labelled **stuck**: it is not refundable
+   from this screen, but it is the one to look at first, because it usually means the person closed the payment
+   sheet and will come back.
+2. **Copy the address.** The row shows the wallet address that paid, in an LTR run, with a copy button. Press it;
+   the button answers "Address copied" / "تم نسخ العنوان". Never retype it: 56 characters typed by hand is how a
+   refund goes to the wrong account. If a row has no address, Pi did not return one for that payment; ask the payer
+   for theirs in the reservation thread before sending anything.
+3. **Send the Pi from Pi's own wallet app**, to that address, in the amount on the row, as one transaction. Do this in
+   the wallet, not in this app: there is no app-to-user payment path here (see below), and there must not be one
+   until Pi has approved it.
+4. **Record it.** Back in the row: type the reason (5 to 500 characters, it goes into the audit log), paste the
+   transaction id into the optional **refund txid** field, and press **Refund sent**. That calls
+   `admin-payment-refunded` with `{pi_payment_id, note, refund_txid?}`, which in one transaction sets the status to
+   `refunded`, stores the note, the transaction id and the time, and writes the `admin_audit` row. The row leaves the
+   list, and the buyer's own page now says "Refund sent" with the date.
+5. **If the console is unavailable**, the same effect is one SQL statement, and it is the owner's to run:
+   `update payments set status='refunded', refunded_at=now(), refund_note='<why>' where pi_payment_id='<id>';`
+   and then, because the audit row is the point of the audit row:
+   `insert into admin_audit (admin_uid, action, target, note) values ('<your uid>','payment-refunded','<id>','<why>');`
+   Nothing deletes the payment row: the record stays, without the person's name, for as long as the retention
+   decision says.
 
-Never mark `refunded` before the Pi is actually sent. The status is the only record that the obligation was met.
+Never mark `refunded` before the Pi is actually sent. The status is the only record that the obligation was met, and
+the buyer sees it.
+
+## 2a. App-to-user payments (not built)
+
+The app can take Pi and cannot send it. That is deliberate.
+
+- Sending Pi from the app is an App-to-User (A2U) payment, and Pi's documentation describes it as a separate Platform
+  API capability (`POST /payments` with a server key) rather than something the app can simply do. The brief the
+  owner forwarded says A2U needs a separately approved outgoing wallet, available to testnet apps and selected
+  mainnet apps. That requirement is **not** on the official pages read for `docs/PI-POLICY-AUDIT.md`, so it is
+  recorded there as secondary, but it is the assumption this project works to.
+- So: nothing here calls A2U, no refund is automatic, and every refund is a person sending Pi from a wallet and
+  writing down what they sent.
+- Before any of that changes: the owner applies for the outgoing wallet through Pi's developer channels, Pi approves
+  it, and the code is written and reviewed as its own task. The refund procedure above is what runs until then.
+- A wallet seed or private key must never be stored in this project's environment or repository. Not in `.env`, not
+  in Vercel's variables, not in a script. If a future task needs to sign anything, that is a separate security
+  review with the owner, and the answer will probably be "no, keep it in the wallet app".
 
 ## 3. Reservations
 
