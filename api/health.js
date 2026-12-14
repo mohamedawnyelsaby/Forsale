@@ -1,13 +1,29 @@
 // /api/health            -> which keys are configured (true/false only)
 // /api/health?test=1     -> also sends a tiny live request to each AI provider and reports the exact result
+//
+// In production this endpoint is closed unless HEALTH_KEY is set in the environment: with no key configured it
+// answers 404 rather than describing the deployment to anyone who asks. The key is compared in constant time.
+const crypto = require('crypto');
 const { PROVIDERS, state } = require('./ai');
 const db = require('./_db');
+const IS_PROD = () => process.env.VERCEL_ENV === 'production';
 let lastTest = 0;
+
+function same(a, b) {
+  const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || ''));
+  if (!x.length || x.length !== y.length) return false;   // length is all this reveals
+  return crypto.timingSafeEqual(x, y);
+}
 module.exports = async (req, res) => {
   const has = k => Boolean(process.env[k]);
   res.setHeader('Cache-Control', 'no-store');
-  // Optional protection: set HEALTH_KEY in Vercel and open /api/health?key=<value>
-  if (process.env.HEALTH_KEY && (req.query || {}).key !== process.env.HEALTH_KEY) return res.status(401).json({ error: 'key required' });
+  const key = process.env.HEALTH_KEY;
+  if (!key) {
+    // closed by default in production: an endpoint that lists which keys exist is not public information
+    if (IS_PROD()) return res.status(404).json({ error: 'not found' });
+  } else if (!same((req.query || {}).key, key)) {
+    return res.status(401).json({ error: 'key required' });
+  }
   const out = {
     pi_server_key: has('PI_NETWORK_API_KEY') || has('PI_API_KEY'),
     ai: { gemini: has('GEMINI_API_KEY'), groq: has('GROQ_API_KEY'), anthropic: has('ANTHROPIC_API_KEY') },
@@ -15,6 +31,16 @@ module.exports = async (req, res) => {
     database: db.configured(),
     ai_failover: [has('GEMINI_API_KEY'), has('GROQ_API_KEY'), has('ANTHROPIC_API_KEY')].filter(Boolean).length >= 2
   };
+  // Only for a caller who has the key: how many payments are stuck unapplied, and since when.
+  if (db.configured()) {
+    try {
+      const rows = await db.rest('GET', 'payments', { query: 'status=eq.unapplied&select=created_at&order=created_at.asc&limit=1000' });
+      out.payments_unapplied = { count: rows.length, oldest: rows.length ? rows[0].created_at : null, truncated: rows.length >= 1000 };
+    } catch (e) {
+      out.payments_unapplied = { error: 'unavailable' };
+    }
+  }
+
   if (req.query && req.query.test) {
     if (Date.now() - lastTest < 8000) return res.status(429).json({ ...out, test: 'Please wait a few seconds and retry.' });
     lastTest = Date.now();

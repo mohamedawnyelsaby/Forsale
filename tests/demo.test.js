@@ -126,3 +126,20 @@ test('in production a demo payment id is refused before Pi or the database is as
   assert.ok(r.c >= 400, 'refused');
   assert.equal(piCalls, 0, 'Pi was never called');
 });
+
+test('demo mode refuses to run against the production database when the fingerprint says so', async () => {
+  process.env.VERCEL_ENV = 'preview';
+  process.env.DATABASE_URL = 'postgresql://u:p@ep-prod-123.eu-central-1.aws.neon.tech/neondb';
+  process.env.PROD_DATABASE_URL_FINGERPRINT = 'ep-prod-123';
+  const { login } = load(fakeDb());
+  const r = await post(login, { demo: 'seller' });
+  assert.equal(r.c, 404, 'a preview pointed at the production database offers no demo entry');
+  assert.equal(login.demoEnabled(), false);
+  assert.equal(login.pointsAtProduction(), true);
+  // and with a separate database the demo works again
+  process.env.DATABASE_URL = 'postgresql://u:p@ep-preview-456.eu-central-1.aws.neon.tech/neondb';
+  const r2 = await post(load(fakeDb()).login, { demo: 'seller' });
+  assert.equal(r2.c, 200);
+  delete process.env.PROD_DATABASE_URL_FINGERPRINT;
+  delete process.env.DATABASE_URL;
+});

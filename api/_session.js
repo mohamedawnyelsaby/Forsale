@@ -4,10 +4,18 @@ const crypto = require('crypto');
 const TTL_MS = 12 * 3600e3;
 
 // SESSION_SECRET if set, otherwise a one-way key derived from the Pi API key (so no new env var is needed to go live).
+let warnedDerived = false;
 function secret() {
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
   const k = process.env.PI_NETWORK_API_KEY || process.env.PI_API_KEY;
-  if (k) return crypto.createHmac('sha256', k).update('forsale-session-v1').digest('hex');
+  if (k) {
+    // Production still works without SESSION_SECRET, but rotating the Pi key would then sign everyone out.
+    if (!warnedDerived && process.env.VERCEL_ENV === 'production') {
+      warnedDerived = true;
+      console.warn('[session] SESSION_SECRET is not set; the session key is derived from the Pi key. Set SESSION_SECRET to decouple them.');
+    }
+    return crypto.createHmac('sha256', k).update('forsale-session-v1').digest('hex');
+  }
   return null;
 }
 const b64 = b => Buffer.from(b).toString('base64url');

@@ -63,7 +63,15 @@ const DEMO_LISTINGS = [
   L('d0000000-0000-4000-8000-000000000004', 'demo_seller', 'demo_seller', null, 'Sheikh Zayed Office Floor', 'Giza, Egypt', 'com', 720, 0, 2, 340, 'sold')
 ];
 
-const demoEnabled = () => process.env.VERCEL_ENV === 'preview';
+// Preview deployments share one database unless someone separates them. When the owner sets
+// PROD_DATABASE_URL_FINGERPRINT (a distinctive fragment of the production connection string), demo mode refuses
+// to run on a database that matches it, so a preview can never seed fixtures into production data.
+const pointsAtProduction = () => {
+  const fingerprint = String(process.env.PROD_DATABASE_URL_FINGERPRINT || '').trim();
+  const url = String(process.env.DATABASE_URL || '');
+  return Boolean(fingerprint) && Boolean(url) && url.includes(fingerprint);
+};
+const demoEnabled = () => process.env.VERCEL_ENV === 'preview' && !pointsAtProduction();
 
 async function seedDemo() {
   const upsert = (table, body) => db.rest('POST', table, { body, prefer: 'resolution=merge-duplicates' });
@@ -113,5 +121,6 @@ const handler = wrap(async (req, res) => {
 });
 handler.resetStudio = () => { studioSkipUntil = 0; };   // used by the tests
 handler.demoEnabled = demoEnabled;                      // used by the tests
+handler.pointsAtProduction = pointsAtProduction;        // used by the tests
 handler.DEMO_ACCOUNTS = DEMO_ACCOUNTS;
 module.exports = handler;
