@@ -1,0 +1,147 @@
+# Runbook / دليل التشغيل
+
+> **بالعربية، باختصار:** هذا الدليل لما تفعله في الحالات اليومية والطارئة: فحص يومي قصير، مبالغ معلّقة تحتاج ردًّا يدويًا بـ Pi، حجوزات تنتهي، توثيق الشركات، تدوير الأسرار، ماذا يحدث لو توقّف Pi، نسخة احتياطية من Neon وكيف تُجرَّب، وملاحظة البدء البارد. كل خطوة مكتوبة لتُنفَّذ من شخص واحد دون أن يخمّن.
+
+Everything below is a step someone can follow without guessing. If a step is impossible for you, that is a finding: write it in the incident log at the bottom rather than working around it silently.
+
+## 1. The daily check (five minutes)
+
+1. Open `https://forsale-homes.vercel.app/api/health?key=<HEALTH_KEY>` and read four things: `database`, `payments_unapplied`, `schema`, `runtime`.
+   - `database: false` → the app cannot reach Postgres. Go to section 7.
+   - `payments_unapplied.count` above 0 → section 2. `oldest` is how long someone has been waiting.
+   - `schema` shows a `false` for a migration you deployed → that migration did not reach this database. Section 8.
+   - `runtime.db_ms` in the thousands on a first request is a cold start, not a fault (section 9). `runtime.sharp.ok: false` means the image pipeline is down: photo uploads will fail.
+2. Open the console as an admin: Funnel, Activity, Photos to review, Money waiting, Flagged listings. Each section says "Nothing is waiting" when it is empty; that sentence is the good answer.
+3. Run `npm run smoke:prod -- https://forsale-homes.vercel.app` from the repo. Eight checks, exit 0, nothing slower than two seconds.
+
+## 2. Money: `unapplied` and `refund_due`
+
+Two different situations, and the difference matters:
+
+- **`unapplied`** means Pi took the payment and the effect did not land, but it may still land: the daily job retries these. Look at `note` (it says why) and at the age. Younger than a day: wait for the next daily run and look again. Older than a day, or the note names a permanent cause (a listing deleted, a seller gone): treat it as `refund_due`.
+- **`refund_due`** means a human owes this person Pi. Nothing in the app ever moves money back by itself: Pi App-to-User payments are not implemented, so the refund is manual, in Pi, to the payer.
+
+The procedure for a `refund_due` payment:
+
+1. In the console → **Money waiting**, find the row: the Pi payment id, the amount, the age and the note.
+2. Send the Pi to the payer from the Pi wallet, in the amount shown, as one transaction. Keep the Pi transaction id.
+3. Mark it in the console: the row's **Refund sent** button writes `admin-payment-refunded`, which sets the status to `refunded`, keeps the note, and writes an `admin_audit` row naming you and the reason. The row leaves "Money waiting".
+4. If the console is unavailable, the same effect is one SQL statement, and it is the owner's to run:
+   `update payments set status='refunded', refunded_at=now() where pi_payment_id='<id>';`
+   Nothing deletes the row: the record of the payment stays, without the person's name.
+
+Never mark `refunded` before the Pi is actually sent. The status is the only record that the obligation was met.
+
+## 3. Reservations
+
+- A paid reservation holds a listing until `expires_at` (default `RESERVATION_DAYS=7`). The daily job expires the ones that ran out, releases the listing, and marks the payment `refund_due` with the reason "the reservation expired without an answer from the seller".
+- The seller answers from their dashboard: **Confirm the sale** (the listing becomes sold, the buyer keeps the home) or **Release it** (the home returns to the market, and the buyer must be refunded in Pi by hand: section 2).
+- If a seller disappears, an admin can release the reservation from the console. The buyer's Pi is still a manual refund.
+- One live reservation per listing is enforced by a partial unique index in the database, not by the page: a double tap cannot create two.
+
+## 4. Company verification (the badge)
+
+The badge means "identity and documents were reviewed on this date". It is never chosen by the company itself.
+
+- **Console:** as an admin, **Admin: company verification** → **Verify** with a note of 5 to 500 characters saying what was reviewed. **Remove badge** reverses it and writes the same kind of audit row.
+- **Terminal:** `DATABASE_URL=... node scripts/verify-company.js --uid <pi_uid> --note "documents reviewed, file 12"`, and `--unverify` to reverse.
+- Changing the company name removes the badge automatically, because the badge belongs to the name that was reviewed.
+
+## 5. Rotating every secret
+
+Rotate one at a time, deploy, and check `npm run smoke:prod` between each. Each rotation has a cost, stated below.
+
+| Secret | Where | Effect of rotating |
+| --- | --- | --- |
+| `PI_NETWORK_API_KEY` / `PI_API_KEY` | Vercel env + Pi Developer Portal | Payments verification and the Pi API calls fail until both sides match. Rotate in the Portal first, then Vercel, then redeploy. |
+| `SESSION_SECRET` | Vercel env | **Every signed-in person is signed out** on the next request, and any session token in flight stops working. That is the point of it, and it is also why you rotate it during a quiet hour. |
+| `CRON_SECRET` | Vercel env | The daily job stops until Vercel's cron sends the new value. Update both in the same minute. |
+| Database credentials | Neon → Roles → reset password, then Vercel `DATABASE_URL` | The app answers 500 on every data route until the new URL is deployed. Do it in one sitting: reset, paste, redeploy, run the smoke set. |
+| Object-storage keys | Neon storage / S3 → new key pair, then Vercel `OBJECT_STORAGE_*` | Photo uploads fail until redeployed; existing photo URLs keep working. |
+| AI keys (`GEMINI_API_KEY`, `GROQ_API_KEY`, `ANTHROPIC_API_KEY`) | provider console, then Vercel | Marwan stops answering if every key is bad; with two providers set, the second answers. |
+| `HEALTH_KEY` | Vercel env | The health endpoint answers 401 to the old key. Update the monitor in the same minute or it will alert. |
+| `ALERT_WEBHOOK_URL` | Vercel env | The daily summary stops arriving. Nothing else changes. |
+
+Never paste a secret into a chat, an issue, a commit or a log. The app's logger redacts anything that looks like one; your terminal history is not so careful.
+
+## 6. When the Pi API is down
+
+- Sign-in fails: the page shows the Pi login button and nothing happens. The app is otherwise readable: listings, search, and the maps keep working.
+- Payment verification fails: `_pay.js` leaves the payment `unapplied` with a note rather than marking it completed. Nothing is lost: when Pi is back, the daily job reconciles it, and a payment that cannot be applied ends as `refund_due`.
+- Nothing to do but wait, and then run the daily job once by hand:
+  `curl -H "Authorization: Bearer $CRON_SECRET" "https://forsale-homes.vercel.app/api/health?job=daily"` — it returns what it expired, reconciled and alerted.
+
+## 7. The database is unreachable
+
+1. Vercel → the project → Logs, filter `"event":"request"` with `status:500`, and read `error.message`.
+2. Neon console → the project → is the branch awake? A scale-to-zero branch wakes on the first query; the first request after that is slow, not broken (section 9).
+3. Neon → **Roles** → is the app role's password the one in `DATABASE_URL`? A rotated password that was not deployed looks exactly like an outage.
+4. Neon → **Monitoring** → connection count. `PGPOOL_MAX` defaults to 3 per instance; a spike in instances with a low Neon connection limit is a real cause.
+5. If the branch itself is damaged: section 10, restore.
+
+## 8. A migration that did not reach the database
+
+The code degrades safely when a migration is absent, which is exactly why it can go unnoticed. Signs:
+
+- `/api/health` → `schema` shows `false` for a feature you deployed.
+- A log line `"event":"schema_fallback"` with `feature: "listings"` and the columns it dropped: the map pin or the badge is missing for everyone.
+
+Procedure: open the SQL the migration ships (`db/schema.sql` for the geo columns, the migration notes in the README for the rest), run it in the Neon SQL editor **on the branch that is actually serving**, then read the result back:
+
+```sql
+select column_name from information_schema.columns where table_name='listings' and column_name in ('lat','lng');
+select conname from pg_constraint where conrelid='listings'::regclass and contype='c';
+```
+
+Then re-read `/api/health` and confirm the flag turned true. DDL runs as the owner role: `forsale_app` is not the table owner, so run it in the Neon editor, not through the app's connection string.
+
+## 9. Cold starts (Neon scale-to-zero)
+
+A branch that scales to zero wakes on the first query. Measured on this project: about 4 s for the first request, about 0.7 s warm. `/api/health` reports `runtime.db_ms` so this is a number, not a feeling.
+
+- It is a **dashboard setting the owner decides**: Neon → the branch → Compute → suspend delay. Longer delay = fewer cold starts and more billed compute hours.
+- Nothing in the app depends on being warm. The daily job is written to be true whenever it runs.
+
+## 10. Backup branch and a restore drill
+
+Do this drill once, record the date, and repeat before mainnet.
+
+1. Neon console → the project → **Branches** → **New branch** → *from* the production branch, at *current* data. Name it `drill-YYYYMMDD`. This is a copy: the production branch is not touched.
+2. Point a preview deployment at the copy: Vercel → the preview environment → `DATABASE_URL` = the new branch's connection string. Deploy a preview from `main`.
+3. Open the preview and check three things: the home page lists the same number of real listings as production, a listing detail page opens, and `/api/config` answers `db: true`.
+4. Record the outcome below. If any of the three is wrong, the drill failed and the backup is not trusted.
+5. Delete the drill branch when you are done (Neon → Branches → the branch → Delete). Deleting a *copy* is safe; never delete the production branch.
+
+| Drill date | Branch used | Result | Notes |
+| --- | --- | --- | --- |
+| _not yet run_ | | | |
+
+A point-in-time restore is a different operation (Neon → **Restore**), and it rewrites history on a branch. Take a backup branch first, always, so a bad restore is itself reversible.
+
+## 11. Incident template
+
+Copy this into a file, fill it in during the incident, and keep it. The value is in what it forces you to write down.
+
+```
+Incident: <one line>
+Started (EET): <time>        Noticed by: <you / monitor / a person>
+What people saw: <the page, the action, the error text>
+Blast radius: <who, how many, which data>
+Timeline (EET):
+  <time> what you checked, what you found
+  <time> what you changed
+Cause: <the one sentence you would tell the owner>
+Fix: <commit or action>
+Data lost or exposed: <none / what>
+Follow-ups: <each with an owner and a date>
+```
+
+Rules during an incident: change one thing at a time, write down what you changed before you change it, and never edit the database by hand while you are unsure which branch you are on.
+
+## 12. Owner decisions still open
+
+- Admin role on production (nothing in the console works until an account has it).
+- The three legal placeholders: `[[OWNER_LEGAL_NAME]]`, `[[CONTACT_EMAIL]]`, `[[GOVERNING_LAW]]`.
+- Retention for anonymised payment rows, and for the `events` table.
+- `ALERT_WEBHOOK_URL`, and now optionally the Telegram sink.
+- The Neon scale-to-zero delay (section 9).
