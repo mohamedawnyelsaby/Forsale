@@ -165,3 +165,65 @@ test('a buyer is told their Pi is coming back', async () => {
   assert.equal(r.body.reservations[0].refund_pending, true);
   assert.ok(r.body.reservations[0].expires_at, 'the buyer sees when it runs out');
 });
+
+/* ---------- the samples can never be paid for ----------
+   The six sample cards on the home page are illustrations, not inventory. The page refuses to start a payment for
+   one; this is the server half: even a browser that skips the page entirely cannot get a payment approved for a
+   sample listing, and no ledger row is written for one. */
+function loadApprove(db) {
+  const dbPath = require.resolve('../api/_db.js');
+  require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: db, children: [], paths: [] };
+  for (const m of ['../api/_pay.js', '../api/pi/approve.js']) delete require.cache[require.resolve(m)];
+  return require('../api/pi/approve.js');
+}
+
+test('a sample listing is refused before Pi is asked to approve anything, and no ledger row is written', async () => {
+  process.env.PI_NETWORK_API_KEY = 'k';
+  const { LISTINGS } = require('../api/_data.js');
+  const sampleId = String(LISTINGS[0].id);
+  const hits = [];
+  global.fetch = async (u, o = {}) => {
+    hits.push(String(u) + ' ' + (o.method || 'GET'));
+    if (String(u).endsWith('/payments/pay_sample1')) {
+      return { ok: true, status: 200, json: async () => ({ amount: 5, user_uid: BUYER, metadata: { type: 'reserve', listingId: sampleId } }) };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  const db = fake();
+  const approve = loadApprove(db);
+  const r = res();
+  await approve({ method: 'POST', body: { paymentId: 'pay_sample1' } }, r);
+  assert.equal(r.c, 400);
+  assert.match(r.body.error, /sample listing/i);
+  assert.ok(!hits.some(h => h.includes('/approve')), 'Pi was never asked to approve anything');
+  assert.equal(db.tables.payments.length, 1, 'the ledger was not touched');
+});
+
+test('a listing id that is not a real row is refused, and so is a listing that is not on the market', async () => {
+  process.env.PI_NETWORK_API_KEY = 'k';
+  const hits = [];
+  const pay = (lid) => async u => {
+    hits.push(String(u));
+    if (String(u).includes('/payments/')) return { ok: true, status: 200, json: async () => ({ amount: 5, user_uid: BUYER, metadata: { type: 'reserve', listingId: lid } }) };
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+
+  // a well-formed uuid that is not in the database
+  global.fetch = pay('99999999-9999-4999-8999-999999999999');
+  let db = fake(), approve = loadApprove(db), r = res();
+  await approve({ method: 'POST', body: { paymentId: 'pay_missing1' } }, r);
+  assert.equal(r.c, 400);
+  assert.match(r.body.error, /no longer exists/i);
+  assert.equal(db.tables.payments.length, 1);
+
+  // a real row, but hidden: a visitor cannot reserve what is not on the market
+  const hidden = '33333333-3333-4333-8333-333333333333';
+  global.fetch = pay(hidden);
+  db = fake({ listings: [{ id: hidden, owner_uid: SELLER, company_uid: null, status: 'hidden', title: 'Hidden', city: 'Cairo', price_pi: 10, photos: [] }] });
+  approve = loadApprove(db); r = res();
+  await approve({ method: 'POST', body: { paymentId: 'pay_hidden1' } }, r);
+  assert.equal(r.c, 400);
+  assert.match(r.body.error, /not available for reservation/i);
+  assert.equal(db.tables.payments.length, 1);
+  assert.ok(!hits.some(h => h.includes('/approve')), 'Pi was never asked to approve anything in either case');
+});
