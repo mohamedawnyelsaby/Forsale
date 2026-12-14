@@ -2,15 +2,19 @@ const db = require('./_db');
 const { requireUser, optionalUser } = require('./_auth');
 const { wrap, httpErr, enc, UUID } = require('./_util');
 const { canManage, companyOf, isMember, NOT_DEMO, DEMO_UIDS } = require('./_own');
+const F = require('./_fields');
 
 const TYPES = ['apt', 'villa', 'com', 'land'];
 const AMENITIES = ['elev', 'sec', 'park', 'view', 'smart', 'pool', 'sea', 'garden', 'balc', 'ac', 'road', 'util'];
-const FIELDS = 'id,owner_uid,posted_by,company_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,created_at,owner:profiles(username)';
+// kept for the modules that still import it; reads go through api/_fields.js
+const FIELDS = F.FULL;
 
 const pub = r => ({
   id: r.id, title: r.title, city: r.city, type: r.type, price_pi: Number(r.price_pi), beds: r.beds, baths: r.baths,
   area: Number(r.area), description: r.description, amenities: r.amenities || [], photos: r.photos || [], status: r.status,
-  seller: (r.owner && r.owner.username) || '', created_at: r.created_at
+  seller: (r.owner && r.owner.username) || '', created_at: r.created_at,
+  // the company behind a listing, and nothing more about it than its name and its badge
+  seller_company: F.companyOf(r)
 });
 
 function clean(b, uid, partial) {
@@ -44,7 +48,7 @@ module.exports = wrap(async (req, res) => {
   if (req.method === 'GET') {
     if (id) {
       if (!UUID.test(id)) throw httpErr(400, 'invalid id');
-      const r = (await db.rest('GET', 'listings', { query: `id=eq.${id}&select=${FIELDS}` }))[0];
+      const r = (await F.rows(db, `id=eq.${id}`))[0];
       if (!r) throw httpErr(404, 'not found');
       // A listing that is not live, or one a demo account owns, is visible only to whoever may manage it: the
       // poster, or its company's team. A visitor gets the same 404 either way, so a fixture can never be opened.
@@ -57,7 +61,7 @@ module.exports = wrap(async (req, res) => {
     }
     const limit = Math.min(Math.max(Number(req.query && req.query.limit) || 60, 1), 100);
     // a demo fixture never reaches a visitor, even if someone flips its status: the filter is on the owner
-    const rows = await db.rest('GET', 'listings', { query: `status=eq.active&${NOT_DEMO}&select=${FIELDS}&order=created_at.desc&limit=${limit}` });
+    const rows = await F.rows(db, `status=eq.active&${NOT_DEMO}&order=created_at.desc&limit=${limit}`);
     res.setHeader('Cache-Control', 'public, s-maxage=20, stale-while-revalidate=60');
     return res.json({ listings: rows.map(pub) });
   }

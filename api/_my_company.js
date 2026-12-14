@@ -2,7 +2,7 @@
 // A shared module, not a route (see api/_my_account.js for why).
 const { httpErr, enc } = require('./_util');
 const { pub } = require('./listings');
-const { FIELDS } = require('./_my_account');
+const F = require('./_fields');
 
 const MAX_TEAM = 10;
 
@@ -13,7 +13,7 @@ async function companySnapshot(db, companyUid) {
   if (!co) throw httpErr(404, 'company not found');
   const [members, listings] = await Promise.all([
     db.rest('GET', 'company_members', { query: `company_uid=eq.${enc(companyUid)}&select=member_uid,role,created_at` }),
-    db.rest('GET', 'listings', { query: `company_uid=eq.${enc(companyUid)}&status=neq.deleted&select=${FIELDS}&order=created_at.desc` })
+    F.rows(db, `company_uid=eq.${enc(companyUid)}&status=neq.deleted&order=created_at.desc`)
   ]);
   const uids = [...new Set([companyUid, ...members.map(m => m.member_uid), ...listings.map(l => l.posted_by).filter(Boolean)])];
   const people = uids.length

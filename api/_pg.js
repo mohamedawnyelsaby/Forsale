@@ -21,6 +21,7 @@ const PRIMARY_KEY = {
 // deliberately; an unknown one throws.
 const EMBEDS = {
   'listings.owner': { alias: 'owner', table: 'profiles', on: 'e."pi_uid" = t."owner_uid"' },
+  'listings.company': { alias: 'company', table: 'profiles', on: 'e."pi_uid" = t."company_uid"' },
   'reservations.buyer': { alias: 'buyer', table: 'profiles', on: 'e."pi_uid" = t."buyer_uid"' },
   'reservations.listing': { alias: 'listing', table: 'listings', on: 'e."id" = t."listing_id"' }
 };
