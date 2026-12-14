@@ -426,3 +426,55 @@ test('a company listing nobody can manage is not readable by a stranger, and a p
   const personal = await call(api.listings, { method: 'PATCH', uid: U.owner, query: { id: '11111111-1111-4111-8111-111111111111' }, body: { title: 'still mine' } });
   assert.equal(personal.c, 200);
 });
+
+/* ---------- breaker: forged fields and rival companies ---------- */
+test('a forged body cannot move a listing to another owner, poster or company', async () => {
+  const tables = base();
+  const db = fake(tables); const api = routes(db);
+  const SOLO = '11111111-1111-4111-8111-111111111111';
+  const r = await call(api.listings, {
+    method: 'PATCH', uid: U.owner, query: { id: SOLO },
+    body: { title: 'renamed', owner_uid: U.stranger, posted_by: U.stranger, company_uid: U.other, status: 'active', verified: true }
+  });
+  assert.equal(r.c, 200);
+  const row = db.tables.listings.find(l => l.id === SOLO);
+  assert.equal(row.title, 'renamed', 'the field that is allowed does change');
+  assert.equal(row.owner_uid, U.owner, 'owner_uid in the body is ignored');
+  assert.equal(row.posted_by, U.owner, 'posted_by in the body is ignored');
+  assert.equal(row.company_uid, null, 'a personal listing cannot be moved into a company through the body');
+  assert.notEqual(row.verified, true, 'verified in the body is ignored');
+});
+
+test('a company cannot pull another seller\'s personal listing into itself', async () => {
+  const tables = base();
+  const db = fake(tables); const api = routes(db);
+  const SOLO = '11111111-1111-4111-8111-111111111111';
+  const r = await call(api.listings, { method: 'PATCH', uid: U.company, query: { id: SOLO }, body: { company_uid: U.company, title: 'mine now' } });
+  assert.equal(r.c, 403);
+  const row = db.tables.listings.find(l => l.id === SOLO);
+  assert.equal(row.company_uid, null);
+  assert.equal(row.title, 'Solo Flat');
+});
+
+test('a member of one company cannot touch another company\'s listing', async () => {
+  const tables = base();
+  const db = fake(tables); const api = routes(db);
+  const OTHER = '33333333-3333-4333-8333-333333333333';
+  const r = await call(api.listings, { method: 'PATCH', uid: U.member, query: { id: OTHER }, body: { title: 'not mine' } });
+  assert.equal(r.c, 403, 'being on a team is not being on every team');
+  const del = await call(api.listings, { method: 'DELETE', uid: U.member, query: { id: OTHER } });
+  assert.equal(del.c, 403);
+});
+
+test('an ex-member cannot hide or revive the company listing either, only the company can', async () => {
+  const tables = base();
+  tables.company_members.length = 0;
+  const db = fake(tables); const api = routes(db);
+  const TEAM = '22222222-2222-4222-8222-222222222222';
+  const hide = await call(api.listings, { method: 'PATCH', uid: U.member, query: { id: TEAM }, body: { status: 'hidden' } });
+  assert.equal(hide.c, 403);
+  const revive = await call(api.listings, { method: 'PATCH', uid: U.member, query: { id: TEAM }, body: { status: 'active' } });
+  assert.equal(revive.c, 403);
+  const row = db.tables.listings.find(l => l.id === TEAM);
+  assert.equal(row.status, 'active', 'the row is untouched');
+});
