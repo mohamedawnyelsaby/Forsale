@@ -8,8 +8,10 @@
 //   GET  /api/my?what=company       every listing the company owns, who posted what, the requests, the counts
 //   GET  /api/my?what=listings      the seller dashboard: my listings and who reserved each
 //   GET  /api/my?what=reservations  the buyer dashboard: my reservations
+//   GET  /api/my?what=admin-companies  the owner's console: every company and its badge (admin only)
 //   POST /api/my {action:'role'}                 choose buyer / seller / company (changeable later)
 //   POST /api/my {action:'team-add'|'team-remove'}  the company holder manages its team
+//   POST /api/my {action:'admin-company-verify'|'admin-company-unverify', uid, note}  owner only
 //
 // This file is only the dispatcher: authentication, the method/what/action routing, and the error wrapping.
 // The work itself lives in the underscore modules beside it, so a later feature can grow here without a
@@ -22,6 +24,7 @@ const { meView, setRole } = require('./_my_account');
 const { companyView, team } = require('./_my_company');
 const { listingsView } = require('./_my_listings');
 const { reservationsView } = require('./_my_reservations');
+const { adminCompanies, verify, unverify } = require('./_my_admin');
 
 module.exports = wrap(async (req, res) => {
   if (!db.configured()) throw httpErr(503, 'database not configured');
@@ -35,6 +38,7 @@ module.exports = wrap(async (req, res) => {
     await reconcile(user.uid).catch(() => {}); // finish payments whose confirmation was interrupted
     if (what === 'listings') return res.json(await listingsView(db, user));
     if (what === 'reservations') return res.json(await reservationsView(db, user));
+    if (what === 'admin-companies') return res.json(await adminCompanies(db, user));
     throw httpErr(400, 'unknown view');
   }
 
@@ -42,6 +46,8 @@ module.exports = wrap(async (req, res) => {
     const action = String((req.body || {}).action || '');
     if (action === 'role') return res.json(await setRole(db, user, req.body || {}));
     if (action === 'team-add' || action === 'team-remove') return res.json(await team(db, user, req.body || {}));
+    if (action === 'admin-company-verify') return res.json(await verify(db, user, req.body || {}));
+    if (action === 'admin-company-unverify') return res.json(await unverify(db, user, req.body || {}));
     throw httpErr(400, 'unknown action');
   }
 

@@ -30,7 +30,8 @@ async function meView(db, user) {
     ]);
     company = { uid: user.uid, name: p.company_name || '', members: members.length, listings: listings.length };
   }
-  return { profile: pubProfile(p), company, memberships };
+  // admin is the platform role (profiles.role), not the person's own choice of buyer/seller/company
+  return { profile: pubProfile(p), admin: p.role === 'admin', company, memberships };
 }
 
 // Two companies may not carry the same name. Compared the way a person reads it: case and runs of spaces

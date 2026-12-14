@@ -8,7 +8,8 @@
     "test:legacy": "node --test tests/legacy-rest/",
     "prefill": "node scripts/prefill-i18n.js",
     "db:check": "node scripts/db-check.js",
-    "push:verified": "sh scripts/push-verified.sh"
+    "push:verified": "sh scripts/push-verified.sh",
+    "company:verify": "node scripts/verify-company.js"
   },
   "engines": {
     "node": "26.x"
