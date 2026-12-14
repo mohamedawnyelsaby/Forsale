@@ -131,12 +131,53 @@ select conname from pg_constraint where conrelid='listings'::regclass and contyp
 
 Then re-read `/api/health` and confirm the flag turned true. DDL runs as the owner role: `forsale_app` is not the table owner, so run it in the Neon editor, not through the app's connection string.
 
-## 9. Cold starts (Neon scale-to-zero)
+## 9. Cold starts, the connection pool, and round trips
 
 A branch that scales to zero wakes on the first query. Measured on this project: about 4 s for the first request, about 0.7 s warm. `/api/health` reports `runtime.db_ms` so this is a number, not a feeling.
 
-- It is a **dashboard setting the owner decides**: Neon → the branch → Compute → suspend delay. Longer delay = fewer cold starts and more billed compute hours.
-- Nothing in the app depends on being warm. The daily job is written to be true whenever it runs.
+### The pool (`api/_db.js`)
+
+One pool per process, created on the first query and reused for every later one in that instance.
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| `max` | 3 (`PGPOOL_MAX` overrides) | One invocation is one request issuing a handful of queries; a server-sized pool would only hold connections open |
+| `idleTimeoutMillis` | 10 s | An idle instance should not keep a connection, which is also what lets the compute suspend |
+| `connectionTimeoutMillis` | 10 s | An unreachable database answers in ten seconds instead of hanging the function |
+| `allowExitOnIdle` | true | A finished invocation does not keep the process alive for a socket |
+| `statement_timeout` | 15 s | A runaway query is cut off by the server; longer than the function's own budget on purpose |
+| `application_name` | `forsale` | The connections are identifiable in the database's own views |
+| `ssl` | on, `rejectUnauthorized: false` | Encrypted everywhere except a local database; verification is off because the platform chain is not in the image |
+
+The URL's `sslmode` parameter is stripped before the pool is built: the driver warns on every connection when it sees
+an alias, and each warning lands in the runtime log at error level, which inflates the project's error rate with lines
+that are not failures. The TLS settings are set explicitly instead.
+
+### Round trips
+
+- A search page (`GET /api/listings`) is **one** statement.
+- A single listing is one read plus the seller-trust aggregate, which is cached for a minute per seller.
+- A dashboard view is one read per panel it shows, not one per row.
+- A transaction (`db.tx`) takes one connection for its whole duration and releases it even when it throws.
+
+What was measured here and deliberately **not** changed: giving each request a single connection for its whole
+lifetime (rather than one per statement) would need request-scoped state through `AsyncLocalStorage`, and the current
+shape releases each connection as soon as its statement finishes, which is the behaviour Neon's pooled endpoint is
+designed for. Changing it would be a refactor with no measured win, so it was left alone.
+
+### Settings the owner decides in the Neon dashboard
+
+- **Scale-to-zero (suspend delay).** Neon → the branch → Compute → suspend delay. A longer delay means fewer cold
+  starts and more billed compute hours; a shorter one the reverse. Nothing in the app depends on being warm: the daily
+  job is written to be true whenever it runs, and `/api/health` reports `runtime.db_ms` so the effect is measurable.
+- **The pooled connection string.** Neon offers a pooled endpoint (PgBouncer) next to the direct one. With it, more
+  concurrent functions share fewer server connections; without it, each function instance talks to the compute
+  directly. `DATABASE_URL` decides which one this app uses, and it is an environment variable the owner sets, not
+  something the code chooses. The pool above is small enough for either.
+- **A separate preview database.** Preview deployments and production currently share one database unless someone
+  separates them. `PROD_DATABASE_URL_FINGERPRINT` exists so a preview refuses to seed its demo fixtures into
+  production data, but that is a guard, not a separation: the preview environment should have **its own** Neon branch,
+  with its own `DATABASE_URL`, so a preview migration or a demo seed can never reach production rows.
 
 ## 10. Backup branch and a restore drill
 

@@ -29,11 +29,28 @@ function db() {
   if (!pool) {
     // required lazily so a project without the driver installed still boots the pages that never touch data
     const { Pool } = require('pg');
+    /* A pool sized for a serverless function, not for a server.
+       - max 3: one invocation is one request, and a request here issues a handful of queries. Three connections
+         leave room for the one statement that overlaps another without holding a connection open per caller.
+       - idleTimeoutMillis 10s: an instance that is not being invoked should not keep a connection alive, which is
+         also what lets Neon's compute go to zero.
+       - connectionTimeoutMillis 10s: a database that cannot be reached answers as an error in ten seconds rather
+         than hanging the function until the platform kills it.
+       - allowExitOnIdle: with it, the process can exit as soon as the event loop is empty instead of waiting for a
+         pooled socket, so a finished invocation does not keep a warm instance alive for nothing.
+       - statement_timeout 15s: a runaway query is cut off by the server. It is deliberately longer than the
+         function's own budget: a query that takes 15 seconds is already an incident, and the log will show it.
+       - ssl: TLS everywhere except a local database, with certificate verification off because the platform's
+         certificate chain is not in the image. The connection is still encrypted.
+       PGPOOL_MAX overrides the size without a code change. */
     pool = new Pool({
       connectionString: connectionString(),
       max: Number(process.env.PGPOOL_MAX) > 0 ? Number(process.env.PGPOOL_MAX) : 3,
       idleTimeoutMillis: 10000,
       connectionTimeoutMillis: 10000,
+      allowExitOnIdle: true,
+      statement_timeout: 15000,
+      application_name: 'forsale',
       ssl: /localhost|127\.0\.0\.1/.test(DATABASE_URL()) ? false : { rejectUnauthorized: false }
     });
   }
