@@ -247,6 +247,20 @@ create index if not exists photo_hashes_listing on photo_hashes (listing_id);
 alter table listings add column if not exists needs_review boolean not null default false;
 create index if not exists listings_needs_review on listings (needs_review) where needs_review;
 
+/* ---------- Cached answers (SPEC B T8) ----------
+   Marwan answers the same question more than once, and a cached answer costs nothing. The key is a sha256 of the
+   language and the normalized question, so Arabic and English are separate entries and the same words in the same
+   language hit. Only stateless questions are cached: a question about a listing, or one following a conversation,
+   never lands here. The row is dropped after six hours by the code that reads it, and by the daily job.
+*/
+create table if not exists ai_cache (
+  key        text primary key,
+  lang       text not null,
+  answer     text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists ai_cache_created on ai_cache (created_at desc);
+
 /* ---------- The application role ----------
    The app connects as its own role, which is NOT the owner of these tables and therefore cannot change this
    schema. It needs the grants below to read and write, and it needs them again after every new table is added
