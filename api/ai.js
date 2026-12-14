@@ -177,7 +177,7 @@ const handler = async (req, res) => {
     try {
       const hit = (await db.rest('GET', 'ai_cache', { query: `key=eq.${ck}&select=answer,created_at` }))[0];
       if (hit && Date.now() - Date.parse(hit.created_at) < CACHE_TTL_MS) return res.json({ text: hit.answer, cached: true });
-    } catch (e) { /* a missing cache table only costs a call */ }
+    } catch (e) { console.error('[ai] cache read failed:', e.status || e.code || e.name); }
   }
   // the model narrows the search; validation decides what survives, and the search module builds the SQL
   const parsed = await understand(String(b.q || ''), order.map(n => PROVIDERS[n][1]).filter(Boolean));
@@ -202,7 +202,9 @@ const handler = async (req, res) => {
         const answer = clean(text);
         if (ck && db.configured()) {
           // stored after the answer is clean, so what comes back from the cache is what the first caller saw
-          await db.rest('POST', 'ai_cache', { body: { key: ck, lang, answer }, prefer: 'resolution=merge-duplicates' }).catch(() => {});
+          // the translator needs the conflict target named, or it refuses the upsert outright
+          await db.rest('POST', 'ai_cache', { query: 'on_conflict=key', body: { key: ck, lang, answer }, prefer: 'resolution=merge-duplicates' })
+            .catch(e => console.error('[ai] cache write failed:', e.status || e.code || e.name));
         }
         return res.json({ text: answer, via: name });
       }

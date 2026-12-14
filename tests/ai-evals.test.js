@@ -141,12 +141,13 @@ test('a stateless answer is stored once, after cleaning', async () => {
   const writes = [];
   const handler = load({
     provider: async () => 'Cairo has homes in your range.',
-    db: { rest: async (m, t, { body } = {}) => { if (t === 'ai_cache' && m === 'POST') writes.push(body); return []; } }
+    db: { rest: async (m, t, { body, query } = {}) => { if (t === 'ai_cache' && m === 'POST') writes.push({ ...body, query }); return []; } }
   });
   const r = await ask(handler, { q: 'what is in Cairo?', lang: 'ar' });
   assert.equal(r.c, 200);
   assert.equal(writes.length, 1);
   assert.equal(writes[0].lang, 'Arabic');
+  assert.equal(writes[0].query, 'on_conflict=key', 'the upsert names its conflict target, or the translator refuses it');
   assert.match(writes[0].key, /^[0-9a-f]{64}$/, 'the key is a sha256 of language and question');
   assert.equal(writes[0].answer, r.body.text);
 });
