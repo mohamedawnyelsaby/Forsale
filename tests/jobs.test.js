@@ -147,3 +147,15 @@ test('the daily run twice changes nothing the second time', async () => {
   const second = await jobs.runDaily(db);
   assert.equal(second.expired.expired, 0, 'nothing expires twice');
 });
+
+test('a wrong token cannot be guessed at speed: the route rate-limits the caller first', async () => {
+  clear(); process.env.CRON_SECRET = 'cron-123456';
+  const db = fake();
+  const { health } = load(db);
+  // the limiter counts through the data layer; eleven wrong attempts from one address must hit the ceiling
+  let last = null;
+  for (let i = 0; i < 11; i++) last = await get(health, { job: 'daily' }, { authorization: 'Bearer nope', 'x-forwarded-for': '10.0.0.9' });
+  assert.ok([401, 429].includes(last.c));
+  assert.equal(last.c, 429, 'the eleventh attempt is refused before the token is even compared');
+  clear();
+});

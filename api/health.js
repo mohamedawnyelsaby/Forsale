@@ -23,6 +23,11 @@ module.exports = async (req, res) => {
   if (String((req.query || {}).job || '') === 'daily') {
     const cronSecret = String(process.env.CRON_SECRET || '');
     if (!cronSecret) return res.status(404).json({ error: 'not found' });   // unset means the door does not exist
+    // Cheap refusal first: a wrong token costs one counter bump and nothing else, so the route cannot be used to
+    // burn invocations or to guess the token at speed. Ten attempts per ten minutes per caller.
+    const ip = String(((req.headers || {})['x-forwarded-for'] || '')).split(',')[0].trim() || 'unknown';
+    const { limit } = require('./_limit');
+    if (!(await limit('cron:' + ip, 10, 600))) return res.status(429).json({ error: 'too many attempts' });
     const given = String((req.headers || {}).authorization || '').replace(/^Bearer\s+/i, '');
     if (!same(given, cronSecret)) return res.status(401).json({ error: 'unauthorized' });
     const { runDaily } = require('./_jobs');
