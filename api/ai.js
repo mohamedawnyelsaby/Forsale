@@ -1,6 +1,8 @@
 const { LISTINGS, cfg } = require('./_data');
 const db = require('./_db');
 const { limit } = require('./_limit');
+const { understand } = require('./_ai_filters');
+const crypto = require('crypto');
 const { UUID } = require('./_util');
 
 // Providers with automatic failover (first working one answers):
@@ -8,6 +10,12 @@ const { UUID } = require('./_util');
 // Optional: AI_PROVIDERS=gemini,groq,anthropic (order), GEMINI_MODEL, GROQ_MODEL.
 // 20 questions an hour per IP, counted in the shared table so it holds across instances
 const QUESTIONS_PER_HOUR = 20;
+// Two more ceilings, both per day: one for the whole platform and one for a single account. They are the difference
+// between a bad afternoon and a bill. Unset means the defaults below, never unlimited.
+const DAILY_CAP = () => Math.max(1, Number(process.env.AI_DAILY_CAP) || 2000);
+const USER_DAILY_CAP = () => Math.max(1, Number(process.env.AI_USER_DAILY_CAP) || 30);
+const CACHE_TTL_MS = 6 * 3600 * 1000;
+const cacheKey = (lang, q) => crypto.createHash('sha256').update(`${lang}\n${String(q).toLowerCase().replace(/\s+/g, ' ').trim()}`).digest('hex');
 // fetch with a hard timeout so a slow provider can't eat the whole function time
 const tfetch = (u, o, ms) => fetch(u, { ...o, signal: AbortSignal.timeout(ms) });
 const str = v => String(v || '').slice(0, 80);
@@ -15,13 +23,19 @@ const TYPE_NAME = { apt: 'apartment', villa: 'villa', com: 'commercial', land: '
 // Human labels only: the model must never see a column name, or it echoes one back into the prose.
 const toAi = r => ({ id: r.id, name: r.title, city: r.city, kind: TYPE_NAME[r.type] || r.type, price: Number(r.price_pi), bedrooms: r.beds, area: Number(r.area) });
 // What Marwan may talk about: real listings from the database (latest 12) plus the samples, unless SHOW_SAMPLES=false.
-async function context(b) {
+async function context(b, filters) {
   const samples = (process.env.SHOW_SAMPLES === 'false' ? [] : LISTINGS).map(toAi);
   let all = samples, focus = null;
   if (db.configured()) {
     try {
       const sel = 'id,title,city,type,price_pi,beds,area';
-      const rows = await db.rest('GET', 'listings', { query: `status=eq.active&select=${sel}&order=created_at.desc&limit=12` });
+      // A question with filters is answered from the search module, so Marwan sees the same rows the search page
+      // would: the filters were validated before they got here, and the SQL is built by _search.js, never by a model.
+      let rows = [];
+      if (filters && Object.keys(filters).length) {
+        try { rows = (await require('./_search').search({ ...filters, limit: 12 })).listings; } catch (e) { rows = []; }
+      }
+      if (!rows.length) rows = await db.rest('GET', 'listings', { query: `status=eq.active&select=${sel}&order=created_at.desc&limit=12` });
       all = [...rows.map(toAi), ...samples];
       const lid = String(b.listingId || '');
       if (UUID.test(lid)) { const r = (await db.rest('GET', 'listings', { query: `id=eq.${lid}&status=eq.active&select=${sel}` }))[0]; if (r) focus = toAi(r); }
@@ -147,10 +161,27 @@ const handler = async (req, res) => {
   if (!order.length) return res.status(503).json({ text: 'AI is not configured yet.' });
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
   if (!(await limit('ai:' + ip, QUESTIONS_PER_HOUR, 3600))) return res.status(429).json({ text: 'Too many questions for now. Please try again later.' });
-
+  // daily ceilings: one for the platform, one for whoever is asking. A signed-in account is counted by uid; anyone
+  // else by address, which is weaker but still bounds a single caller.
   const b = req.body || {};
+  const who = String((b.uid || '') || ip);
+  if (!(await limit('ai-day:' + who, USER_DAILY_CAP(), 86400))) return res.status(429).json({ text: 'You have reached today\'s question limit. Please come back tomorrow.' });
+  if (!(await limit('ai-day-all', DAILY_CAP(), 86400))) return res.status(429).json({ text: 'Marwan has answered as many questions as he can today. Please try again tomorrow.' });
+
   const lang = b.lang === 'ar' ? 'Arabic' : 'English';
-  const ctx = await context(b);
+  // Only a stateless question is cached: no conversation so far, and nothing about a particular listing.
+  const stateless = !b.history || (Array.isArray(b.history) && b.history.length === 0);
+  const noFocus = !b.listingId && !b.listing;
+  const ck = stateless && noFocus && b.mode !== 'take' ? cacheKey(lang, b.q || '') : null;
+  if (ck && db.configured()) {
+    try {
+      const hit = (await db.rest('GET', 'ai_cache', { query: `key=eq.${ck}&select=answer,created_at` }))[0];
+      if (hit && Date.now() - Date.parse(hit.created_at) < CACHE_TTL_MS) return res.json({ text: hit.answer, cached: true });
+    } catch (e) { /* a missing cache table only costs a call */ }
+  }
+  // the model narrows the search; validation decides what survives, and the search module builds the SQL
+  const parsed = await understand(String(b.q || ''), order.map(n => PROVIDERS[n][1]).filter(Boolean));
+  const ctx = await context(b, parsed.filters);
   let focus = ctx.focus;
   if (!focus && b.listing && typeof b.listing === 'object') { // a listing the user just created in this session (demo mode)
     focus = { name: str(b.listing.title), city: str(b.listing.city), kind: str(b.listing.type),
@@ -167,7 +198,14 @@ const handler = async (req, res) => {
   for (const name of (ready.length ? ready : order)) { // try healthy providers first; if all cooling down, try all
     try {
       const text = await PROVIDERS[name][1](user);
-      if (text) return res.json({ text: clean(text), via: name });
+      if (text) {
+        const answer = clean(text);
+        if (ck && db.configured()) {
+          // stored after the answer is clean, so what comes back from the cache is what the first caller saw
+          await db.rest('POST', 'ai_cache', { body: { key: ck, lang, answer }, prefer: 'resolution=merge-duplicates' }).catch(() => {});
+        }
+        return res.json({ text: answer, via: name });
+      }
       cooldown[name] = now + 60e3;
     } catch (e) { cooldown[name] = now + (e.code === 'timeout' || e.name === 'TimeoutError' ? 300e3 : 60e3); }
   }
