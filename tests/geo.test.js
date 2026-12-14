@@ -196,3 +196,14 @@ test('a box that is not four numbers inside the world is dropped, not applied as
   assert.equal(out.listings.length, 1, 'an inverted box filters nothing rather than everything');
   assert.equal(/lat between/.test(db.calls[db.calls.length - 1].sql), false);
 });
+
+// A map whose tiles never arrive used to leave a blank rectangle: Leaflet loads fine, the tile requests fail, and
+// nothing says so. The proof that the message now appears is a screenshot with the network blocked; this is the
+// guard that the wiring stays in place, because a silent removal would look like nothing at all.
+test('the tile layer reports a failure, and the picker says so instead of showing a blank box', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  assert.match(src, /function tiles\(map,onFail\)/, 'tiles() must accept a failure callback');
+  assert.match(src, /lyr\.on\('tileerror'/, 'the tile layer must listen for tileerror');
+  assert.match(src, /tiles\(pmap,\(\)=>\{[^}]*geoFail/, 'the picker must pass a callback that shows geoFail');
+});
