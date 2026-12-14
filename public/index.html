@@ -432,7 +432,7 @@ async function reloadListings(){
   srv.next=(d&&d.next)||null;srv.more=!!srv.next;
   if($('listNote'))$('listNote').hidden=true;L.length=0;L.push(...real);if(!real.length||CFG.samples)L.push(...SAMPLES);
   render();if(!window.curPg)route();
- }catch(e){srv.next=null;srv.more=false;if($('listNote'))$('listNote').hidden=false;if(!L.length){L.push(...SAMPLES);render()}}}
+ }catch(e){srv.next=null;srv.more=false;try{console.error('listings load failed:',e&&e.message)}catch(_){}if($('listNote'))$('listNote').hidden=false;if(!L.length){L.push(...SAMPLES);render()}}}
 // The next page, from the cursor the server handed back. A keyset cursor is a position in the order, so a listing
 // added while someone scrolls cannot make the next page repeat or skip one.
 async function moreListings(){
