@@ -52,6 +52,10 @@ function clean(b, uid, partial) {
     const prefix = db.publicUrl(uid + '/');
     o.photos = b.photos.map(String);
     if (o.photos.some(u => !u.startsWith(prefix) || u.includes('..') || u.length > 400)) throw httpErr(400, 'photo url is not allowed');
+    // A thumbnail is a variant of a photo, never a photo of its own: it may only appear as the -t.jpg sibling of a
+    // full image in the same list. That keeps a listing from pointing at a 400px file and calling it the home.
+    const full = new Set(o.photos.filter(u => !/-t\.jpg$/.test(u)));
+    if (o.photos.some(u => /-t\.jpg$/.test(u) && !full.has(u.replace(/-t\.jpg$/, '.jpg')))) throw httpErr(400, 'a thumbnail must belong to one of its own photos');
   }
   return o;
 }

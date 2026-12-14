@@ -89,3 +89,16 @@ test('a listing with no photos is never flagged', async () => {
   assert.equal(r.c, 201);
   assert.equal(db.posts.find(p => p.table === 'listings').body.needs_review, undefined);
 });
+
+test('a thumbnail is only allowed as the sibling of its own photo', async () => {
+  const key = `${U.seller}/1700000000000-abcdef123456`;
+  const db = fake([]);
+  const ok = await post(routes(db), { ...listing, photos: [STORAGE + key + '.jpg', STORAGE + key + '-t.jpg'] });
+  assert.equal(ok.c, 201, 'a photo and its own thumbnail are fine');
+
+  const orphan = await post(routes(fake([])), { ...listing, photos: [STORAGE + key + '-t.jpg'] });
+  assert.equal(orphan.c, 400, 'a thumbnail on its own is not a photo');
+
+  const wrong = await post(routes(fake([])), { ...listing, photos: [STORAGE + key + '.jpg', STORAGE + U.seller + '/other-t.jpg'] });
+  assert.equal(wrong.c, 400, 'and it must be the thumbnail of one of the listing\'s own photos');
+});
