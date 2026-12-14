@@ -222,6 +222,16 @@ create index if not exists listings_title_trgm on listings using gin (title gin_
 create index if not exists listings_status_price on listings (status, price_pi, id);
 create index if not exists listings_status_type_city on listings (status, type, city);
 
+/* ---------- Account deletion (SPEC B T9) ----------
+   deleted_at marks an account that asked to be removed. The row stays, because payments point at it and money needs a
+   trail, but everything that identifies the person is gone: username and company_name are nulled, listings are
+   marked deleted, memberships removed, messages replaced with a tombstone. A deleted account cannot sign in again:
+   every request checks this column. Nothing here has a retention period of its own - how long the anonymised ledger
+   stays is a decision, not an implementation detail, and it is recorded in the privacy page as such.
+*/
+alter table profiles add column if not exists deleted_at timestamptz;
+create index if not exists profiles_deleted on profiles (deleted_at) where deleted_at is not null;
+
 /* ---------- Photo hashes (SPEC B T7) ----------
    The sha256 of the normalized image, recorded on every upload. The same photo under a different account is a
    signal for a human, never an automatic refusal: the upload still succeeds and the listing it ends up on is
