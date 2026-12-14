@@ -1,4 +1,5 @@
 const db = require('./_db');
+const log = require('./_log');
 const { wrap, httpErr } = require('./_util');
 const { issue, secret } = require('./_session');
 const { DEMO_UIDS } = require('./_own');
@@ -115,7 +116,13 @@ const handler = wrap(async (req, res) => {
     return res.status(401).json({ error: 'invalid session', upstream: studio.status });
   }
   if (db.configured()) {
-    await db.rest('POST', 'profiles', { body: { pi_uid: user.uid, username: user.username, last_seen: new Date().toISOString() }, prefer: 'resolution=merge-duplicates' }).catch(() => {});
+    // A failure here used to vanish: the person is signed in with a valid session and no profile row, and nothing
+    // anywhere said so, so the next symptom was a dashboard that could not find them and a role that could not be
+    // granted. Sign-in still succeeds - a profile write is not worth refusing someone entry over - but the failure is
+    // now one structured line. Only the database's own code is recorded: a Postgres error message can quote the row it
+    // choked on, and that row is a person's uid and username.
+    await db.rest('POST', 'profiles', { body: { pi_uid: user.uid, username: user.username, last_seen: new Date().toISOString() }, prefer: 'resolution=merge-duplicates' })
+      .catch(e => log.warn('profile_write_failed', { code: String((e && e.code) || ''), status: Number((e && e.status) || 0) || undefined }));
   }
   res.json({ sessionToken: issue(user), user });
 });
