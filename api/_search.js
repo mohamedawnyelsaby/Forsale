@@ -59,7 +59,14 @@ function parse(query) {
 
 // The predicates a filter set means, built once and used by both the search page and a saved search's count. If
 // these two ever disagree, a saved search would count something other than what it opens.
-function filterWhere(p) {
+// A suspended account's listings are not offered, whatever their status says. This is the second line of defense:
+// the suspension itself hides them, and this keeps one that was re-activated by hand from reappearing.
+const SUSPENDED_CLAUSE = 'not exists (select 1 from profiles sp where sp.pi_uid = listings.owner_uid and sp.suspended_at is not null)';
+// The column arrives with a migration. On a database without it the clause is dropped once and remembered, so a
+// search still answers instead of failing on a column that is not there yet.
+let suspensionKnown = true;
+
+function filterWhere(p, withSuspension = suspensionKnown) {
   const values = [p.status, DEMO_UIDS, p.city ? likePattern(p.city) : null, p.type, p.min, p.max, p.beds, p.q ? p.q : null];
   const where = [
     'status = any($1::text[])',
@@ -71,6 +78,7 @@ function filterWhere(p) {
     '($7::int is null or beds >= $7)',
     "($8::text is null or search_tsv @@ plainto_tsquery('simple', $8))"
   ];
+  if (withSuspension) where.push(SUSPENDED_CLAUSE);
   if (p.bbox) {
     // a listing with no point is not in any box: it is left out rather than shown at 0,0 in the Gulf of Guinea
     values.push(p.bbox.s, p.bbox.n, p.bbox.w, p.bbox.e);
@@ -85,29 +93,49 @@ function filterWhere(p) {
 async function countSince(filters, sinceIso) {
   const p = parse({ ...(filters || {}), status: undefined });
   p.status = ['active'];   // an alert is about a home that can be taken now, not one already reserved
-  const { values, where } = filterWhere(p);
-  values.push(sinceIso || new Date(0).toISOString());
-  where.push(`created_at > $${values.length}::timestamptz`);
-  const rows = await db.raw(`select least(count(*), 99)::int as n from listings where ${where.join(' and ')}`, values);
+  const build = withSuspension => {
+    const { values, where } = filterWhere(p, withSuspension);
+    values.push(sinceIso || new Date(0).toISOString());
+    where.push(`created_at > $${values.length}::timestamptz`);
+    return { values, sql: `select least(count(*), 99)::int as n from listings where ${where.join(' and ')}` };
+  };
+  let rows;
+  try { const q = build(suspensionKnown); rows = await db.raw(q.sql, q.values); }
+  catch (e) {
+    if (e.code !== '42703' || !suspensionKnown) throw e;
+    suspensionKnown = false;
+    const q = build(false); rows = await db.raw(q.sql, q.values);
+  }
   return rows && rows[0] ? Number(rows[0].n) || 0 : 0;
 }
 
 async function search(rawQuery) {
   const p = parse(rawQuery);
   const s = SORTS[p.sort];
-  const { values, where } = filterWhere(p);
-  if (p.cursor) {
-    values.push(p.cursor.k, p.cursor.i);
-    where.push(`(${s.key}, id) ${s.cmp} ($${values.length - 1}::${s.cast}, $${values.length}::uuid)`);
+  const build = withSuspension => {
+    const { values, where } = filterWhere(p, withSuspension);
+    if (p.cursor) {
+      values.push(p.cursor.k, p.cursor.i);
+      where.push(`(${s.key}, id) ${s.cmp} ($${values.length - 1}::${s.cast}, $${values.length}::uuid)`);
+    }
+    values.push(p.limit + 1);   // one extra row tells us whether there is a next page, without a count
+    return {
+      values,
+      sql: `select id, owner_uid, posted_by, company_uid, title, city, type, price_pi, beds, baths, area,
+                   description, amenities, photos, status, created_at, lat, lng
+              from listings
+             where ${where.join(' and ')}
+             order by ${s.order}
+             limit $${values.length}`
+    };
+  };
+  let rows;
+  try { const q = build(suspensionKnown); rows = await db.raw(q.sql, q.values); }
+  catch (e) {
+    if (e.code !== '42703' || !suspensionKnown) throw e;
+    suspensionKnown = false;
+    const q = build(false); rows = await db.raw(q.sql, q.values);
   }
-  values.push(p.limit + 1);   // one extra row tells us whether there is a next page, without a count
-  const sql = `select id, owner_uid, posted_by, company_uid, title, city, type, price_pi, beds, baths, area,
-                      description, amenities, photos, status, created_at, lat, lng
-                 from listings
-                where ${where.join(' and ')}
-                order by ${s.order}
-                limit $${values.length}`;
-  const rows = await db.raw(sql, values);
   const hasMore = rows.length > p.limit;
   const page = hasMore ? rows.slice(0, p.limit) : rows;
   const last = page[page.length - 1];

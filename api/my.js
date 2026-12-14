@@ -14,6 +14,7 @@
 //   POST /api/my {action:'role'}                 choose buyer / seller / company (changeable later)
 //   POST /api/my {action:'team-add'|'team-remove'}  the company holder manages its team
 //   POST /api/my {action:'admin-company-verify'|'admin-company-unverify', uid, note}  owner only
+//   POST /api/my {action:'admin-user-suspend'|'admin-user-unsuspend', uid, note}     owner only
 //   POST /api/my {action:'reservation-confirm'|'reservation-release', id}  the seller of that listing
 //   GET  /api/my?what=alerts           saved searches, each with the number of new listings since last seen
 //   POST /api/my {action:'event', events:[{name,listing_id}]}  funnel events, allowlisted, hashed, batched
@@ -24,7 +25,7 @@
 // The work itself lives in the underscore modules beside it, so a later feature can grow here without a
 // thirteenth function.
 const db = require('./_db');
-const { requireUser } = require('./_auth');
+const { requireUser, requireActive } = require('./_auth');
 const { wrap, httpErr } = require('./_util');
 const { reconcile } = require('./_pay');
 const { runLazy } = require('./_jobs');
@@ -33,10 +34,15 @@ const { companyView, team } = require('./_my_company');
 const { listingsView } = require('./_my_listings');
 const { reservationsView, reservationAction } = require('./_my_reservations');
 const { deleteAccount, exportData } = require('./_my_privacy');
-const { adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, verify, unverify, funnel } = require('./_my_admin');
+const { adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, verify, unverify, suspendUser, unsuspendUser, funnel } = require('./_my_admin');
 const { record: recordEvent } = require('./_events');
 const { threadsView, threadView, sendMessage, markRead } = require('./_my_messages');
 const { saveSearch, deleteSearch, alerts, seen } = require('./_my_alerts');
+
+// The writes a suspended account may not make. Everything else it could do before still works: reading, cleaning up
+// its own saved searches, marking a thread read, finishing or cancelling a payment that is already in flight, and
+// deleting the account itself.
+const BLOCKED_WHEN_SUSPENDED = new Set(['role', 'team-add', 'team-remove', 'message-send', 'search-save']);
 
 module.exports = wrap(async (req, res) => {
   if (!db.configured()) throw httpErr(503, 'database not configured');
@@ -66,6 +72,7 @@ module.exports = wrap(async (req, res) => {
 
   if (req.method === 'POST') {
     const action = String((req.body || {}).action || '');
+    if (BLOCKED_WHEN_SUSPENDED.has(action)) requireActive(user);
     if (action === 'role') return res.json(await setRole(db, user, req.body || {}));
     if (action === 'delete-account') return res.json(await deleteAccount(db, user, req.body || {}));
     if (action === 'team-add' || action === 'team-remove') return res.json(await team(db, user, req.body || {}));
@@ -82,6 +89,8 @@ module.exports = wrap(async (req, res) => {
     if (action === 'admin-payment-refunded') return res.json(await paymentRefunded(db, user, req.body || {}));
     if (action === 'admin-company-verify') return res.json(await verify(db, user, req.body || {}));
     if (action === 'admin-company-unverify') return res.json(await unverify(db, user, req.body || {}));
+    if (action === 'admin-user-suspend') return res.json(await suspendUser(db, user, req.body || {}));
+    if (action === 'admin-user-unsuspend') return res.json(await unsuspendUser(db, user, req.body || {}));
     throw httpErr(400, 'unknown action');
   }
 

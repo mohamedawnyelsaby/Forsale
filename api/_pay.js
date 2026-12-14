@@ -2,6 +2,7 @@
 const { piFetch, piKey } = require('./_pi');
 const db = require('./_db');
 const { enc } = require('./_util');
+const { isSuspended } = require('./_auth');
 
 // A paid reservation locks the listing for this many days (SPEC B T1). One number, named, in one place.
 const RESERVATION_DAYS = Number(process.env.RESERVATION_DAYS) > 0 ? Number(process.env.RESERVATION_DAYS) : 7;
@@ -83,6 +84,9 @@ async function applyEffects(led, txid) {
   } else if (led.kind === 'reservation') {
     if (!led.listing_ref) return unapplied(led, 'this payment has no listing attached to it');
     if (String(led.listing_ref).startsWith('sample:')) return unapplied(led, 'sample listings are not real properties, so no reservation can exist for this payment');
+    // A suspended buyer's reservation does not land. Pi has the money, so the payment is left 'unapplied' with the
+    // reason: it appears in the console next to the refunds owed, which is where a human settles it.
+    if (await isSuspended(led.uid)) return unapplied(led, 'account suspended');
     await db.rest('POST', 'profiles', { body: { pi_uid: led.uid }, prefer: 'resolution=ignore-duplicates' });
     // One statement, one transaction: the listing only leaves 'active' if it still is active, and the reservation
     // is inserted in the same breath. Two payments racing for the same home cannot both win, and a crash cannot

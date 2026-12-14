@@ -1,5 +1,5 @@
 const db = require('./_db');
-const { requireUser, optionalUser } = require('./_auth');
+const { requireUser, optionalUser, requireActive, isSuspended } = require('./_auth');
 const { wrap, httpErr, enc, UUID } = require('./_util');
 const { canManage, companyOf, isMember, NOT_DEMO, DEMO_UIDS } = require('./_own');
 const F = require('./_fields');
@@ -101,6 +101,8 @@ module.exports = wrap(async (req, res) => {
       const { page } = require('./_og');
       let row = null;
       if (id && UUID.test(String(id))) row = (await F.rows(db, `id=eq.${id}`))[0] || null;
+      // a suspended seller's listing is not advertised, even as a preview card: the same rule as the list below
+      if (row && String(row.status) === 'active' && await isSuspended(row.owner_uid)) row = null;
       const html = page(req, row);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
@@ -118,6 +120,8 @@ module.exports = wrap(async (req, res) => {
       const member = u && r.company_uid ? await isMember(db, r.company_uid, u.uid) : false;
       const mine = canManage(u, r, member);
       if ((r.status !== 'active' || DEMO_UIDS.includes(String(r.owner_uid))) && !mine) throw httpErr(404, 'not found');
+      // defense in depth: even if a suspended seller's listing still says 'active', it is not on offer
+      if (r.status === 'active' && !mine && await isSuspended(r.owner_uid)) throw httpErr(404, 'not found');
       return res.json(pub(r, mine));
     }
     // Search, filters and keyset pagination live in api/_search.js: a search needs row-value comparisons and a
@@ -129,6 +133,8 @@ module.exports = wrap(async (req, res) => {
   }
 
   const user = await requireUser(req);
+  // A suspended account can still read everything it could read before, and can still see why; it cannot publish.
+  if (req.method === 'POST' || req.method === 'PATCH' || req.method === 'DELETE') requireActive(user);
 
   if (req.method === 'POST') {
     const o = clean(req.body || {}, user.uid, false);

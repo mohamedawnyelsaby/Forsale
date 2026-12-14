@@ -1,5 +1,5 @@
 const db = require('./_db');
-const { requireUser } = require('./_auth');
+const { requireUser, requireActive } = require('./_auth');
 const { wrap, httpErr, enc, UUID } = require('./_util');
 
 const REASONS = ['spam', 'scam', 'wrong_info', 'offensive', 'other'];
@@ -15,6 +15,7 @@ module.exports = wrap(async (req, res) => {
   if (req.method !== 'POST') throw httpErr(405, 'POST only');
   if (!db.configured()) return res.status(503).json({ error: 'database not configured', configured: false });
   const user = await requireUser(req), b = req.body || {};
+  requireActive(user);   // a suspended account cannot report anyone
   if (!UUID.test(String(b.listing_id))) throw httpErr(400, 'invalid listing');
   if (!REASONS.includes(b.reason)) throw httpErr(400, 'invalid reason');
   const note = String(b.note || '').replace(/\s+/g, ' ').trim().slice(0, 500);

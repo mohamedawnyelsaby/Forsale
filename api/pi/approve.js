@@ -1,7 +1,7 @@
 const { piFetch, validId, piKey } = require('../_pi');
 const { LISTINGS, LISTING_FEE, cfg } = require('../_data');
 const { piPayment, isDemoPayment } = require('../_pay');
-const { requireUser } = require('../_auth');
+const { requireUser, isSuspended } = require('../_auth');
 const db = require('../_db');
 const { wrap, httpErr, enc, UUID } = require('../_util');
 
@@ -50,6 +50,9 @@ module.exports = wrap(async (req, res) => {
     kind = 'listing_fee'; ref = l.id;
   } else if (m.type === 'reserve') {
     if (amount !== cfg().reserve_pi) throw bad();
+    // Refused here, before Pi's approve call, so the buyer sees it in the payment sheet and no Pi moves. Paying for
+    // a listing is still allowed below: that money is already owed, and refusing it would strand it.
+    if (await isSuspended(uid)) throw httpErr(403, 'your account is suspended, so this reservation cannot be made');
     // Sample listings are illustrations, never real inventory: no payment may ever be taken for one.
     if (/^\d+$/.test(lid) && LISTINGS.some(l => String(l.id) === lid)) throw httpErr(400, SAMPLE);
     if (!UUID.test(lid)) throw httpErr(400, 'invalid listing');

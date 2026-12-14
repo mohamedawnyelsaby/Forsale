@@ -1,5 +1,5 @@
 const db = require('./_db');
-const { requireUser } = require('./_auth');
+const { requireUser, requireActive } = require('./_auth');
 const { wrap, httpErr, enc } = require('./_util');
 const crypto = require('crypto');
 const { limit } = require('./_limit');
@@ -49,6 +49,7 @@ module.exports = wrap(async (req, res) => {
   if (!db.configured()) throw httpErr(503, 'database not configured');
   if (req.method !== 'POST') throw httpErr(405, 'POST only');
   const user = await requireUser(req);
+  requireActive(user);   // a suspended account cannot upload photos
   if (!/^[\w-]{6,80}$/.test(user.uid)) throw httpErr(400, 'invalid user');
   if (!(await limit('photo:' + user.uid, UPLOADS_PER_HOUR, 3600))) throw httpErr(429, 'too many uploads, try again later');
   const buf = await readBody(req);

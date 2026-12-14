@@ -288,6 +288,53 @@ async function paymentRefunded(db, user, b) {
   });
   return { payment: { pi_payment_id: id, status: 'refunded', refund_txid: rawTx || null } };
 }
+/* Suspension: an account that may read but not write.
+   The three columns are one decision, so they are written together and cleared together. Suspending hides the
+   account's active listings in the same transaction - the count goes into the audit note, because "how much did this
+   decision change" is part of what a decision record is for - and leaves reservations, payments and company
+   memberships alone: those carry other people's money and other people's work, and an admin decision about one
+   account must not quietly cancel them. Unsuspending restores the ability to write and nothing else: the listings
+   the suspension hid stay hidden until their owner shows them again, which is a decision the owner makes. */
+async function setSuspended(db, admin, b, suspend) {
+  await requireAdmin(db, admin);
+  const uid = String(b.uid || '');
+  if (!/^[\w.-]{3,80}$/.test(uid)) throw httpErr(400, 'invalid uid');
+  if (DEMO_UIDS.includes(uid)) throw httpErr(400, 'a demo account cannot be suspended');
+  if (uid === admin.uid) throw httpErr(400, 'you cannot suspend your own account');
+  const why = note(b.note);
+  const p = (await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=pi_uid,username,role,suspended_at` }))[0];
+  if (!p) throw httpErr(404, 'no such account');
+  if (p.role === 'admin') throw httpErr(400, 'an admin account cannot be suspended here');
+  if (suspend && p.suspended_at) throw httpErr(409, 'that account is already suspended');
+  if (!suspend && !p.suspended_at) throw httpErr(409, 'that account is not suspended');
+
+  return db.tx(async t => {
+    let hidden = 0;
+    if (suspend) {
+      const upd = await t.rest('PATCH', 'listings', {
+        query: `owner_uid=eq.${enc(uid)}&status=eq.active`,
+        body: { status: 'hidden', updated_at: new Date().toISOString() },
+        prefer: 'return=representation'
+      });
+      hidden = Array.isArray(upd) ? upd.length : 0;
+    }
+    const done = await t.rest('PATCH', 'profiles', {
+      query: `pi_uid=eq.${enc(uid)}`,
+      body: suspend
+        ? { suspended_at: new Date().toISOString(), suspended_by: admin.uid, suspended_note: why }
+        : { suspended_at: null, suspended_by: null, suspended_note: null },
+      prefer: 'return=representation'
+    });
+    if (!done || !done.length) throw httpErr(404, 'no such account');
+    await auditIn(t, admin.uid, suspend ? 'user-suspend' : 'user-unsuspend', uid,
+      (suspend && hidden ? `${why} · ${hidden} active listing(s) hidden` : why).slice(0, 500));
+    return { uid, suspended: suspend, hidden };
+  });
+}
+
+const suspendUser = (db, user, b) => setSuspended(db, user, b, true);
+const unsuspendUser = (db, user, b) => setSuspended(db, user, b, false);
+
 // what=admin-funnel: a daily table of counts, and nothing else. No uid_hash, no listing id and no per-person row
 // leaves this function: the owner sees how many of each thing happened on each day, never who did it.
 async function funnel(db, user) {
@@ -305,5 +352,5 @@ async function funnel(db, user) {
 
 module.exports = { funnel,
   adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded,
-  verify, unverify, requireAdmin, setVerified, NOTE_MIN, NOTE_MAX
+  verify, unverify, suspendUser, unsuspendUser, requireAdmin, setVerified, setSuspended, NOTE_MIN, NOTE_MAX
 };

@@ -7,9 +7,13 @@ const { ROLES } = require('./_own');
 
 // The listing shape every dashboard reads. Kept here because the company and seller views share it.
 const FIELDS = 'id,owner_uid,posted_by,company_uid,title,city,type,price_pi,beds,baths,area,description,amenities,photos,status,created_at,owner:profiles(username)';
-const PROFILE = 'pi_uid,username,role,account_role,company_name,created_at';
+const PROFILE = 'pi_uid,username,role,account_role,company_name,created_at,suspended_at';
+const PROFILE_SAFE = 'pi_uid,username,role,account_role,company_name,created_at';
 
-const profileOf = (db, uid) => db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=${PROFILE}` }).then(r => r[0] || null);
+// suspended_at arrives with a migration: a database without it still answers, without the suspension flag
+const profileOf = (db, uid) => db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=${PROFILE}` })
+  .catch(() => db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=${PROFILE_SAFE}` }))
+  .then(r => r[0] || null);
 const pubProfile = p => ({ uid: p.pi_uid, username: p.username || '', role: p.account_role || null, company_name: p.company_name || null });
 
 async function meView(db, user) {
@@ -37,7 +41,12 @@ async function meView(db, user) {
     };
   }
   // admin is the platform role (profiles.role), not the person's own choice of buyer/seller/company
-  return { profile: pubProfile(p), admin: p.role === 'admin', company, memberships };
+  return {
+    profile: pubProfile(p), admin: p.role === 'admin', company, memberships,
+    // a boolean and nothing more: the account is told it is suspended, never by whom or why in this view. The reason
+    // is in the audit log, and the person can ask through the support contact on the banner.
+    suspended: Boolean(p.suspended_at)
+  };
 }
 
 // Two companies may not carry the same name. Compared the way a person reads it: case and runs of spaces
