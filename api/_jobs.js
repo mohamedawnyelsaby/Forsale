@@ -4,30 +4,55 @@
 // moment: every job asks "what is true now?" and fixes it. Each is also safe to run twice, and safe to run while
 // a request is doing the same thing.
 const { enc } = require('./_util');
-const { refundDue, applyEffects, piPayment } = require('./_pay');
+const log = require('./_log');
+const { applyEffects, piPayment } = require('./_pay');
 
 const BATCH = 200;
 
 // A paid reservation whose week is up: the buyer is owed their Pi back, and the home is available again.
-// The update is conditional on the status it expects, so two runners cannot both resolve the same reservation.
+// One statement per reservation: the reservation expires, the listing goes back on the market and the payment is
+// marked owed, together or not at all. A failure is logged with the reservation id and counted, never swallowed.
+const EXPIRED_NOTE = 'the reservation expired without an answer from the seller';
 async function expireReservations(db, { limit = BATCH } = {}) {
   const now = new Date().toISOString();
   const rows = await db.rest('GET', 'reservations', {
     query: `status=eq.paid&expires_at=lt.${enc(now)}&select=id,listing_id,payment_id&limit=${limit}`
-  }).catch(() => []);
-  let expired = 0;
+  }).catch(e => {
+    log.error('job', { job: 'expire', error: String(e.message || e).slice(0, 160) });
+    return [];
+  });
+  let expired = 0, failed = 0;
   for (const r of rows) {
-    const done = await db.rest('PATCH', 'reservations', {
-      query: `id=eq.${enc(r.id)}&status=eq.paid`,
-      body: { status: 'expired', resolved_at: now },
-      prefer: 'return=representation'
-    }).catch(() => []);
-    if (!Array.isArray(done) || !done.length) continue;   // another runner got there first
-    await db.rest('PATCH', 'listings', { query: `id=eq.${enc(r.listing_id)}&status=eq.reserved`, body: { status: 'active', updated_at: now } }).catch(() => {});
-    await refundDue(db, { pi_payment_id: r.payment_id }, 'the reservation expired without an answer from the seller', { from: ['completed', 'approved', 'unapplied'] }).catch(() => {});
-    expired++;
+    try {
+      const out = await db.raw(
+        `with expired as (
+           update reservations set status = 'expired', resolved_at = $2
+            where id = $1 and status = 'paid'
+              and exists (select 1 from listings where id = $3 and status = 'reserved')
+            returning id
+         ), freed as (
+           update listings set status = 'active', updated_at = $2
+            where id = $3 and status = 'reserved' and exists (select 1 from expired)
+            returning id
+         ), owed as (
+           update payments set status = 'refund_due', note = $4, refund_note = $4
+            where pi_payment_id = $5 and status in ('completed','approved','unapplied')
+              and exists (select 1 from freed)
+            returning pi_payment_id
+         )
+         select (select id from expired) as reservation_id, (select id from freed) as listing_id,
+                (select pi_payment_id from owed) as payment_id`,
+        [r.id, now, r.listing_id, EXPIRED_NOTE, r.payment_id || null]
+      );
+      if (!out.length || !out[0].reservation_id) continue;   // another runner got there first
+      if (r.payment_id && !out[0].payment_id) log.error('job', { job: 'expire', reservation_id: r.id, reason: 'the refund could not be recorded' });
+      expired++;
+    } catch (e) {
+      failed++;
+      log.error('job', { job: 'expire', reservation_id: r.id, error: String(e.message || e).slice(0, 160) });
+    }
   }
-  return { expired };
+  return { expired, failed };
 }
 
 // Every payment Pi has already approved, checked against Pi's own record. The per-user reconcile in api/_pay.js
@@ -97,9 +122,10 @@ async function alertTelegram(summary, fetchFn) {
 
 // A webhook if one is configured, a log line otherwise. The body carries counts only, so nothing private can leak
 // through a URL someone later pastes into a chat. Telegram, when configured, is an extra sink with the same rule.
-async function alertUnapplied(db, { fetchFn = (typeof fetch === 'function' ? fetch : null) } = {}) {
-  const summary = await unappliedSummary(db);
-  const total = summary.unapplied + summary.refund_due;
+async function alertUnapplied(db, { fetchFn = (typeof fetch === 'function' ? fetch : null), failedReservations = 0 } = {}) {
+  const summary = { ...(await unappliedSummary(db)) };
+  if (failedReservations) summary.failed_reservations = failedReservations;
+  const total = summary.unapplied + summary.refund_due + failedReservations;
   if (!total) return { ...summary, alerted: false };
   const url = String(process.env.ALERT_WEBHOOK_URL || '').trim();
   let result;
@@ -128,7 +154,7 @@ async function alertUnapplied(db, { fetchFn = (typeof fetch === 'function' ? fet
 async function runDaily(db) {
   const expired = await expireReservations(db).catch(e => ({ error: String(e.message || e).slice(0, 120) }));
   const reconciled = await reconcileAll(db).catch(e => ({ error: String(e.message || e).slice(0, 120) }));
-  const alert = await alertUnapplied(db).catch(e => ({ error: String(e.message || e).slice(0, 120) }));
+  const alert = await alertUnapplied(db, { failedReservations: (expired && expired.failed) || 0 }).catch(e => ({ error: String(e.message || e).slice(0, 120) }));
   return { expired, reconciled, alert };
 }
 
