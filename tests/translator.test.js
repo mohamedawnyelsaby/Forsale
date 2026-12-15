@@ -153,3 +153,19 @@ test('validate() answers the same question as translate() without building a que
   assert.throws(() => validate('GET', 'payments', { query: 'created_at=between.1.2&select=id' }), /query not supported/);
   // the fake database calls this before answering, so a filter the app cannot send fails in the suite too
 });
+
+test('the shared fake database rejects a query the real translator rejects, with the translator\'s own answer', async () => {
+  // The single line that makes the fake faithful is the validate() call in tests/helpers/fake-db.js. The 16 December
+  // review deleted it and the whole suite still passed 480/480, which means the headline of the P0-1 fix could be
+  // removed silently. The fake has its own, different error for a filter it does not model, so the message here says
+  // which check answered: the translator's.
+  const { makeDb } = require('./helpers/fake-db.js');
+  const db = makeDb();
+  await assert.rejects(
+    () => db.rest('GET', 'listings', { query: 'status=like.active' }),
+    /query not supported: operator "like"/,
+    'the fake must reject what the translator rejects, and say so in the translator\'s words'
+  );
+  // and it still answers a query the app really sends, so this is a gate and not a wall
+  assert.deepEqual(await db.rest('GET', 'listings', { query: 'status=eq.active' }), []);
+});
