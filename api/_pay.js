@@ -139,8 +139,15 @@ async function applyEffects(led, txid) {
 
   // The statement changed nothing. Why decides what this is: success (someone else got there first), a payment that
   // must not be touched again, or an effect that genuinely could not land.
-  const cur = (await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&select=pi_payment_id,status,note` })
-    .catch(e => { log.warn('pay', { payment_id: led.pi_payment_id, what: 'status re-read failed', error: String(e.message || e).slice(0, 120) }); return []; }))[0];
+  // An unreadable row is not an answer. If either read below fails we stop and leave the payment alone: the
+  // reconciler retries, and nothing is refunded or relabelled on a guess.
+  let cur = null, unread = null;
+  try {
+    cur = (await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&select=pi_payment_id,status,note` }))[0];
+  } catch (e) {
+    unread = 'the payment could not be read back';
+    log.warn('pay', { payment_id: led.pi_payment_id, what: 'status re-read failed', error: String(e.message || e).slice(0, 120) });
+  }
   if (cur && cur.status === 'completed') return { applied: true };   // idempotent: a retry, a race, or reconcile
   if (cur && ['refund_due', 'refunded', 'cancelled'].includes(String(cur.status))) {
     return { applied: false, reason: cur.note || `this payment is ${cur.status}` };
@@ -149,8 +156,13 @@ async function applyEffects(led, txid) {
     // A reservation row with this payment id means the effect DID land, whatever the ledger says. This is the state
     // the atomic statement prevents from now on, and the one case that must never be called a refund: the money
     // bought the home. Finish the row instead of refunding it.
-    const mine = await db.rest('GET', 'reservations', { query: `payment_id=eq.${enc(led.pi_payment_id)}&select=id` })
-      .catch(e => { log.warn('pay', { payment_id: led.pi_payment_id, what: 'reservation lookup failed', error: String(e.message || e).slice(0, 120) }); return []; });
+    let mine = [];
+    try {
+      mine = await db.rest('GET', 'reservations', { query: `payment_id=eq.${enc(led.pi_payment_id)}&select=id` });
+    } catch (e) {
+      unread = 'the reservation could not be looked up';
+      log.warn('pay', { payment_id: led.pi_payment_id, what: 'reservation lookup failed', error: String(e.message || e).slice(0, 120) });
+    }
     if (mine.length) {
       const fixed = await db.raw(
         `update payments set status = 'completed', txid = coalesce($2, txid), completed_at = $3, note = null
@@ -162,8 +174,12 @@ async function applyEffects(led, txid) {
       return { applied: false, reason: 'the reservation exists but this payment could not be marked completed' };
     }
     // Pi has the money and the home went to someone else: the owner owes this person Pi.
+    // A failed lookup is not proof the reservation is missing: refusing to refund on an unread is the only safe
+    // direction, because the alternative tells a human to send Pi back for a home the buyer actually holds.
+    if (unread) return { applied: false, reason: unread + ', so nothing was refunded or relabelled; the reconciler will retry' };
     return refundDue(db, led, 'the listing was no longer available when this payment landed, so the reservation could not be recorded');
   }
+  if (unread) return { applied: false, reason: unread + ', so nothing was refunded or relabelled; the reconciler will retry' };
   return unapplied(led, 'the listing was no longer waiting for payment, so it could not be published');
 }
 

@@ -311,3 +311,32 @@ test('the admin retry applies the effect once and records the decision', async (
   assert.equal(audit.target, 'pay-atomic-1');
   assert.match(audit.note, /scope fix/);
 });
+
+test('a payment whose own row and reservation cannot be read is left alone, never relabelled refund_due', async () => {
+  // The bug this exists for: a failed payments re-read returned [], then a failed reservation lookup returned [], and
+  // the function concluded the home was gone and told a human to refund Pi for a reservation the buyer actually holds.
+  // An unread is not an answer: the payment stays approved and the reconciler tries again.
+  const db = makeDb();
+  db.tables.profiles.push({ pi_uid: BUYER, username: 'buyer', suspended_at: null });
+  db.tables.listings.push({ id: LID, owner_uid: SELLER, status: 'active', title: 'x', city: 'Cairo', price_pi: 5 });
+  db.tables.payments.push({ pi_payment_id: 'pay-unread', uid: BUYER, kind: 'reservation', listing_ref: LID, amount: 5, status: 'approved' });
+  db.tables.reservations.push({ id: 'res-1', listing_id: LID, buyer_uid: BUYER, payment_id: 'pay-unread', status: 'paid' });
+
+  const blind = {
+    ...db,
+    raw: async () => [],   // the atomic statement lands nothing, so the code has to decide why
+    rest: async (method, table, opts) => {
+      const q = String((opts && opts.query) || '');
+      if (method === 'GET' && table === 'payments' && /select=pi_payment_id,status,note/.test(q)) throw new Error('payments unreadable');
+      if (method === 'GET' && table === 'reservations' && /payment_id=eq\./.test(q)) throw new Error('reservations unreadable');
+      return db.rest(method, table, opts);
+    }
+  };
+  const { pay } = load(blind);
+
+  const out = await pay.applyEffects(db.tables.payments[0], 'tx-unread');
+  assert.equal(out.applied, false);
+  assert.match(String(out.reason), /could not be read back|could not be looked up/, JSON.stringify(out));
+  assert.equal(db.tables.payments[0].status, 'approved', 'nothing was relabelled');
+  assert.notEqual(db.tables.payments[0].status, 'refund_due', 'and no human was told to send Pi back');
+});
