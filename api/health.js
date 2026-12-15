@@ -88,6 +88,13 @@ module.exports = async (req, res) => {
     catch (e) { out.invariants = { error: 'unavailable' }; }
   }
 
+  // The heartbeat: when each job last finished. A cron that stopped running is the failure mode nothing else here
+  // can show, and it looks exactly like a quiet day. available:false means the table is not there yet, not a fault.
+  if (db.configured()) {
+    try { out.jobs = await require('./_jobs').jobHealth(db); }
+    catch (e) { out.jobs = { available: false }; }
+  }
+
   if (req.query && req.query.test) {
     if (Date.now() - lastTest < 8000) return res.status(429).json({ ...out, test: 'Please wait a few seconds and retry.' });
     lastTest = Date.now();

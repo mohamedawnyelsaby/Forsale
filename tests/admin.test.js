@@ -328,10 +328,15 @@ test('the overview counts in the database, and every number is labelled', async 
   assert.deepEqual(b.per_day, [{ day: '2026-12-14', accounts: 2, listings: 1 }], 'the daily rows carry their labels');
 
   // counted by the database: every query groups and counts, none of them reads rows to count them here.
-  // Thirteen now: the overview's six, plus the seven money invariants it reports alongside them (B3), which are
-  // counts and a few ids, never a read.
-  assert.equal(db.rawCalls.length, 13, 'six counts for the window and seven for the invariants');
-  for (const c of db.rawCalls) assert.match(c.text, /group by|count\(\*\)/i, 'a count is not a read: ' + c.text.slice(0, 60));
+  // Thirteen counts: the overview's six, plus the seven money invariants it reports alongside them (B3), which are
+  // counts and a few ids, never a read. The job heartbeat (P0-3) is the one other read, and it is checked below as
+  // exactly what it is: one statement, one row per job, nothing counted in JavaScript.
+  const counts = db.rawCalls.filter(c => !/from job_runs/.test(c.text));
+  assert.equal(counts.length, 13, 'six counts for the window and seven for the invariants');
+  for (const c of counts) assert.match(c.text, /group by|count\(\*\)/i, 'a count is not a read: ' + c.text.slice(0, 60));
+  const beats = db.rawCalls.filter(c => /from job_runs/.test(c.text));
+  assert.equal(beats.length, 1, 'the heartbeat is one read, not one per job');
+  assert.match(beats[0].text, /^select job, last_ok_at, last_error, last_error_at, last_count from job_runs$/, 'and it selects the heartbeat columns only');
   const wide = db.calls.filter(c => c.method === 'GET' && /limit=500/.test(c.query || ''));
   assert.equal(wide.length, 0, 'nothing reads five hundred rows to count them in JavaScript');
 });

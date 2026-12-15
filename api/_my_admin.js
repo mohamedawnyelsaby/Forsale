@@ -251,6 +251,8 @@ async function adminOverview(db, user) {
   ]);
   // The same six invariants the health output reports, so the owner sees a broken money state where he works.
   const invariants = await require('./_jobs').checkInvariants(db).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return null; });
+  // And the same heartbeat: which job last finished, and whether one has gone quiet for more than a day and a half.
+  const jobs = await require('./_jobs').jobHealth(db).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return null; });
   const newAccounts = byDay(accounts), newListings = byDay(listings);
   const days = [...new Set([...Object.keys(newAccounts), ...Object.keys(newListings)])].sort();
   const paymentsByStatus = byStatus(payments), reservationsByStatus = byStatus(reservations);
@@ -263,6 +265,7 @@ async function adminOverview(db, user) {
     flagged_open: total(flagged),
     refunds_due: total(owed),
     invariants: invariants ? { ok: invariants.ok, total: invariants.total, checks: invariants.checks } : null,
+    jobs: jobs || null,
     totals: {
       accounts: Object.values(newAccounts).reduce((a, b) => a + b, 0),
       listings: Object.values(newListings).reduce((a, b) => a + b, 0),

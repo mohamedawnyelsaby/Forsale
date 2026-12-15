@@ -428,3 +428,15 @@ create index if not exists profiles_suspended on profiles (suspended_at) where s
 -- When the refund was sent, so the buyer's own page can say "refund sent" with a date rather than only that a
 -- refund is owed. Set by the same audited action that marks the payment refunded.
 alter table payments add column if not exists refunded_at timestamptz;
+
+-- A heartbeat per job. Vercel's Hobby cron runs once a day and a stopped cron looks exactly like a quiet one from
+-- outside, so each run writes when it last finished, how much it handled, and the error of the last run that failed.
+-- Additive and idempotent: a database without this table still runs every job, and /api/health says the heartbeat is
+-- unavailable rather than pretending the jobs are fine.
+create table if not exists job_runs (
+  job           text primary key,
+  last_ok_at    timestamptz,
+  last_error    text,
+  last_error_at timestamptz,
+  last_count    int
+);

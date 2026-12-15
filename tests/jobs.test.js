@@ -37,7 +37,25 @@ function fake(seed = {}) {
   };
   // reconcileAll drives the real applyEffects, which writes one statement through db.raw
   const model = require('./helpers/pay-statements')(tables);
-  const raw = async (sql, params) => { const out = await model(sql, params); return out === undefined ? [] : out; };
+  // job_runs is modelled here too, as an upsert on `job`: the heartbeat is one row per job that the job itself writes.
+  const raw = async (sql, params = []) => {
+    const q = String(sql).trim();
+    if (/job_runs/.test(q)) {
+      const runs = tables.job_runs || (tables.job_runs = []);
+      if (/^insert into job_runs/i.test(q)) {
+        const [job, last_ok_at, last_error, last_error_at, last_count] = params;
+        let row = runs.find(r => String(r.job) === String(job));
+        if (!row) { row = { job, last_ok_at: null, last_error: null, last_error_at: null, last_count: null }; runs.push(row); }
+        if (last_ok_at) row.last_ok_at = last_ok_at;
+        row.last_error = last_error; row.last_error_at = last_error_at;
+        if (last_count != null) row.last_count = last_count;
+        return [];
+      }
+      if (/^select .* from job_runs/i.test(q)) return runs.map(r => ({ ...r }));
+    }
+    const out = await model(sql, params);
+    return out === undefined ? [] : out;
+  };
   return { configured: () => true, rest, calls, tables, raw };
 }
 
@@ -207,4 +225,85 @@ test('invariants say unavailable rather than "all clear" when a check cannot run
   assert.equal(out.ok, false, 'we could not ask is not the money is fine');
   assert.ok(out.unavailable >= 1);
   assert.equal(out.total, 0);
+});
+
+test('each job leaves a heartbeat, and a job that never ran says so', async () => {
+  clear();
+  const db = fake();
+  const { jobs } = load(db);
+
+  const before = await jobs.jobHealth(db);
+  assert.equal(before.available, true);
+  assert.deepEqual(before.never_ran, ['expire', 'reconcile', 'invariants', 'alert'], 'a job with no row has never run, and that is said rather than implied');
+  assert.deepEqual(before.stale, ['expire', 'reconcile', 'invariants', 'alert'], 'never having run is stale too');
+
+  await jobs.runDaily(db);
+
+  const after = await jobs.jobHealth(db);
+  assert.deepEqual(after.never_ran, []);
+  assert.deepEqual(after.stale, [], 'all four ran just now');
+  for (const name of ['expire', 'reconcile', 'invariants', 'alert']) {
+    assert.ok(after.jobs[name].last_ok_at, name + ' recorded when it last finished');
+    assert.equal(after.jobs[name].last_error, null, name + ' has no error to report');
+  }
+});
+
+test('a heartbeat older than 36 hours is stale, because the cron is daily', async () => {
+  clear();
+  const old = new Date(Date.now() - 40 * 3600e3).toISOString();
+  const db = fake({ job_runs: [{ job: 'expire', last_ok_at: old, last_error: null, last_error_at: null, last_count: 3 }] });
+  const { jobs } = load(db);
+  const out = await jobs.jobHealth(db);
+
+  assert.equal(out.jobs.expire.last_count, 3, 'the count from that run is shown');
+  assert.equal(out.jobs.expire.stale, true);
+  assert.ok(out.stale.includes('expire'));
+  assert.ok(out.stale.includes('reconcile'), 'and a job with no row at all is stale by definition');
+  assert.equal(out.jobs.reconcile.never_ran, true);
+});
+
+test('a failed run is recorded as an error, not as a success', async () => {
+  clear();
+  const db = fake();
+  const { jobs } = load(db);
+  const down = { ...db, rest: async (method, table, opts) => {
+    if (method === 'GET') throw new Error('the database is not answering');
+    return db.rest(method, table, opts);
+  } };
+  await jobs.runDaily(down);
+
+  const out = await jobs.jobHealth(db);
+  assert.ok(out.jobs.expire.last_error, 'the failure is on the row');
+  assert.equal(out.jobs.expire.last_ok_at, null, 'and it is not counted as a clean run');
+  assert.equal(out.jobs.expire.stale, true);
+});
+
+test('without the job_runs table the jobs still run and the heartbeat says unavailable', async () => {
+  clear();
+  const db = fake();
+  const noTable = { ...db, raw: async (sql, params) => {
+    if (/job_runs/.test(String(sql))) throw new Error('relation "job_runs" does not exist');
+    return db.raw(sql, params);
+  } };
+  const { jobs } = load(db);
+
+  const beat = await jobs.jobHealth(noTable);
+  assert.equal(beat.available, false, 'the heartbeat is unavailable, not all clear');
+  assert.deepEqual(beat.jobs, {});
+
+  const out = await jobs.runDaily(noTable);
+  assert.equal(out.heartbeats.expire.recorded, false);
+  assert.equal(out.heartbeats.expire.reason, 'job_runs not writable');
+  assert.ok(out.invariants, 'the run itself still happened');
+});
+
+test('the key-protected health output carries the heartbeat', async () => {
+  clear(); process.env.HEALTH_KEY = 'health-key-1234';
+  const db = fake();
+  const { health } = load(db);
+  const r = await get(health, { key: 'health-key-1234' });
+  assert.equal(r.c, 200);
+  assert.ok(r.body.jobs, 'jobs is reported');
+  assert.equal(r.body.jobs.available, true);
+  clear();
 });

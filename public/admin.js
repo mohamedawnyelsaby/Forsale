@@ -73,6 +73,20 @@ function auditQuery(cursor){
 // Re-render the open tab: from the cache, or from the server when an action invalidated it.
 async function admRefresh(){const el=$('adm');if(!el||!admTab)return;el.innerHTML=admShell(admTab);await renderAdm(admTab)}
 
+// The jobs' heartbeat: when each one last finished. A cron that stopped running is invisible in every other number
+// on this page, so it is stated in one line per job: last run, and the error when the last run failed.
+function jobBlock(j){
+ const head=`<h3 class="serif" style="font-size:20px;margin:24px 0 10px">${esc(T('ovJobs'))}</h3>`;
+ if(!j||!j.available) return head+`<p class="note">${esc(T('admNoCounts'))}</p>`;
+ const rows=Object.entries(j.jobs||{}).map(([name,v])=>{
+  const when=v.never_ran?T('ovJobNever'):T('ovJobOk')+' '+day(v.last_ok_at)+(v.last_count!=null?' · '+v.last_count:'');
+  const flag=v.stale&&!v.never_ran?' · '+T('ovJobStale'):'';
+  const err=v.last_error?' · '+T('ovJobError')+': '+v.last_error:'';
+  return `<div class="mrow"><div class="av">${v.stale?'⚠':'✓'}</div><div style="flex:1"><b>${esc(name)}</b><small>${esc(when+flag+err)}</small></div></div>`;
+ }).join('');
+ return head+(rows||`<p class="note">${esc(T('admNothing'))}</p>`);
+}
+
 const ADM_RENDER={
  // Activity: labelled counts, counted by the database. The window is stated, every number has a name, and the row of
  // "a + b + c" that meant nothing is gone.
@@ -89,6 +103,7 @@ const ADM_RENDER={
    +`<div class="mrow"><div class="av">🔖</div><div style="flex:1"><b>${esc(T('ovReservations'))}</b><small>${chips(d.reservations_by_status)}</small></div></div>`
    +stat('!',T('ovFlagged'),d.flagged_open||0)
    +stat('↩',T('ovRefunds'),d.refunds_due||0)
+   +jobBlock(d.jobs)
    +`<h3 class="serif" style="font-size:20px;margin:24px 0 10px">${esc(T('ovPerDay'))}</h3>`+(dayRows||`<p class="note">${esc(T('admNothing'))}</p>`);
  },
  reports(d){

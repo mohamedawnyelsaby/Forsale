@@ -252,16 +252,106 @@ async function alertUnapplied(db, { fetchFn = (typeof fetch === 'function' ? fet
   return result;
 }
 
+/* ---------- heartbeats ----------
+   A cron that stopped, a job that has never run and a job that ran an hour ago look identical from outside. Each run
+   now leaves a row in job_runs: when it last finished cleanly, how much it handled, and the error of the last run
+   that failed. The table arrives with a migration, so a database without it still runs every job - the write is
+   best effort, logged at debug, and /api/health reports the heartbeat as unavailable instead of guessing.
+*/
+const JOBS = ['expire', 'reconcile', 'invariants', 'alert'];
+const STALE_MS = 36 * 3600e3;   // the cron is daily: a day and a half of silence is a stopped job, not a quiet one
+
+// Never a uid, a key or a txid: an error message is scrubbed the same way a log line is.
+const why = e => log.clean(String((e && e.message) || e || '').slice(0, 300)) || null;
+
+async function recordRun(db, job, { ok = true, count = null, error = null } = {}) {
+  if (!JOBS.includes(String(job))) return { recorded: false, reason: 'unknown job' };
+  if (!db || typeof db.raw !== 'function') return { recorded: false, reason: 'no database' };
+  const now = new Date().toISOString();
+  try {
+    await db.raw(
+      `insert into job_runs (job, last_ok_at, last_error, last_error_at, last_count)
+       values ($1, $2, $3, $4, $5)
+       on conflict (job) do update set
+         last_ok_at    = coalesce(excluded.last_ok_at, job_runs.last_ok_at),
+         last_error    = excluded.last_error,
+         last_error_at = excluded.last_error_at,
+         last_count    = coalesce(excluded.last_count, job_runs.last_count)`,
+      [String(job), ok ? now : null, ok ? null : (error ? why({ message: error }) : 'failed'),
+        ok ? null : now, count == null ? null : Number(count)]
+    );
+    return { recorded: true };
+  } catch (e) {
+    log.debug('job_runs_unavailable', { job, error: why(e) });
+    return { recorded: false, reason: 'job_runs not writable' };
+  }
+}
+
+// What the health output and the console show: per job, when it last finished, how stale that is, and whether it has
+// ever run at all. `available:false` means the heartbeat table is not there yet - not that the jobs are broken.
+async function jobHealth(db, { now = Date.now(), staleMs = STALE_MS } = {}) {
+  let rows;
+  try {
+    rows = await db.raw('select job, last_ok_at, last_error, last_error_at, last_count from job_runs');
+  } catch (e) {
+    log.debug('job_runs_unavailable', { what: 'read', error: why(e) });
+    return { available: false, stale: [], never_ran: [], jobs: {} };
+  }
+  const by = new Map((Array.isArray(rows) ? rows : []).map(r => [String(r.job), r]));
+  const jobs = {}, stale = [], neverRan = [];
+  for (const name of JOBS) {
+    const r = by.get(name);
+    const lastOk = r && r.last_ok_at ? String(r.last_ok_at) : null;
+    const age = lastOk ? now - new Date(lastOk).getTime() : null;
+    const isStale = age == null ? true : age > staleMs;
+    if (isStale) stale.push(name);
+    if (!r) neverRan.push(name);
+    jobs[name] = {
+      last_ok_at: lastOk,
+      last_count: r && r.last_count != null ? Number(r.last_count) : null,
+      last_error: (r && r.last_error) || null,
+      last_error_at: (r && r.last_error_at) || null,
+      stale: isStale,
+      never_ran: !r
+    };
+  }
+  return { available: true, stale, never_ran: neverRan, jobs };
+}
+
 // The daily run: safe to call twice, safe to call while a user is doing the same thing, and never unbounded.
 async function runDaily(db) {
-  const expired = await expireReservations(db).catch(e => ({ error: String(e.message || e).slice(0, 120) }));
-  const reconciled = await reconcileAll(db).catch(e => ({ error: String(e.message || e).slice(0, 120) }));
-  const invariants = await checkInvariants(db).catch(e => ({ error: String(e.message || e).slice(0, 120) }));
+  const expired = await expireReservations(db).catch(e => ({ error: why(e) }));
+  const reconciled = await reconcileAll(db).catch(e => ({ error: why(e) }));
+  const invariants = await checkInvariants(db).catch(e => ({ error: why(e) }));
   const alert = await alertUnapplied(db, {
     failedReservations: (expired && expired.failed) || 0,
     invariants
-  }).catch(e => ({ error: String(e.message || e).slice(0, 120) }));
-  return { expired, reconciled, invariants, alert };
+  }).catch(e => ({ error: why(e) }));
+  // The heartbeat is written from the result, so "the job ran and found nothing" and "the job could not run" are two
+  // different rows rather than the same silence. A violation is not a job failure: the job ran, the money is wrong.
+  const heartbeats = {
+    expire: await recordRun(db, 'expire', {
+      ok: !expired.error && expired.ok !== false,
+      count: expired.expired || 0,
+      error: expired.error || (expired.ok === false ? 'the reservations could not be read' : null)
+    }),
+    reconcile: await recordRun(db, 'reconcile', {
+      ok: !reconciled.error && reconciled.ok !== false,
+      count: reconciled.checked || 0,
+      error: reconciled.error || (reconciled.ok === false ? 'a payment could not be checked' : null)
+    }),
+    invariants: await recordRun(db, 'invariants', {
+      ok: !invariants.error && !(invariants.unavailable > 0),
+      count: invariants.total || 0,
+      error: invariants.error || (invariants.unavailable ? 'a check could not run' : null)
+    }),
+    alert: await recordRun(db, 'alert', {
+      ok: !alert.error,
+      count: (alert.unapplied || 0) + (alert.refund_due || 0),
+      error: alert.error || null
+    })
+  };
+  return { expired, reconciled, invariants, alert, heartbeats };
 }
 
 // The lazy runner used by /api/my: at most once a minute per instance, so a busy dashboard does not become a
@@ -270,7 +360,15 @@ let lastRun = 0;
 async function runLazy(db) {
   if (Date.now() - lastRun < 60e3) return { skipped: true };
   lastRun = Date.now();
-  return expireReservations(db);
+  const out = await expireReservations(db);
+  // The lazy path is the same job, so it leaves the same heartbeat: a quiet cron with a busy site is still evidence
+  // that expiry is running.
+  await recordRun(db, 'expire', {
+    ok: !(out && out.ok === false),
+    count: (out && out.expired) || 0,
+    error: out && out.ok === false ? 'the reservations could not be read' : null
+  });
+  return out;
 }
 
-module.exports = { expireReservations, runLazy, reconcileAll, unappliedSummary, alertUnapplied, alertTelegram, runDaily, checkInvariants, BATCH };
+module.exports = { expireReservations, runLazy, reconcileAll, unappliedSummary, alertUnapplied, alertTelegram, runDaily, checkInvariants, recordRun, jobHealth, JOBS, STALE_MS, BATCH };

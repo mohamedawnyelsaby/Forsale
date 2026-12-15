@@ -18,7 +18,8 @@ const FEATURES = {
   ai_cache: { from: 'information_schema.tables', where: "table_name = 'ai_cache'" },
   saved_searches: { from: 'information_schema.tables', where: "table_name = 'saved_searches'" },
   events: { from: 'information_schema.tables', where: "table_name = 'events'" },
-  rate_hits: { from: 'information_schema.tables', where: "table_name = 'rate_hits'" }
+  rate_hits: { from: 'information_schema.tables', where: "table_name = 'rate_hits'" },
+  job_runs: { from: 'information_schema.tables', where: "table_name = 'job_runs'" }
 };
 
 const sql = () => 'select ' + Object.entries(FEATURES)
