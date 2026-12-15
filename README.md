@@ -93,6 +93,17 @@ Marwan's model calls are counted twice: per day across the platform (`AI_DAILY_C
 
 Both are listed in `.env.example` with the same defaults, and `tests/env-docs.test.js` fails the build if any variable read by `api/` or `scripts/` is missing from that file.
 
+## The first load has a budget
+
+`public/index.html` is what every visitor downloads before anything appears, so its size is a test:
+`tests/budget.test.js` fails if it gzips past **84,000 bytes** (it was 81,222 on 16 December 2026, after the owner
+console moved to `public/admin.js`). The budget is deliberately a little above the measured size: enough room for a
+feature, not enough to hide a habit.
+
+If you genuinely need more room, raise `MAX_INDEX_GZIP` in that file and say here why, with the new measured size and
+the date. Moving code out of the page - into `public/admin.js`, or anywhere loaded on demand - is almost always the
+better answer. Do not raise it to make a red test green without that sentence.
+
 ## Tests
 
 `npm install && npm test` runs the whole suite in one invocation: 292 tests, about 30 seconds wall on the development box (measured 14 December 2026). `npm run db:check` runs the same query shapes against a real database and cleans up after itself; it needs `DATABASE_URL` in the environment.
