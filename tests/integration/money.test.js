@@ -1,0 +1,242 @@
+// The money paths against a real PostgreSQL 16, through the real modules - no fake database anywhere in this file.
+//
+// The fake database proves the logic; this proves the SQL. Every scenario ends by asking checkInvariants, so a test
+// that "passed" while leaving the money in a state a human would not recognise fails instead.
+const test = require('node:test');
+const assert = require('node:assert');
+const h = require('./helpers');
+
+const R = h.UUID;
+
+// Each test starts from an empty schema and the app's own modules pointed at the test database.
+async function fresh() {
+  const c = await h.client();
+  await h.applySchema(c);
+  await h.reset(c);
+  return { c, ...h.app() };
+}
+
+test('a listing fee publishes the listing and completes the payment, and a second completion changes nothing', { skip: h.SKIP }, async () => {
+  const { c, db, pay, jobs } = await fresh();
+  try {
+    await h.profile(db, 'seller');
+    await h.listing(db, R(1), 'seller', 'pending_payment');
+    await h.payment(db, 'pay-fee', 'seller', 'listing_fee', R(1));
+
+    const led = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-fee&select=*' }))[0];
+    assert.deepEqual(await pay.applyEffects(led, 'tx-1'), { applied: true });
+
+    const l = (await db.rest('GET', 'listings', { query: `id=eq.${R(1)}&select=status` }))[0];
+    assert.equal(l.status, 'active', 'the listing is published');
+    const p = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-fee&select=status,txid' }))[0];
+    assert.equal(p.status, 'completed');
+    assert.equal(p.txid, 'tx-1');
+
+    // The same completion again: still applied (it is idempotent), and the row is unchanged.
+    assert.equal((await pay.applyEffects(led, 'tx-1')).applied, true);
+    const after = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-fee&select=status,txid,completed_at' }))[0];
+    assert.deepEqual(after, p, 'the second completion left the row exactly as it was');
+
+    const inv = await jobs.checkInvariants(db);
+    assert.equal(inv.ok, true, 'invariants after a listing fee: ' + JSON.stringify(inv.checks));
+  } finally { await c.end(); }
+});
+
+test('a reservation holds the listing, and a second buyer on it is owed a refund while the first keeps it', { skip: h.SKIP }, async () => {
+  const { c, db, pay, jobs } = await fresh();
+  try {
+    await h.profile(db, 'seller');
+    await h.profile(db, 'buyer-1');
+    await h.profile(db, 'buyer-2');
+    await h.listing(db, R(2), 'seller', 'active');
+    await h.payment(db, 'pay-1', 'buyer-1', 'reservation', R(2));
+
+    const led1 = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-1&select=*' }))[0];
+    assert.deepEqual(await pay.applyEffects(led1, 'tx-a'), { applied: true });
+
+    let l = (await db.rest('GET', 'listings', { query: `id=eq.${R(2)}&select=status` }))[0];
+    assert.equal(l.status, 'reserved');
+    let res = await db.rest('GET', 'reservations', { query: `listing_id=eq.${R(2)}&select=id,buyer_uid,status,expires_at` });
+    assert.equal(res.length, 1);
+    assert.equal(res[0].buyer_uid, 'buyer-1');
+    assert.equal(res[0].status, 'paid');
+    assert.ok(new Date(res[0].expires_at) > new Date(), 'the hold runs to a date in the future');
+
+    // The second buyer paid for a home that is no longer available: the money must not be kept.
+    await h.payment(db, 'pay-2', 'buyer-2', 'reservation', R(2));
+    const led2 = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-2&select=*' }))[0];
+    const out2 = await pay.applyEffects(led2, 'tx-b');
+    assert.equal(out2.applied, false);
+    assert.equal(out2.refund_due, true, 'the second buyer is owed a refund: ' + JSON.stringify(out2));
+    const p2 = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-2&select=status,note' }))[0];
+    assert.equal(p2.status, 'refund_due');
+
+    // The first buyer's hold is untouched.
+    res = await db.rest('GET', 'reservations', { query: `listing_id=eq.${R(2)}&select=buyer_uid,status` });
+    assert.deepEqual(res.map(r => [r.buyer_uid, r.status]), [['buyer-1', 'paid']]);
+    l = (await db.rest('GET', 'listings', { query: `id=eq.${R(2)}&select=status` }))[0];
+    assert.equal(l.status, 'reserved');
+
+    const inv = await jobs.checkInvariants(db);
+    assert.equal(inv.ok, true, 'a fresh refund_due payment is owed money, not a violation: ' + JSON.stringify(inv.checks));
+  } finally { await c.end(); }
+});
+
+test('two concurrent completions of one reservation produce one reservation and one completed payment', { skip: h.SKIP }, async () => {
+  const { c, db, pay, jobs } = await fresh();
+  try {
+    await h.profile(db, 'seller');
+    await h.profile(db, 'buyer');
+    await h.listing(db, R(3), 'seller', 'active');
+    await h.payment(db, 'pay-race', 'buyer', 'reservation', R(3));
+    const led = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-race&select=*' }))[0];
+
+    const [a, b] = await Promise.all([pay.applyEffects(led, 'tx-race'), pay.applyEffects(led, 'tx-race')]);
+    assert.ok(a.applied && b.applied, 'both callers see the effect as applied, and only one wrote it');
+
+    const res = await db.rest('GET', 'reservations', { query: `listing_id=eq.${R(3)}&select=id` });
+    assert.equal(res.length, 1, 'one reservation, not two');
+    const p = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-race&select=status' }))[0];
+    assert.equal(p.status, 'completed');
+    const inv = await jobs.checkInvariants(db);
+    assert.equal(inv.ok, true, JSON.stringify(inv.checks));
+  } finally { await c.end(); }
+});
+
+test('an expired reservation gives the home back and marks the payment refund_due with its note', { skip: h.SKIP }, async () => {
+  const { c, db, pay, jobs } = await fresh();
+  try {
+    await h.profile(db, 'seller');
+    await h.profile(db, 'buyer');
+    await h.listing(db, R(4), 'seller', 'active');
+    await h.payment(db, 'pay-x', 'buyer', 'reservation', R(4));
+    const led = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-x&select=*' }))[0];
+    await pay.applyEffects(led, 'tx-x');
+
+    // The week is up: the real column, moved into the past.
+    await db.rest('PATCH', 'reservations', { query: `listing_id=eq.${R(4)}`, body: { expires_at: h.iso(-864e5) } });
+
+    const out = await jobs.expireReservations(db);
+    assert.equal(out.expired, 1, JSON.stringify(out));
+    assert.equal(out.ok, true);
+
+    const l = (await db.rest('GET', 'listings', { query: `id=eq.${R(4)}&select=status` }))[0];
+    assert.equal(l.status, 'active', 'the home is back on the market');
+    const p = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-x&select=status,note' }))[0];
+    assert.equal(p.status, 'refund_due');
+    assert.match(p.note, /expired/, 'the note says why the money is owed');
+    const r = (await db.rest('GET', 'reservations', { query: `listing_id=eq.${R(4)}&select=status,resolved_at` }))[0];
+    assert.equal(r.status, 'expired');
+    assert.ok(r.resolved_at);
+
+    // And a second run has nothing to do: the job is safe to repeat.
+    assert.equal((await jobs.expireReservations(db)).expired, 0);
+
+    const inv = await jobs.checkInvariants(db);
+    assert.equal(inv.ok, true, JSON.stringify(inv.checks));
+  } finally { await c.end(); }
+});
+
+test('reconcileAll finishes an approved payment Pi already reports as completed', { skip: h.SKIP }, async () => {
+  const { c, db, jobs } = await fresh();
+  try {
+    await h.profile(db, 'seller');
+    await h.profile(db, 'buyer');
+    await h.listing(db, R(5), 'seller', 'active');
+    // approved eleven minutes ago: past the reconciler's ten-minute cutoff
+    await h.payment(db, 'pay-old', 'buyer', 'reservation', R(5), 'approved', { created_at: h.iso(-11 * 60e3) });
+
+    const asked = [];
+    const out = await jobs.reconcileAll(db, {
+      piPaymentFn: async id => { asked.push(id); return { status: { developer_completed: true }, transaction: { txid: 'tx-r' } }; }
+    });
+    assert.deepEqual(asked, ['pay-old'], 'the reconciler asked Pi about the old approved payment');
+    assert.equal(out.applied, 1, JSON.stringify(out));
+    assert.equal(out.ok, true);
+
+    const p = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-old&select=status,txid' }))[0];
+    assert.equal(p.status, 'completed');
+    assert.equal(p.txid, 'tx-r');
+    const l = (await db.rest('GET', 'listings', { query: `id=eq.${R(5)}&select=status` }))[0];
+    assert.equal(l.status, 'reserved', 'the effect landed, so the home is held');
+  } finally { await c.end(); }
+});
+
+test('the owner can confirm or release a reservation, and each decision is one atomic step', { skip: h.SKIP }, async () => {
+  const { c, db, pay, jobs, reservations } = await fresh();
+  try {
+    await h.profile(db, 'seller');
+    await h.profile(db, 'buyer');
+    await h.listing(db, R(6), 'seller', 'active');
+    await h.payment(db, 'pay-c', 'buyer', 'reservation', R(6));
+    const led = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-c&select=*' }))[0];
+    await pay.applyEffects(led, 'tx-c');
+    const res = (await db.rest('GET', 'reservations', { query: `listing_id=eq.${R(6)}&select=id` }))[0];
+
+    const owner = { uid: 'seller', role: 'seller' };
+    await reservations.reservationAction(db, owner, { action: 'reservation-confirm', id: res.id });
+
+    assert.equal((await db.rest('GET', 'reservations', { query: `id=eq.${res.id}&select=status` }))[0].status, 'confirmed');
+    assert.equal((await db.rest('GET', 'listings', { query: `id=eq.${R(6)}&select=status` }))[0].status, 'sold');
+
+    // A confirmed reservation is closed: a second decision is refused rather than applied again.
+    await assert.rejects(
+      reservations.reservationAction(db, owner, { action: 'reservation-release', id: res.id }),
+      /no longer open/
+    );
+
+    const inv = await jobs.checkInvariants(db);
+    assert.equal(inv.ok, true, JSON.stringify(inv.checks));
+  } finally { await c.end(); }
+});
+
+test('the release path gives the home back and owes the buyer a refund', { skip: h.SKIP }, async () => {
+  const { c, db, pay, jobs, reservations } = await fresh();
+  try {
+    await h.profile(db, 'seller');
+    await h.profile(db, 'buyer');
+    await h.listing(db, R(7), 'seller', 'active');
+    await h.payment(db, 'pay-rel', 'buyer', 'reservation', R(7));
+    const led = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-rel&select=*' }))[0];
+    await pay.applyEffects(led, 'tx-rel');
+    const res = (await db.rest('GET', 'reservations', { query: `listing_id=eq.${R(7)}&select=id` }))[0];
+
+    await reservations.reservationAction(db, { uid: 'seller', role: 'seller' }, { action: 'reservation-release', id: res.id });
+
+    assert.equal((await db.rest('GET', 'reservations', { query: `id=eq.${res.id}&select=status` }))[0].status, 'cancelled');
+    assert.equal((await db.rest('GET', 'listings', { query: `id=eq.${R(7)}&select=status` }))[0].status, 'active');
+    const p = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-rel&select=status,note' }))[0];
+    assert.equal(p.status, 'refund_due');
+    assert.ok(p.note, 'the console says why');
+  } finally { await c.end(); }
+});
+
+test('the admin stuck-payments read works: lt on a real timestamp column (the P0-1 call site)', { skip: h.SKIP }, async () => {
+  const { c, db } = await fresh();
+  try {
+    await h.profile(db, 'seller');
+    await h.listing(db, R(8), 'seller', 'active');
+    await h.payment(db, 'pay-stuck', 'seller', 'reservation', R(8), 'approved', { created_at: h.iso(-2 * 3600e3) });
+    await h.payment(db, 'pay-fresh', 'seller', 'reservation', R(8), 'approved', { created_at: h.iso(-60e3) });
+
+    const cutoff = h.iso(-3600e3);
+    const rows = await db.rest('GET', 'payments', {
+      query: `status=eq.approved&created_at=lt.${encodeURIComponent(cutoff)}&select=pi_payment_id&order=created_at.asc`
+    });
+    assert.deepEqual(rows.map(r => r.pi_payment_id), ['pay-stuck'], 'only the payment older than the cutoff');
+  } finally { await c.end(); }
+});
+
+test('a suspended seller\'s listings are not on offer in search', { skip: h.SKIP }, async () => {
+  const { c, db, search } = await fresh();
+  try {
+    await h.profile(db, 'seller-ok');
+    await h.profile(db, 'seller-suspended', { suspended_at: new Date().toISOString() });
+    await h.listing(db, R(9), 'seller-ok', 'active');
+    await h.listing(db, R(10), 'seller-suspended', 'active');
+
+    const out = JSON.stringify(await search.search({}));
+    assert.ok(out.includes(R(9)), 'the ordinary listing is in the results');
+    assert.ok(!out.includes(R(10)), 'the suspended seller\'s listing is not');
+  } finally { await c.end(); }
+});

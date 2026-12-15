@@ -15,7 +15,8 @@
     "eval:ai": "node scripts/eval-ai.js",
     "smoke:prod": "node scripts/smoke-prod.js",
     "admin:make": "node scripts/make-admin.js",
-    "check:mainnet": "node scripts/check-mainnet.js"
+    "check:mainnet": "node scripts/check-mainnet.js",
+    "test:integration": "node --test --test-force-exit tests/integration/*.test.js"
   },
   "engines": {
     "node": "26.x"

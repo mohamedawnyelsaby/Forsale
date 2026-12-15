@@ -36,3 +36,27 @@ test('dependabot watches both npm and the actions, weekly, grouped', () => {
   assert.match(yml, /interval: weekly/);
   assert.match(yml, /groups:/);
 });
+
+test('the real-database job runs against a postgres service container, never a real environment', () => {
+  const yml = read('.github/workflows/ci.yml');
+  assert.match(yml, /integration:/);
+  assert.match(yml, /image: postgres:16/);
+  assert.match(yml, /TEST_DATABASE_URL: postgresql:\/\/postgres:postgres@127\.0\.0\.1:5432\/forsale_test/);
+  assert.match(yml, /run: npm run test:integration/);
+  // the service container is the only database the job may use
+  assert.equal((yml.match(/TEST_DATABASE_URL/g) || []).length, 1, 'one database URL, set from the service container');
+  assert.doesNotMatch(yml, /neon\.tech/, 'the integration job must not point at a hosted database');
+  assert.doesNotMatch(yml, /^\s+DATABASE_URL:/m, 'the app URL is never set from CI: the tests use TEST_DATABASE_URL only');
+});
+
+test('the integration suite exists and is skipped, not failed, without a database', () => {
+  const fs = require('fs');
+  const dir = path.join(root, 'tests', 'integration');
+  const files = fs.readdirSync(dir).filter(f => f.endsWith('.test.js'));
+  assert.ok(files.length >= 2, 'expected the schema and money suites, found ' + files.join(', '));
+  const helpers = fs.readFileSync(path.join(dir, 'helpers.js'), 'utf8');
+  assert.match(helpers, /TEST_DATABASE_URL is not set/, 'a skipped run has to say what is missing');
+  const pkg = JSON.parse(read('package.json'));
+  assert.match(pkg.scripts['test:integration'], /tests\/integration\/\*\.test\.js/);
+  assert.doesNotMatch(pkg.scripts.test, /integration/, 'plain npm test stays green without a database');
+});
