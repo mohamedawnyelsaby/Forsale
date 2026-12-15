@@ -222,12 +222,20 @@ async function alertTelegram(summary, fetchFn) {
 
 // A webhook if one is configured, a log line otherwise. The body carries counts only, so nothing private can leak
 // through a URL someone later pastes into a chat. Telegram, when configured, is an extra sink with the same rule.
-async function alertUnapplied(db, { fetchFn = (typeof fetch === 'function' ? fetch : null), failedReservations = 0, invariants = null } = {}) {
+async function alertUnapplied(db, {
+  fetchFn = (typeof fetch === 'function' ? fetch : null), failedReservations = 0, invariants = null,
+  failedPayments = 0, unavailableChecks = 0
+} = {}) {
   const summary = { ...(await unappliedSummary(db)) };
   if (failedReservations) summary.failed_reservations = failedReservations;
+  // A payment the reconciler could not check, and a check that could not run, are both work nobody has done. They
+  // used to stop at the job's return value, which no one reads: a total outage raised no alert at all.
+  if (failedPayments) summary.failed_payments = failedPayments;
+  if (unavailableChecks) summary.unavailable_checks = unavailableChecks;
   // A broken invariant is worth a human's attention even when no money is sitting unapplied.
   if (invariants && invariants.total) summary.violations = invariants.total;
-  const total = summary.unapplied + summary.refund_due + failedReservations + (summary.violations || 0);
+  const total = summary.unapplied + summary.refund_due + failedReservations + failedPayments + unavailableChecks
+    + (summary.violations || 0);
   if (!total) return { ...summary, alerted: false };
   const url = String(process.env.ALERT_WEBHOOK_URL || '').trim();
   let result;
@@ -325,6 +333,8 @@ async function runDaily(db) {
   const invariants = await checkInvariants(db).catch(e => ({ error: why(e) }));
   const alert = await alertUnapplied(db, {
     failedReservations: (expired && expired.failed) || 0,
+    failedPayments: (reconciled && reconciled.failed) || 0,
+    unavailableChecks: (invariants && invariants.unavailable) || 0,
     invariants
   }).catch(e => ({ error: why(e) }));
   // The heartbeat is written from the result, so "the job ran and found nothing" and "the job could not run" are two
@@ -351,7 +361,13 @@ async function runDaily(db) {
       error: alert.error || null
     })
   };
-  return { expired, reconciled, invariants, alert, heartbeats };
+  // ok is the whole run's answer, not each job's: a total outage used to leave the endpoint reporting ok:true because
+  // nothing computed this. A violation is not a failure of the run - the run happened and found something.
+  const ok = !expired.error && expired.ok !== false
+    && !reconciled.error && reconciled.ok !== false
+    && !invariants.error && !(invariants.unavailable > 0)
+    && !alert.error;
+  return { ok, expired, reconciled, invariants, alert, heartbeats };
 }
 
 // The lazy runner used by /api/my: at most once a minute per instance, so a busy dashboard does not become a

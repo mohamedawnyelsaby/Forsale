@@ -31,7 +31,10 @@ module.exports = async (req, res) => {
     const given = String((req.headers || {}).authorization || '').replace(/^Bearer\s+/i, '');
     if (!same(given, cronSecret)) return res.status(401).json({ error: 'unauthorized' });
     const { runDaily } = require('./_jobs');
-    return res.json({ ok: true, ...(await runDaily(db)) });
+    const run = await runDaily(db);
+    // The endpoint reports what the run found, not a hard-coded success: a cron that could not read the database must
+    // not answer 200 {"ok":true}. 503 is what a scheduler reads as "this run did not work".
+    return res.status(run.ok === false ? 503 : 200).json({ ...run });
   }
 
   const key = process.env.HEALTH_KEY;

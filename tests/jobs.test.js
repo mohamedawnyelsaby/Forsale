@@ -307,3 +307,51 @@ test('the key-protected health output carries the heartbeat', async () => {
   assert.equal(r.body.jobs.available, true);
   clear();
 });
+
+test('a run where every job fails raises an alert and the daily endpoint does not report ok', async () => {
+  // The bug this exists for: runDaily's ok:false flags stopped at the job's return value. health.js answered
+  // {"ok":true,...} on a total outage, and the alert summed only unapplied + refund_due + failedReservations +
+  // violations, so a refused payments read and seven failed invariant statements raised nothing at all.
+  clear();
+  const sent = [];
+  process.env.ALERT_WEBHOOK_URL = 'https://alerts.test/hook';
+  const db = fake();
+  const down = { ...db,
+    rest: async (method, table, opts) => {
+      if (method === 'GET' && table === 'payments') throw new Error('the database is not answering');
+      return db.rest(method, table, opts);
+    },
+    raw: async () => { throw new Error('the database is not answering'); }
+  };
+  const { jobs } = load(down);
+
+  const run = await jobs.runDaily(down);
+  assert.equal(run.ok, false, 'the run says it failed');
+  assert.equal(run.reconciled.ok, false);
+  assert.ok(run.invariants.unavailable >= 1, 'every invariant check that could not run is counted');
+
+  const alerted = await jobs.alertUnapplied(down, {
+    fetchFn: async (url, opts) => { sent.push(JSON.parse(opts.body)); return { ok: true, status: 200 }; },
+    failedReservations: run.expired.failed || 0,
+    failedPayments: run.reconciled.failed || 0,
+    unavailableChecks: run.invariants.unavailable || 0,
+    invariants: run.invariants
+  });
+  assert.equal(alerted.alerted, true, 'the alert went out: ' + JSON.stringify(alerted));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].failed_payments, 1, 'the payment the reconciler could not check is in the alert');
+  assert.ok(sent[0].unavailable_checks >= 1, 'and so are the checks that could not run');
+  clear();
+});
+
+test('the daily route answers 503, not 200 ok:true, when the run could not work', async () => {
+  clear(); process.env.CRON_SECRET = 'cron-secret-99';
+  const db = fake();
+  const down = { ...db, rest: async () => { throw new Error('the database is not answering'); }, raw: async () => { throw new Error('down'); } };
+  const { health } = load(down);
+  const r = await get(health, { job: 'daily' }, { authorization: 'Bearer cron-secret-99' });
+
+  assert.equal(r.c, 503, 'a run that failed is not reported as success: ' + JSON.stringify(r.body));
+  assert.notEqual(r.body.ok, true);
+  clear();
+});
