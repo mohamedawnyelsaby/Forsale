@@ -91,7 +91,18 @@ async function deleteAccount(db, user, body) {
 // Everything the caller's own account holds, and nothing about anyone else. Photos are links, not bytes.
 async function exportData(db, user) {
   const uid = String(user.uid);
-  const one = async (table, query) => db.rest('GET', table, { query }).catch(e => { log.warn('read_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }); return []; });
+  // A section that could not be read is a section the export does not contain, and saying so is the difference
+  // between a partial answer and a false one: an export that silently omits half your account reads as complete.
+  const missing = [];
+  const one = async (table, query) => {
+    try {
+      return await db.rest('GET', table, { query });
+    } catch (e) {
+      log.warn('read_failed', { where: '_my_privacy', what: 'export', table, error: String((e && e.message) || e).slice(0, 120) });
+      missing.push(table);
+      return [];
+    }
+  };
   const [profile, listings, reservations, payments, memberships, messages] = await Promise.all([
     one('profiles', `pi_uid=eq.${enc(uid)}&select=*`),
     one('listings', `owner_uid=eq.${enc(uid)}&select=*&order=created_at.desc&limit=500`),
@@ -104,7 +115,11 @@ async function exportData(db, user) {
     exported_at: new Date().toISOString(),
     account: profile[0] || null,
     listings, reservations, payments, memberships, messages,
-    note: 'This is everything tied to your own account. Payment records are kept after deletion as a financial record, without your name.'
+    complete: missing.length === 0,
+    missing,
+    note: missing.length
+      ? 'This export is incomplete: ' + missing.join(', ') + ' could not be read, so those sections are empty here. Try again before relying on it.'
+      : 'This is everything tied to your own account. Payment records are kept after deletion as a financial record, without your name.'
   };
 }
 

@@ -212,3 +212,25 @@ test('a blocker read that fails refuses the deletion instead of deleting on an a
   assert.equal(me.username, 'mohamed', 'and its name is still there');
   assert.equal(db.tables.reservations[0].status, 'paid', 'the live reservation is still live');
 });
+
+test('an export that could not read a section says so instead of reading as complete', async () => {
+  // A partial export presented as complete is worse than an error: the person relies on it to know what the service
+  // holds about them, and half of it silently missing is a false answer.
+  const db = fake();
+  const down = { ...db, rest: async (method, table, opts) => {
+    if (method === 'GET' && table === 'messages') throw new Error('the database is not answering');
+    return db.rest(method, table, opts);
+  } };
+  const api = load(down);
+  const r = await call(api, { method: 'GET', query: { what: 'export' } });
+
+  assert.equal(r.c, 200);
+  assert.equal(r.body.complete, false, 'the export does not claim to be complete');
+  assert.deepEqual(r.body.missing, ['messages'], 'and it names the section that is missing');
+  assert.match(r.body.note, /incomplete/i);
+  assert.ok(Array.isArray(r.body.listings), 'the sections that could be read are still there');
+
+  const whole = await call(load(fake()), { method: 'GET', query: { what: 'export' } });
+  assert.equal(whole.body.complete, true, 'a full export says so');
+  assert.deepEqual(whole.body.missing, []);
+});
