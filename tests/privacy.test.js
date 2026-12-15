@@ -193,3 +193,22 @@ test('the buyer keeps a coherent record when the seller deletes', async () => {
   assert.equal(row.listing, null, 'instead of a card with no title');
   assert.equal(row.status, 'confirmed', 'and their own reservation record is untouched');
 });
+
+test('a blocker read that fails refuses the deletion instead of deleting on an answer we never got', async () => {
+  // The bug this exists for: blockers() logged a failed read and returned [], so all three gates read as "nothing
+  // holds this account" and the profile was tombstoned while a paid reservation was still live. A failed read must
+  // refuse - the reversible direction - and leave the account exactly as it was.
+  const db = fake({ reservations: [{ id: RID, listing_id: LID, buyer_uid: ME, payment_id: 'pay-1', status: 'paid' }] });
+  const down = { ...db, rest: async (method, table, opts) => {
+    if (method === 'GET' && (table === 'reservations' || table === 'payments')) throw new Error('the database is not answering');
+    return db.rest(method, table, opts);
+  } };
+  const api = load(down);
+  const r = await call(api, { body: { action: 'delete-account', confirm: 'mohamed' } });
+
+  assert.equal(r.c, 503, 'a deletion that cannot be checked is refused: ' + JSON.stringify(r.body));
+  const me = db.tables.profiles.find(p => p.pi_uid === ME);
+  assert.equal(me.deleted_at, null, 'the profile is untouched');
+  assert.equal(me.username, 'mohamed', 'and its name is still there');
+  assert.equal(db.tables.reservations[0].status, 'paid', 'the live reservation is still live');
+});

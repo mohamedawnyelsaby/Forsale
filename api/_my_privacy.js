@@ -17,17 +17,24 @@ const { profileOf } = require('./_my_account');
 
 const TOMBSTONE = '[deleted]';
 
+// A blocker read that fails must block, never pass. This decides whether an account may be deleted: an empty list
+// from a database that refused the query reads as "nothing holds this account", and the next line tombstones the
+// profile while a paid reservation is still live. So a failed read refuses the deletion - the one direction that is
+// reversible - and says so, instead of deleting on an answer we never got.
+async function mustRead(db, what, query) {
+  try {
+    return await db.rest('GET', what, { query });
+  } catch (e) {
+    log.error('read_failed', { where: '_my_privacy', what, error: String((e && e.message) || e).slice(0, 120) });
+    throw httpErr(503, 'could not check what this account still holds, so nothing was deleted: try again in a moment');
+  }
+}
+
 // A deletion cannot strand the other side's money: a live reservation or a payment still in flight blocks it.
 async function blockers(db, uid) {
-  const live = await db.rest('GET', 'reservations', {
-    query: `buyer_uid=eq.${enc(uid)}&status=in.(paid,confirmed)&select=id&limit=1`
-  }).catch(e => { log.warn('read_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }); return []; });
-  const owed = await db.rest('GET', 'payments', {
-    query: `uid=eq.${enc(uid)}&status=in.(approved,unapplied,refund_due)&select=pi_payment_id&limit=1`
-  }).catch(e => { log.warn('read_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }); return []; });
-  const owned = await db.rest('GET', 'reservations', {
-    query: `status=in.(paid,confirmed)&select=id,listing:listings!inner(owner_uid)&limit=50`
-  }).catch(e => { log.warn('read_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }); return []; });
+  const live = await mustRead(db, 'reservations', `buyer_uid=eq.${enc(uid)}&status=in.(paid,confirmed)&select=id&limit=1`);
+  const owed = await mustRead(db, 'payments', `uid=eq.${enc(uid)}&status=in.(approved,unapplied,refund_due)&select=pi_payment_id&limit=1`);
+  const owned = await mustRead(db, 'reservations', `status=in.(paid,confirmed)&select=id,listing:listings!inner(owner_uid)&limit=50`);
   const selling = (owned || []).filter(r => r && r.listing && String(r.listing.owner_uid) === String(uid));
   return { reservation: live.length > 0, payment: owed.length > 0, selling: selling.length > 0 };
 }
