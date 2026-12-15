@@ -17,8 +17,10 @@ module.exports = wrap(async (req, res) => {
   const demo = /^demo_/.test(String(paymentId));
   // `pay` is Pi's own record of this payment, and it is read outside the branch because the ownership check below
   // needs it. It used to be declared inside the else block, which made every real (non-demo) completion throw a
-  // ReferenceError and answer 500: the money moved, the effect was applied later by the reconciler, and the page the
-  // buyer was looking at said the server had failed. The demo branch has no Pi payment to read, so it stays null.
+  // ReferenceError and answer 500 after the buyer had signed: the page said the server had failed, and NOTHING
+  // applied the effect afterwards. reconcile() only touches payments whose Pi record already says
+  // developer_completed, and a handler that died before calling Pi's /complete never set that flag, so the payment
+  // sat at 'approved' until a person finished it from the console. The demo branch has no Pi payment, so it stays null.
   let pay = null;
   if (demo) {
     // preview demo: the ledger row written at approve time is the whole truth, and the effect is applied as usual
