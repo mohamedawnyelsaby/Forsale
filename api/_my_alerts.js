@@ -74,7 +74,11 @@ async function deleteSearch(db, user, body) {
   if (!UUID.test(id)) throw httpErr(400, 'invalid id');
   const rows = await db.rest('DELETE', 'saved_searches', {
     query: `id=eq.${id}&uid=eq.${enc(user.uid)}`, prefer: 'return=representation'
-  }).catch(e => { log.warn('write_failed', { where: '_my_alerts', error: String((e && e.message) || e).slice(0, 120) }); return []; });
+  }).catch(e => {
+    // A write that failed is not a row that is gone: 404 would tell the person their search does not exist.
+    log.error('write_failed', { where: '_my_alerts', error: String((e && e.message) || e).slice(0, 120) });
+    throw httpErr(503, 'could not delete that search just now: try again');
+  });
   if (!rows || !rows.length) throw httpErr(404, 'not found');
   return { ok: true, id };
 }
@@ -100,7 +104,10 @@ async function seen(db, user, body) {
     if (!UUID.test(id)) throw httpErr(400, 'invalid id');
     const rows = await db.rest('PATCH', 'saved_searches', {
       query: `id=eq.${id}&uid=eq.${enc(user.uid)}`, body: { last_seen_at: now }, prefer: 'return=representation'
-    }).catch(e => { log.warn('write_failed', { where: '_my_alerts', error: String((e && e.message) || e).slice(0, 120) }); return []; });
+    }).catch(e => {
+      log.error('write_failed', { where: '_my_alerts', error: String((e && e.message) || e).slice(0, 120) });
+      throw httpErr(503, 'could not mark that search as seen just now: try again');
+    });
     if (!rows || !rows.length) throw httpErr(404, 'not found');
     return { ok: true, id, last_seen_at: now };
   }

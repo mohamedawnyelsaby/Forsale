@@ -221,3 +221,22 @@ test('a city typed in lower case reads as a proper noun on screen, and is stored
   assert.match(html, /if\(f\.city\)parts\.push\(titleCase\(f\.city\)\)/);
   assert.match(html, /if\(q\)f\.city=q;/);
 });
+
+test('a write that failed is not reported as a missing search', async () => {
+  // 404 says "that search does not exist", which is a different fact from "the delete did not go through". A person
+  // whose delete failed was being told the search was already gone - and it was still there.
+  const db = fake({ saved_searches: [{ id: A, uid: ME, filters: { city: 'cairo' }, created_at: '2026-12-14T00:00:00Z' }] });
+  const down = { ...db, rest: async (method, table, opts) => {
+    if (method === 'DELETE' || method === 'PATCH') throw new Error('the database is not answering');
+    return db.rest(method, table, opts);
+  } };
+  const { deleteSearch, seen } = load(down);
+
+  await assert.rejects(() => deleteSearch(down, user(ME), { id: A }), e => e.status === 503, 'a failed delete is a 503');
+  await assert.rejects(() => seen(down, user(ME), { id: A }), e => e.status === 503, 'a failed mark-as-seen is a 503');
+  assert.equal(db.tables.saved_searches.length, 1, 'and the search is still there, as it really was');
+
+  // the healthy path still answers 404 for a search that really is not there
+  const ok = load(fake());
+  await assert.rejects(() => ok.deleteSearch(db, user(ME), { id: B }), e => e.status === 404);
+});
