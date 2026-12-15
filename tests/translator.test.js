@@ -1,7 +1,7 @@
 // The translator that turns the app's PostgREST-shaped queries into SQL. Every shape the routes issue is
 // covered here, plus the cases that must throw rather than guess.
 const test = require('node:test'), assert = require('node:assert/strict');
-const { translate } = require('../api/_pg');
+const { translate, validate } = require('../api/_pg');
 
 const sql = (m, t, o) => translate(m, t, o).text.replace(/\s+/g, ' ').trim();
 
@@ -126,4 +126,30 @@ test('DELETE can return the removed rows when asked, and refuses a body', () => 
   assert.match(t.text, /returning \*$/);
   assert.equal(t.rows, 'always');
   assert.throws(() => translate('DELETE', 'company_members', { query: 'company_uid=eq.c1', body: { a: 1 } }), /query not supported/);
+});
+
+test('GET: lt, lte and gt filters, including on a timestamp column', () => {
+  // The bug the 16 December review found: 'lt' was not implemented, and three call sites in the app use it -
+  // reservation expiry, the reconciler's cutoff, and the console's stuck-payments read. Every one of them threw
+  // "query not supported" at runtime, and two swallowed the error, so nobody saw it. These assertions are what
+  // would have failed.
+  const before = translate('GET', 'reservations', { query: 'status=eq.paid&expires_at=lt.2026-12-16T00:00:00Z&select=id' });
+  assert.equal(before.text.replace(/\s+/g, ' ').trim(),
+    'select t."id" from "reservations" t where t."status" = $1 and t."expires_at" < $2');
+  assert.deepEqual(before.values, ['paid', '2026-12-16T00:00:00Z'], 'the timestamp is a parameter, never inlined');
+
+  const at = translate('GET', 'payments', { query: 'created_at=lte.2026-12-16&select=id' });
+  assert.match(at.text, /t\."created_at" <= \$1/);
+
+  const after = translate('GET', 'payments', { query: 'created_at=gt.2026-12-16&select=id' });
+  assert.match(after.text, /t\."created_at" > \$1/);
+
+  // and the operator is not silently accepted on a shape it cannot build
+  assert.throws(() => translate('GET', 'payments', { query: 'created_at=lt&select=id' }), /query not supported/);
+});
+
+test('validate() answers the same question as translate() without building a query', () => {
+  assert.equal(validate('GET', 'payments', { query: 'created_at=lt.2026-12-16&select=id' }), true);
+  assert.throws(() => validate('GET', 'payments', { query: 'created_at=between.1.2&select=id' }), /query not supported/);
+  // the fake database calls this before answering, so a filter the app cannot send fails in the suite too
 });

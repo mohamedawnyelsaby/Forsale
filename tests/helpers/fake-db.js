@@ -6,6 +6,7 @@
 // everything, and a statement it does not recognise throws too, so a change to a query shows up as a failing test
 // instead of a silently empty result.
 const payStatements = require('./pay-statements');
+const { validate } = require('../../api/_pg.js');
 
 const nowIso = () => new Date().toISOString();
 
@@ -40,6 +41,9 @@ function makeDb(seed = {}) {
             : false);
 
   const rest = async (method, table, { query = '', body, prefer = '' } = {}) => {
+    // The real translator decides what is a valid query. Asking it first is what makes this fake faithful: a filter
+    // the app cannot actually send fails here too, instead of passing and hiding the bug.
+    validate(method, table, { query, body, prefer });
     calls.push({ method, table, query, body });
     const rows = tables[table] || (tables[table] = []);
     const { filters, limit } = parse(query);

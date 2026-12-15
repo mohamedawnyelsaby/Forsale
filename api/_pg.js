@@ -69,7 +69,13 @@ function where(filters, params) {
     const op = (negated ? 'not.' : '') + raw.slice(negated ? 4 : 0, dot), value = raw.slice(dot + 1);
     if (op === 'eq') { params.push(value); return `t.${q(col)} = $${params.length}`; }
     if (op === 'neq') { params.push(value); return `t.${q(col)} <> $${params.length}`; }
+    // The four comparisons PostgREST spells this way. 'lt' was missing, and three call sites in the app use it -
+    // reservation expiry, the reconciler's cutoff and the console's stuck-payments read - so those queries threw
+    // "query not supported" every time they ran, and two of them swallowed the error. Found by the 16 December review.
     if (op === 'gte') { params.push(value); return `t.${q(col)} >= $${params.length}`; }
+    if (op === 'gt') { params.push(value); return `t.${q(col)} > $${params.length}`; }
+    if (op === 'lte') { params.push(value); return `t.${q(col)} <= $${params.length}`; }
+    if (op === 'lt') { params.push(value); return `t.${q(col)} < $${params.length}`; }
     if (op === 'in' || op === 'not.in') {
       const m = /^\((.*)\)$/.exec(value);
       if (!m) fail(`in filter ${col}=${raw}`);
@@ -187,4 +193,12 @@ function translate(method, table, { query = '', body, prefer } = {}) {
   return fail(`method "${method}"`);
 }
 
-module.exports = { translate, PRIMARY_KEY, EMBEDS };
+// The same checks translate() makes, without building or running anything: a test double can call this first so
+// that a query the real translator rejects also fails in the suite. That is the class-level fix for the 'lt' bug -
+// the fake database used to accept filters the real one refused, which is why nothing caught three broken call sites.
+function validate(method, table, opts) {
+  translate(method, table, opts);
+  return true;
+}
+
+module.exports = { translate, validate, PRIMARY_KEY, EMBEDS };
