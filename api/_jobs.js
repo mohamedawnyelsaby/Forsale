@@ -124,12 +124,14 @@ async function checkInvariants(db, { sample = 10 } = {}) {
   const hourAgo = new Date(Date.now() - 3600e3).toISOString();
   // Each check is one statement: the database counts, and hands back at most `sample` ids to look at. Nothing here
   // reads rows to count them, and nothing here writes.
-  let unavailable = 0;
-  const q = (text, values = []) => db.raw(text, values)
+  // Each check is named as it runs, so a failure says WHICH check could not run. A bare count was not enough: the
+  // fourth check never ran on a real database (a uuid compared to text), and "unavailable: 1" did not say so.
+  const unavailable = [];
+  const q = (name, text, values = []) => db.raw(text, values)
     .then(r => (Array.isArray(r) && r[0]) || { n: null, ids: null })
     .catch(e => {
-      unavailable++;
-      log.error('invariants', { error: String(e.message || e).slice(0, 160) });
+      unavailable.push(name);
+      log.error('invariants', { check: name, error: String(e.message || e).slice(0, 160) });
       return { n: null, ids: null };
     });
   const slice = `[1:${Math.max(1, Math.min(50, sample))}]`;
@@ -137,29 +139,29 @@ async function checkInvariants(db, { sample = 10 } = {}) {
 
   const [reserved, openRes, noRow, pending, owed, approved, suspendedSelling] = await Promise.all([
     // 1. a home marked reserved must have exactly one paid reservation
-    q(`select count(*)::int as n, (array_agg(l.id))${slice} as ids from listings l
+    q('reserved_without_one_paid_reservation', `select count(*)::int as n, (array_agg(l.id))${slice} as ids from listings l
         where l.status = 'reserved'
           and (select count(*) from reservations r where r.listing_id = l.id and r.status = 'paid') <> 1`),
     // 2. a live reservation must be backed by a completed payment
-    q(`select count(*)::int as n, (array_agg(r.id))${slice} as ids from reservations r
+    q('open_reservation_payment_not_completed', `select count(*)::int as n, (array_agg(r.id))${slice} as ids from reservations r
         left join payments p on p.pi_payment_id = r.payment_id
         where r.status in ('paid','confirmed') and (p.status is null or p.status <> 'completed')`),
     // 3. a completed reservation payment must have its reservation row
-    q(`select count(*)::int as n, (array_agg(p.pi_payment_id))${slice} as ids from payments p
+    q('completed_reservation_without_reservation', `select count(*)::int as n, (array_agg(p.pi_payment_id))${slice} as ids from payments p
         where p.status = 'completed' and p.kind = 'reservation'
           and not exists (select 1 from reservations r where r.payment_id = p.pi_payment_id)`),
     // 4. a completed listing fee must have published the listing
-    q(`select count(*)::int as n, (array_agg(p.pi_payment_id))${slice} as ids from payments p
-        join listings l on l.id = p.listing_ref
+    q('completed_listing_fee_still_pending', `select count(*)::int as n, (array_agg(p.pi_payment_id))${slice} as ids from payments p
+        join listings l on l.id::text = p.listing_ref
         where p.status = 'completed' and p.kind = 'listing_fee' and l.status = 'pending_payment'`),
     // 5. money owed back must not sit for a week
-    q(`select count(*)::int as n, (array_agg(pi_payment_id))${slice} as ids from payments
+    q('refund_due_older_than_7d', `select count(*)::int as n, (array_agg(pi_payment_id))${slice} as ids from payments
         where status = 'refund_due' and created_at < $1`, [weekAgo]),
     // 6. an approved payment must not sit for an hour
-    q(`select count(*)::int as n, (array_agg(pi_payment_id))${slice} as ids from payments
+    q('approved_older_than_1h', `select count(*)::int as n, (array_agg(pi_payment_id))${slice} as ids from payments
         where status = 'approved' and created_at < $1`, [hourAgo]),
     // 7. a suspended account must not still be advertising homes
-    q(`select count(*)::int as n, (array_agg(p.pi_uid))${slice} as ids from profiles p
+    q('suspended_user_with_active_listings', `select count(*)::int as n, (array_agg(p.pi_uid))${slice} as ids from profiles p
         where p.suspended_at is not null
           and exists (select 1 from listings l where l.owner_uid = p.pi_uid and l.status in ('active','reserved'))`)
   ]);
@@ -175,7 +177,14 @@ async function checkInvariants(db, { sample = 10 } = {}) {
   };
   const total = Object.values(checks).reduce((n, c) => n + c.count, 0);
   // ok is false when a check could not run: 'we could not ask' is not 'the money is fine'.
-  return { ok: total === 0 && unavailable === 0, total, unavailable, checked_at: new Date().toISOString(), checks };
+  return {
+    ok: total === 0 && unavailable.length === 0,
+    total,
+    unavailable: unavailable.length,
+    unavailable_checks: unavailable,
+    checked_at: new Date().toISOString(),
+    checks
+  };
 }
 
 // How much money is sitting in a state a human has to deal with. Counts and an age, never a uid, a key or a txid.

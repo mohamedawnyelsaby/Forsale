@@ -355,3 +355,21 @@ test('the daily route answers 503, not 200 ok:true, when the run could not work'
   assert.notEqual(r.body.ok, true);
   clear();
 });
+
+test('a check that cannot run is named, not just counted', async () => {
+  // The bug this exists for: the fourth invariant joins listings.id (uuid) to payments.listing_ref (text), which
+  // PostgreSQL refuses to plan - "operator does not exist: uuid = text". Before P0-2 that was a quiet zero, after it
+  // it was an anonymous "unavailable: 1". A count that does not say which check failed is a bug report nobody can act
+  // on, so each failure is named now.
+  const db = fake();
+  const oneBroken = { ...db, raw: async (sql, params) => {
+    if (/listing_ref/.test(String(sql))) throw new Error('operator does not exist: uuid = text');
+    return db.raw(sql, params);
+  } };
+  const { jobs } = load(db);
+  const out = await jobs.checkInvariants(oneBroken);
+
+  assert.equal(out.ok, false, 'a check that could not run is not all clear');
+  assert.equal(out.unavailable, 1);
+  assert.deepEqual(out.unavailable_checks, ['completed_listing_fee_still_pending'], 'the failing check is named');
+});

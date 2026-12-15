@@ -50,7 +50,7 @@ function fake({ tables = {}, rawOverride = null } = {}) {
         && !t.reservations.some(r => r.payment_id === p.pi_payment_id));
       return [{ n: bad.length, ids: ids(bad.map(p => p.pi_payment_id)) }];
     }
-    if (/join listings l on l\.id = p\.listing_ref/.test(q)) {
+    if (/join listings l on l\.id::text = p\.listing_ref/.test(q)) {
       const bad = t.payments.filter(p => p.status === 'completed' && p.kind === 'listing_fee'
         && t.listings.some(l => l.id === p.listing_ref && l.status === 'pending_payment'));
       return [{ n: bad.length, ids: ids(bad.map(p => p.pi_payment_id)) }];
