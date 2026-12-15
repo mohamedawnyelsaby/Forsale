@@ -328,11 +328,11 @@ test('the overview counts in the database, and every number is labelled', async 
   assert.deepEqual(b.per_day, [{ day: '2026-12-14', accounts: 2, listings: 1 }], 'the daily rows carry their labels');
 
   // counted by the database: every query groups and counts, none of them reads rows to count them here.
-  // Thirteen counts: the overview's six, plus the seven money invariants it reports alongside them (B3), which are
-  // counts and a few ids, never a read. The job heartbeat (P0-3) is the one other read, and it is checked below as
-  // exactly what it is: one statement, one row per job, nothing counted in JavaScript.
+  // Fourteen counts: the overview's six, plus the eight money invariants it reports alongside them (B3, and P0-6's
+  // eighth), which are counts and a few ids, never a read. The job heartbeat (P0-3) is the one other read, and it is
+  // checked below as exactly what it is: one statement, one row per job, nothing counted in JavaScript.
   const counts = db.rawCalls.filter(c => !/from job_runs/.test(c.text));
-  assert.equal(counts.length, 13, 'six counts for the window and seven for the invariants');
+  assert.equal(counts.length, 14, 'six counts for the window and eight for the invariants');
   for (const c of counts) assert.match(c.text, /group by|count\(\*\)/i, 'a count is not a read: ' + c.text.slice(0, 60));
   const beats = db.rawCalls.filter(c => /from job_runs/.test(c.text));
   assert.equal(beats.length, 1, 'the heartbeat is one read, not one per job');

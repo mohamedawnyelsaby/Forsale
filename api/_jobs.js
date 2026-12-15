@@ -137,7 +137,7 @@ async function checkInvariants(db, { sample = 10 } = {}) {
   const slice = `[1:${Math.max(1, Math.min(50, sample))}]`;
   const check = r => ({ count: Number(r.n) || 0, ids: (r.ids || []).filter(Boolean) });
 
-  const [reserved, openRes, noRow, pending, owed, approved, suspendedSelling] = await Promise.all([
+  const [reserved, openRes, noRow, pending, owed, approved, suspendedSelling, paidUnreserved] = await Promise.all([
     // 1. a home marked reserved must have exactly one paid reservation
     q('reserved_without_one_paid_reservation', `select count(*)::int as n, (array_agg(l.id))${slice} as ids from listings l
         where l.status = 'reserved'
@@ -163,7 +163,14 @@ async function checkInvariants(db, { sample = 10 } = {}) {
     // 7. a suspended account must not still be advertising homes
     q('suspended_user_with_active_listings', `select count(*)::int as n, (array_agg(p.pi_uid))${slice} as ids from profiles p
         where p.suspended_at is not null
-          and exists (select 1 from listings l where l.owner_uid = p.pi_uid and l.status in ('active','reserved'))`)
+          and exists (select 1 from listings l where l.owner_uid = p.pi_uid and l.status in ('active','reserved'))`),
+    // 8. a paid reservation must belong to a home that is actually held. The mirror of check 1: that one finds a
+    // held home with no live reservation, this one finds a live reservation on a home that is not held - the state a
+    // half-finished release or a hand-edited row leaves behind, where the buyer believes the home is theirs.
+    q('paid_reservation_on_unreserved_listing', `select count(*)::int as n, (array_agg(r.id))${slice} as ids
+        from reservations r
+        join listings l on l.id = r.listing_id
+        where r.status = 'paid' and l.status <> 'reserved'`)
   ]);
 
   const checks = {
@@ -173,7 +180,8 @@ async function checkInvariants(db, { sample = 10 } = {}) {
     completed_listing_fee_still_pending: check(pending),
     refund_due_older_than_7d: check(owed),
     approved_older_than_1h: check(approved),
-    suspended_user_with_active_listings: check(suspendedSelling)
+    suspended_user_with_active_listings: check(suspendedSelling),
+    paid_reservation_on_unreserved_listing: check(paidUnreserved)
   };
   const total = Object.values(checks).reduce((n, c) => n + c.count, 0);
   // ok is false when a check could not run: 'we could not ask' is not 'the money is fine'.

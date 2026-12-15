@@ -73,6 +73,19 @@ function auditQuery(cursor){
 // Re-render the open tab: from the cache, or from the server when an action invalidated it.
 async function admRefresh(){const el=$('adm');if(!el||!admTab)return;el.innerHTML=admShell(admTab);await renderAdm(admTab)}
 
+// The money invariants: eight counts that must all be zero. A count above zero is money in a state a human has to
+// settle, and an unavailable check is not a zero - the fourth one compared a uuid to text and had never run.
+function invBlock(inv){
+ const head=`<h3 class="serif" style="font-size:20px;margin:24px 0 10px">${esc(T('ovChecks'))}</h3>`;
+ if(!inv) return head+`<p class="note">${esc(T('admNoCounts'))}</p>`;
+ const rows=Object.entries(inv.checks||{}).map(([name,c])=>{
+  const bad=(c.count||0)>0;
+  return `<div class="mrow"><div class="av">${bad?'⚠':'✓'}</div><div style="flex:1"><b>${esc(name.replace(/_/g,' '))}</b><small>${esc(String(c.count||0))}${bad&&(c.ids||[]).length?' · '+esc(c.ids.slice(0,3).join(', ')):''}</small></div></div>`;
+ }).join('');
+ const missed=(inv.unavailable_checks||[]).map(n=>`<div class="mrow"><div class="av">?</div><div style="flex:1"><b>${esc(n.replace(/_/g,' '))}</b><small>${esc(T('ovCheckUnavailable'))}</small></div></div>`).join('');
+ return head+rows+missed+(rows||missed?'':`<p class="note">${esc(T('admNothing'))}</p>`);
+}
+
 // The jobs' heartbeat: when each one last finished. A cron that stopped running is invisible in every other number
 // on this page, so it is stated in one line per job: last run, and the error when the last run failed.
 function jobBlock(j){
@@ -103,6 +116,7 @@ const ADM_RENDER={
    +`<div class="mrow"><div class="av">🔖</div><div style="flex:1"><b>${esc(T('ovReservations'))}</b><small>${chips(d.reservations_by_status)}</small></div></div>`
    +stat('!',T('ovFlagged'),d.flagged_open||0)
    +stat('↩',T('ovRefunds'),d.refunds_due||0)
+   +invBlock(d.invariants)
    +jobBlock(d.jobs)
    +`<h3 class="serif" style="font-size:20px;margin:24px 0 10px">${esc(T('ovPerDay'))}</h3>`+(dayRows||`<p class="note">${esc(T('admNothing'))}</p>`);
  },

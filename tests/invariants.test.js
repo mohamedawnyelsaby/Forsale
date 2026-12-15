@@ -64,6 +64,11 @@ function fake({ tables = {}, rawOverride = null } = {}) {
         && t.listings.some(l => l.owner_uid === p.pi_uid && ['active', 'reserved'].includes(l.status)));
       return [{ n: bad.length, ids: ids(bad.map(p => p.pi_uid)) }];
     }
+    if (/from reservations r\s+join listings l on l\.id = r\.listing_id/.test(q)) {
+      const bad = t.reservations.filter(r => r.status === 'paid'
+        && !t.listings.some(l => l.id === r.listing_id && l.status === 'reserved'));
+      return [{ n: bad.length, ids: ids(bad.map(r => r.id)) }];
+    }
     if (/status = 'approved' and created_at </.test(q)) {
       const bad = t.payments.filter(p => p.status === 'approved' && String(p.created_at) < String(params[0]));
       return [{ n: bad.length, ids: ids(bad.map(p => p.pi_payment_id)) }];
@@ -200,4 +205,22 @@ test('a suspended account that is still advertising homes is a violation', async
   assert.equal(out.checks.suspended_user_with_active_listings.count, 1, 'only the one still advertising');
   assert.deepEqual(out.checks.suspended_user_with_active_listings.ids, ['u-suspended']);
   assert.equal(out.ok, false);
+});
+
+test('a paid reservation on a home that is not reserved is the eighth violation', async () => {
+  // The mirror of the first check: that one finds a held home with no live reservation, this one finds a live
+  // reservation on a home that is not held - the state a half-finished release leaves, where the buyer believes the
+  // home is theirs and anyone can reserve it.
+  const db = fake({ tables: {
+    listings: [{ id: L, status: 'active' }],
+    reservations: [{ id: R, listing_id: L, payment_id: 'pay-1', status: 'paid' }],
+    payments: [{ pi_payment_id: 'pay-1', kind: 'reservation', status: 'completed', listing_ref: L, created_at: old(864e5) }]
+  } });
+  const jobs = loadJobs(db);
+  const out = await jobs.checkInvariants(db);
+
+  assert.equal(out.checks.paid_reservation_on_unreserved_listing.count, 1);
+  assert.deepEqual(out.checks.paid_reservation_on_unreserved_listing.ids, [R]);
+  assert.equal(out.ok, false);
+  assert.equal(out.total, 1, 'and it is the only violation');
 });

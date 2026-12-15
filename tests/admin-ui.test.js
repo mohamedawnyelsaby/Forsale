@@ -38,7 +38,10 @@ function page(admin, companies) {
       else if (u.includes('what=admin-review')) body = { listings: review };
       else if (u.includes('what=admin-flagged')) body = { listings: flagged };
       else if (u.includes('what=admin-payments')) body = { payments: [] };
-      else if (u.includes('what=admin-overview')) body = { days: 14, totals: { accounts: 7, listings: 3, payments: 4, reservations: 2 }, payments_by_status: { completed: 3, refund_due: 1 }, reservations_by_status: { paid: 2 }, flagged_open: 1, refunds_due: 1, per_day: [{ day: '2026-12-14', accounts: 2, listings: 1 }] };
+      else if (u.includes('what=admin-overview')) body = { days: 14, totals: { accounts: 7, listings: 3, payments: 4, reservations: 2 }, payments_by_status: { completed: 3, refund_due: 1 }, reservations_by_status: { paid: 2 }, flagged_open: 1, refunds_due: 1, per_day: [{ day: '2026-12-14', accounts: 2, listings: 1 }],
+        invariants: { ok: false, total: 1, unavailable: 1, unavailable_checks: ['completed_listing_fee_still_pending'],
+          checks: { reserved_without_one_paid_reservation: { count: 0, ids: [] }, paid_reservation_on_unreserved_listing: { count: 1, ids: ['res-9'] } } },
+        jobs: { available: true, stale: ['expire'], never_ran: [], jobs: { expire: { last_ok_at: '2026-12-13T00:00:00Z', last_count: 2, stale: true, never_ran: false, last_error: null } } } };
       else if (u.includes('what=admin-funnel')) body = { days: ['2026-12-14'], names: ['view'], counts: { '2026-12-14': { view: 6 } }, total: 6 };
       return { ok: true, json: async () => body, text: async () => JSON.stringify(body) };
     };
@@ -361,4 +364,19 @@ test('the console is not in the page: it is a file of its own, fetched only when
   assert.ok(fs.existsSync(path.join(root, 'public', load[1])), 'the file the page asks for exists');
   assert.match(adminJs, /what=admin-users/, 'and the console code really is in it');
   assert.match(src, /if\(me&&me\.profile&&!me\.admin\)/, 'a known non-admin is refused without downloading anything');
+});
+
+test('the overview shows the money checks and the job heartbeat, not just counts', async () => {
+  // Both were computed and returned before this test: the console rendered neither, so a violation and a stopped cron
+  // were invisible in the place the owner actually works.
+  const w = page(true, []);
+  await wait(150); await open(w, 'overview');
+  const t = view(w);
+
+  assert.match(t, /paid reservation on unreserved listing/, 'the violated check is shown');
+  assert.match(t, /res-9/, 'with the id to look at');
+  assert.match(t, /completed listing fee still pending/, 'and the check that could not run is shown too');
+  assert.match(t, /could not run/, 'named as unavailable, not as zero');
+  assert.match(t, /expire/, 'the job heartbeat is shown');
+  assert.match(t, /stale/, 'and a stale job says so');
 });
