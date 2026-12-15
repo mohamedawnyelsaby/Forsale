@@ -96,6 +96,11 @@ function makeDb(seed = {}) {
       const bad = tables.payments.filter(p => p.status === 'refund_due' && String(p.created_at) < String(params[0]));
       return [{ n: bad.length, ids: ids(bad.map(p => p.pi_payment_id)) }];
     }
+    if (/from profiles p\s+where p\.suspended_at is not null/.test(q)) {
+      const bad = tables.profiles.filter(p => p.suspended_at
+        && tables.listings.some(l => l.owner_uid === p.pi_uid && ['active', 'reserved'].includes(l.status)));
+      return [{ n: bad.length, ids: ids(bad.map(p => p.pi_uid)) }];
+    }
     if (/status = 'approved' and created_at </.test(q)) {
       const bad = tables.payments.filter(p => p.status === 'approved' && String(p.created_at) < String(params[0]));
       return [{ n: bad.length, ids: ids(bad.map(p => p.pi_payment_id)) }];

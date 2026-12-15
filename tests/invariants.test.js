@@ -59,6 +59,11 @@ function fake({ tables = {}, rawOverride = null } = {}) {
       const bad = t.payments.filter(p => p.status === 'refund_due' && String(p.created_at) < String(params[0]));
       return [{ n: bad.length, ids: ids(bad.map(p => p.pi_payment_id)) }];
     }
+    if (/from profiles p\s+where p\.suspended_at is not null/.test(q)) {
+      const bad = t.profiles.filter(p => p.suspended_at
+        && t.listings.some(l => l.owner_uid === p.pi_uid && ['active', 'reserved'].includes(l.status)));
+      return [{ n: bad.length, ids: ids(bad.map(p => p.pi_uid)) }];
+    }
     if (/status = 'approved' and created_at </.test(q)) {
       const bad = t.payments.filter(p => p.status === 'approved' && String(p.created_at) < String(params[0]));
       return [{ n: bad.length, ids: ids(bad.map(p => p.pi_payment_id)) }];
@@ -175,4 +180,24 @@ test('the admin Overview carries the same counts, next to the numbers he already
   assert.equal(out.invariants.checks.refund_due_older_than_7d.count, 1);
   assert.deepEqual(out.invariants.checks.refund_due_older_than_7d.ids, ['pay-owed']);
   assert.equal(out.days, 14, 'and the existing overview is unchanged beside it');
+});
+
+test('a suspended account that is still advertising homes is a violation', async () => {
+  const db = fake({ tables: {
+    profiles: [
+      { pi_uid: ADMIN, role: 'admin' },
+      { pi_uid: 'u-suspended', suspended_at: '2026-12-15T00:00:00Z' },
+      { pi_uid: 'u-suspended-quiet', suspended_at: '2026-12-15T00:00:00Z' }
+    ],
+    listings: [
+      { id: L, owner_uid: 'u-suspended', status: 'active' },
+      { id: L2, owner_uid: 'u-suspended-quiet', status: 'hidden' }
+    ]
+  } });
+  const jobs = loadJobs(db);
+  const out = await jobs.checkInvariants(db);
+
+  assert.equal(out.checks.suspended_user_with_active_listings.count, 1, 'only the one still advertising');
+  assert.deepEqual(out.checks.suspended_user_with_active_listings.ids, ['u-suspended']);
+  assert.equal(out.ok, false);
 });

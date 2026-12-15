@@ -101,7 +101,7 @@ async function checkInvariants(db, { sample = 10 } = {}) {
   const slice = `[1:${Math.max(1, Math.min(50, sample))}]`;
   const check = r => ({ count: Number(r.n) || 0, ids: (r.ids || []).filter(Boolean) });
 
-  const [reserved, openRes, noRow, pending, owed, approved] = await Promise.all([
+  const [reserved, openRes, noRow, pending, owed, approved, suspendedSelling] = await Promise.all([
     // 1. a home marked reserved must have exactly one paid reservation
     q(`select count(*)::int as n, (array_agg(l.id))${slice} as ids from listings l
         where l.status = 'reserved'
@@ -123,7 +123,11 @@ async function checkInvariants(db, { sample = 10 } = {}) {
         where status = 'refund_due' and created_at < $1`, [weekAgo]),
     // 6. an approved payment must not sit for an hour
     q(`select count(*)::int as n, (array_agg(pi_payment_id))${slice} as ids from payments
-        where status = 'approved' and created_at < $1`, [hourAgo])
+        where status = 'approved' and created_at < $1`, [hourAgo]),
+    // 7. a suspended account must not still be advertising homes
+    q(`select count(*)::int as n, (array_agg(p.pi_uid))${slice} as ids from profiles p
+        where p.suspended_at is not null
+          and exists (select 1 from listings l where l.owner_uid = p.pi_uid and l.status in ('active','reserved'))`)
   ]);
 
   const checks = {
@@ -132,7 +136,8 @@ async function checkInvariants(db, { sample = 10 } = {}) {
     completed_reservation_without_reservation: check(noRow),
     completed_listing_fee_still_pending: check(pending),
     refund_due_older_than_7d: check(owed),
-    approved_older_than_1h: check(approved)
+    approved_older_than_1h: check(approved),
+    suspended_user_with_active_listings: check(suspendedSelling)
   };
   const total = Object.values(checks).reduce((n, c) => n + c.count, 0);
   return { ok: total === 0, total, checked_at: new Date().toISOString(), checks };
