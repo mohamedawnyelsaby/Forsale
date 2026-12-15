@@ -82,7 +82,12 @@ module.exports = wrap(async (req, res) => {
     if (!l) throw httpErr(400, 'this listing no longer exists, so it cannot be reserved');
     if (l.status !== 'active') throw httpErr(400, 'this listing is not available for reservation');
     if (l.owner_uid === uid) throw httpErr(400, 'you cannot reserve your own listing');
-    const dup = await db.rest('GET', 'reservations', { query: `listing_id=eq.${lid}&buyer_uid=eq.${enc(uid)}&select=id` });
+    // Only a LIVE reservation by this buyer refuses: a hold that expired or was released is over, and the same person
+    // may reserve the same home again (P0-5). The table-level unique that used to forbid it is dropped by the
+    // migration; reservations_one_live_per_listing is what still keeps one live hold per listing.
+    const dup = await db.rest('GET', 'reservations', {
+      query: `listing_id=eq.${lid}&buyer_uid=eq.${enc(uid)}&status=in.(paid,confirmed)&select=id`
+    });
     if (dup.length) throw httpErr(400, 'you already reserved this listing');
     // One live reservation per listing. Checked here, before Pi's approve call, so the buyer sees the refusal in
     // the payment sheet and no Pi moves. The partial unique index in the database is the backstop for the race.

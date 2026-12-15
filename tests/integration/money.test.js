@@ -282,3 +282,42 @@ test('all eight invariant checks run against a real database, not just report ze
     ]);
   } finally { await c.end(); }
 });
+
+test('the same buyer can reserve the same home again after their hold expired', { skip: h.SKIP }, async () => {
+  // P0-5. Before this, a table-level unique (listing_id, buyer_uid) meant a buyer whose hold expired could never
+  // reserve that home again - and if applyEffects ever got such a payment it marked the listing reserved while the
+  // insert conflicted, leaving a home held with no live reservation. reservations_one_live_per_listing is the guard
+  // that stays.
+  const { c, db, pay, jobs } = await fresh();
+  try {
+    await h.profile(db, 'seller');
+    await h.profile(db, 'buyer');
+    await h.listing(db, R(11), 'seller', 'active');
+    await h.payment(db, 'pay-first', 'buyer', 'reservation', R(11));
+    const first = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-first&select=*' }))[0];
+    assert.deepEqual(await pay.applyEffects(first, 'tx-1'), { applied: true });
+
+    // the week is up, and the job gives the home back
+    await db.rest('PATCH', 'reservations', { query: `listing_id=eq.${R(11)}`, body: { expires_at: h.iso(-864e5) } });
+    assert.equal((await jobs.expireReservations(db)).expired, 1);
+
+    // the same buyer reserves the same home again
+    await h.payment(db, 'pay-second', 'buyer', 'reservation', R(11));
+    const second = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-second&select=*' }))[0];
+    const out = await pay.applyEffects(second, 'tx-2');
+    assert.equal(out.applied, true, 'the second reservation landed: ' + JSON.stringify(out));
+
+    const live = await db.rest('GET', 'reservations', { query: `listing_id=eq.${R(11)}&status=in.(paid,confirmed)&select=id,buyer_uid` });
+    assert.equal(live.length, 1, 'exactly one live reservation');
+    assert.equal(live[0].buyer_uid, 'buyer');
+    const l = (await db.rest('GET', 'listings', { query: `id=eq.${R(11)}&select=status` }))[0];
+    assert.equal(l.status, 'reserved', 'and the home is held by that one reservation');
+
+    const all = await db.rest('GET', 'reservations', { query: `listing_id=eq.${R(11)}&select=status&order=created_at.asc` });
+    assert.deepEqual(all.map(r => r.status).sort(), ['expired', 'paid'], 'the expired hold stays as history');
+
+    const inv = await jobs.checkInvariants(db);
+    expectAllChecksRan(inv, 'after a re-reservation');
+    assert.equal(inv.ok, true, 'no invariant is violated: ' + JSON.stringify(inv.checks));
+  } finally { await c.end(); }
+});

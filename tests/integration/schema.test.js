@@ -39,6 +39,11 @@ test('the objects the money paths depend on exist, with the shapes they depend o
     assert.match(idx[0].indexdef, /unique/i);
     assert.match(idx[0].indexdef, /status = 'paid'::text|status = ANY/);
 
+    // P0-5: the table-level unique on (listing_id, buyer_uid) is gone, and the partial index is what guards a listing.
+    const tableUniques = await one(`select conname, pg_get_constraintdef(oid) as def from pg_constraint
+                                     where conrelid = 'reservations'::regclass and contype = 'u'`);
+    assert.deepEqual(tableUniques, [], 'a table-level unique still forbids re-reservation');
+
     // the heartbeat table (P0-3) and its one-row-per-job key
     const beats = await one(`select column_name from information_schema.columns
                               where table_schema = current_schema() and table_name = 'job_runs' order by 1`);

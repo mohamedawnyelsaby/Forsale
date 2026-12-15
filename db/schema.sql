@@ -440,3 +440,27 @@ create table if not exists job_runs (
   last_error_at timestamptz,
   last_count    int
 );
+
+-- Re-reservation (P0-5, the owner's one authorised non-additive change). The table-level unique (listing_id,
+-- buyer_uid) made a buyer whose hold expired or was released unable to reserve that home again - and if applyEffects
+-- ever received such a payment it marked the listing reserved while the insert conflicted, leaving a home held with no
+-- live reservation. The constraint is found through the catalog rather than named, because an unnamed table
+-- constraint's generated name is not something to guess, and the block is a no-op once it is gone.
+-- reservations_one_live_per_listing stays: one live hold per listing is still the rule.
+do $$
+declare c record;
+begin
+  for c in
+    select con.conname
+      from pg_constraint con
+     where con.conrelid = 'reservations'::regclass
+       and con.contype = 'u'
+       and (select array_agg(att.attname::text order by att.attname::text)
+              from unnest(con.conkey) as k(attnum)
+              join pg_attribute att on att.attrelid = con.conrelid and att.attnum = k.attnum)
+           = array['buyer_uid','listing_id']
+  loop
+    execute format('alter table reservations drop constraint %I', c.conname);
+    raise notice 'dropped the table-level unique constraint % on reservations(listing_id, buyer_uid)', c.conname;
+  end loop;
+end $$;
