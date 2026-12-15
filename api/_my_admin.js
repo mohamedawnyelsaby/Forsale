@@ -376,7 +376,10 @@ async function adminUsers(db, user, q) {
   if (uid) {
     if (!/^[\w.-]{3,80}$/.test(uid)) throw httpErr(400, 'invalid uid');
     const rows = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=${PROFILE_COLUMNS}` })
-      .catch(() => db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=pi_uid,username,role,account_role,company_name,created_at` }));
+      // The suspended columns arrive with a migration: the fallback is expected, a failure of the fallback is not.
+      .catch(e => { log.debug('read_failed', { where: '_my_admin', why: 'suspension columns not there yet', error: String((e && e.message) || e).slice(0, 120) });
+        return db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=pi_uid,username,role,account_role,company_name,created_at` })
+          .catch(e2 => { log.warn('read_failed', { where: '_my_admin', error: String((e2 && e2.message) || e2).slice(0, 120) }); return []; }); });
     const p = rows[0];
     if (!p) throw httpErr(404, 'no such account');
     // four grouped counts, all bound to this one uid
@@ -415,14 +418,15 @@ async function adminUsers(db, user, q) {
       order by username asc
       limit ${USER_SEARCH_MAX}`,
     [term.replace(/[\\%_]/g, m => '\\' + m) + '%']
-  ).catch(() => db.raw(
+  ).catch(e => { log.debug('read_failed', { where: '_my_admin', why: 'suspended_at not there yet', error: String((e && e.message) || e).slice(0, 120) });
+    return db.raw(
     `select pi_uid, username, role, account_role, company_name, created_at
        from profiles
       where username is not null and username ilike $1
       order by username asc
       limit ${USER_SEARCH_MAX}`,
     [term.replace(/[\\%_]/g, m => '\\' + m) + '%']
-  ).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return []; }));
+  ).catch(e2 => { log.warn('read_failed', { where: '_my_admin', error: String((e2 && e2.message) || e2).slice(0, 120) }); return []; }); });
   return {
     results: (rows || []).map(p => ({
       uid: p.pi_uid, username: p.username || '', role: p.role || 'user',
