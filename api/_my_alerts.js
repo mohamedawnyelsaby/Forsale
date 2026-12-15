@@ -8,6 +8,7 @@
 // There is no push channel in Pi Browser, so an alert is a number the page reads when it opens: how many live
 // listings match, that were created since the person last looked at that search. Capped at 99.
 const { httpErr, enc, UUID } = require('./_util');
+const log = require('./_log');
 // Required where it is used, not at the top: _search.js captures the database module when it loads, and a saved
 // search must count against the same connection the rest of the request used.
 const search = () => require('./_search');
@@ -73,7 +74,7 @@ async function deleteSearch(db, user, body) {
   if (!UUID.test(id)) throw httpErr(400, 'invalid id');
   const rows = await db.rest('DELETE', 'saved_searches', {
     query: `id=eq.${id}&uid=eq.${enc(user.uid)}`, prefer: 'return=representation'
-  }).catch(() => []);
+  }).catch(e => { log.warn('write_failed', { where: '_my_alerts', error: String((e && e.message) || e).slice(0, 120) }); return []; });
   if (!rows || !rows.length) throw httpErr(404, 'not found');
   return { ok: true, id };
 }
@@ -81,7 +82,7 @@ async function deleteSearch(db, user, body) {
 async function alerts(db, user) {
   const rows = await db.rest('GET', 'saved_searches', {
     query: `uid=eq.${enc(user.uid)}&select=id,filters,label,last_seen_at,created_at&order=created_at.desc&limit=${MAX}`
-  }).catch(() => []);
+  }).catch(e => { log.warn('read_failed', { where: '_my_alerts', error: String((e && e.message) || e).slice(0, 120) }); return []; });
   const out = [];
   for (const r of rows) {
     // a count that fails is a zero for that row, never a failed panel: the rest of the alerts still answer
@@ -99,7 +100,7 @@ async function seen(db, user, body) {
     if (!UUID.test(id)) throw httpErr(400, 'invalid id');
     const rows = await db.rest('PATCH', 'saved_searches', {
       query: `id=eq.${id}&uid=eq.${enc(user.uid)}`, body: { last_seen_at: now }, prefer: 'return=representation'
-    }).catch(() => []);
+    }).catch(e => { log.warn('write_failed', { where: '_my_alerts', error: String((e && e.message) || e).slice(0, 120) }); return []; });
     if (!rows || !rows.length) throw httpErr(404, 'not found');
     return { ok: true, id, last_seen_at: now };
   }

@@ -4,6 +4,7 @@
 // from anything the browser sends. And the unread counts for a whole dashboard come from one pass over the data,
 // never one query per thread: a seller with twenty conversations must not cost twenty round trips every 15 seconds.
 const { httpErr, enc, UUID } = require('./_util');
+const log = require('./_log');
 const { canManage, isMember } = require('./_own');
 const { limit } = require('./_limit');
 
@@ -41,8 +42,8 @@ async function threadsView(db, user) {
 
   const ids = rows.map(r => r.id);
   const [messages, reads] = await Promise.all([
-    db.rest('GET', 'messages', { query: `reservation_id=in.(${ids.map(enc).join(',')})&select=reservation_id,sender_uid,created_at&order=created_at.desc` }).catch(() => []),
-    db.rest('GET', 'reservation_reads', { query: `reservation_id=in.(${ids.map(enc).join(',')})&uid=eq.${enc(user.uid)}&select=reservation_id,last_read_at` }).catch(() => [])
+    db.rest('GET', 'messages', { query: `reservation_id=in.(${ids.map(enc).join(',')})&select=reservation_id,sender_uid,created_at&order=created_at.desc` }).catch(e => { log.warn('read_failed', { where: '_my_messages', error: String((e && e.message) || e).slice(0, 120) }); return []; }),
+    db.rest('GET', 'reservation_reads', { query: `reservation_id=in.(${ids.map(enc).join(',')})&uid=eq.${enc(user.uid)}&select=reservation_id,last_read_at` }).catch(e => { log.warn('read_failed', { where: '_my_messages', error: String((e && e.message) || e).slice(0, 120) }); return []; })
   ]);
   const readAt = new Map(reads.map(r => [String(r.reservation_id), String(r.last_read_at)]));
   const counts = new Map();

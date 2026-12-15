@@ -21,7 +21,7 @@ async function viaAppStudio(accessToken, origin) {
     const r = await fetch(APP_STUDIO_LOGIN, { method: 'POST', headers, body: JSON.stringify({ accessToken }), signal: AbortSignal.timeout(8000) });
     if (r.status === 404) studioSkipUntil = Date.now() + 10 * 60e3;
     if (!r.ok) return { status: r.status, why: (await r.text().catch(() => '')).split(accessToken).join('[token]').slice(0, 200) };
-    const u = (await r.json().catch(() => null) || {}).user;
+    const u = (await r.json().catch(e => { log.warn('read_failed', { where: 'login', error: String((e && e.message) || e).slice(0, 120) }); return null; }) || {}).user;
     return u && u.uid ? { user: { uid: String(u.uid), username: String(u.username || '') } } : { status: 200, why: 'no user in reply' };
   } catch (e) { return { status: 0, why: 'unreachable' }; }
 }
@@ -29,7 +29,7 @@ async function viaPi(accessToken) {
   try {
     const r = await fetch(`${PI}/me`, { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(8000) });
     if (!r.ok) return null;
-    const u = await r.json().catch(() => null);
+    const u = await r.json().catch(e => { log.warn('read_failed', { where: 'login', error: String((e && e.message) || e).slice(0, 120) }); return null; });
     return u && u.uid ? { uid: String(u.uid), username: String(u.username || '') } : null;
   } catch (e) { return null; }
 }
@@ -97,7 +97,7 @@ const handler = wrap(async (req, res) => {
     const account = DEMO_ACCOUNTS[String(demo)];
     if (!account) throw httpErr(400, 'unknown demo account');
     if (!db.configured()) throw httpErr(503, 'database not configured');
-    await seedDemo().catch(() => {});
+    await seedDemo().catch(e => log.warn('write_failed', { where: 'login', error: String((e && e.message) || e).slice(0, 120) }));
     const user = { uid: account.uid, username: account.username };
     return res.json({ sessionToken: issue(user), user, demo: true });
   }

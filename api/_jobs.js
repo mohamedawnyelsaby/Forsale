@@ -15,12 +15,17 @@ const BATCH = 200;
 const EXPIRED_NOTE = 'the reservation expired without an answer from the seller';
 async function expireReservations(db, { limit = BATCH } = {}) {
   const now = new Date().toISOString();
-  const rows = await db.rest('GET', 'reservations', {
-    query: `status=eq.paid&expires_at=lt.${enc(now)}&select=id,listing_id,payment_id&limit=${limit}`
-  }).catch(e => {
+  // A failed read is not a quiet day. It is reported as a failure, with ok:false, so the caller and the alert can
+  // see the difference between "nothing to expire" and "we could not ask".
+  let rows;
+  try {
+    rows = await db.rest('GET', 'reservations', {
+      query: `status=eq.paid&expires_at=lt.${enc(now)}&select=id,listing_id,payment_id&limit=${limit}`
+    });
+  } catch (e) {
     log.error('job', { job: 'expire', error: String(e.message || e).slice(0, 160) });
-    return [];
-  });
+    return { expired: 0, failed: 1, ok: false };
+  }
   let expired = 0, failed = 0;
   for (const r of rows) {
     try {
@@ -52,7 +57,7 @@ async function expireReservations(db, { limit = BATCH } = {}) {
       log.error('job', { job: 'expire', reservation_id: r.id, error: String(e.message || e).slice(0, 160) });
     }
   }
-  return { expired, failed };
+  return { expired, failed, ok: failed === 0 };
 }
 
 // Every payment Pi has already approved, checked against Pi's own record. The per-user reconcile in api/_pay.js
@@ -61,29 +66,51 @@ async function expireReservations(db, { limit = BATCH } = {}) {
 async function reconcileAll(db, { limit = 50, budgetMs = 8000, olderThanMs = 10 * 60e3, piPaymentFn = piPayment } = {}) {
   const started = Date.now();
   const cutoff = new Date(Date.now() - olderThanMs).toISOString();
-  const rows = await db.rest('GET', 'payments', {
-    // Only 'approved'. 'unapplied' means a human has to decide (retry from the console, or refund), and a job that
-    // retried it forever would hide the very state it is meant to surface.
-    query: `status=eq.approved&created_at=lt.${enc(cutoff)}&order=created_at.asc&limit=${limit}&select=*`
-  }).catch(() => []);
-  let checked = 0, applied = 0, cancelled = 0;
+  let rows;
+  try {
+    rows = await db.rest('GET', 'payments', {
+      // Only 'approved'. 'unapplied' means a human has to decide (retry from the console, or refund), and a job that
+      // retried it forever would hide the very state it is meant to surface.
+      query: `status=eq.approved&created_at=lt.${enc(cutoff)}&order=created_at.asc&limit=${limit}&select=*`
+    });
+  } catch (e) {
+    log.error('job', { job: 'reconcile', error: String(e.message || e).slice(0, 160) });
+    return { checked: 0, applied: 0, cancelled: 0, untouched: 0, failed: 1, ok: false };
+  }
+  let checked = 0, applied = 0, cancelled = 0, failed = 0;
   for (const led of rows) {
     if (Date.now() - started > budgetMs) break;
     checked++;
-    const p = await piPaymentFn(led.pi_payment_id).catch(() => null);
+    let p = null;
+    try { p = await piPaymentFn(led.pi_payment_id); }
+    catch (e) {
+      failed++;
+      log.warn('job', { job: 'reconcile', payment_id: led.pi_payment_id, error: String(e.message || e).slice(0, 120) });
+      continue;
+    }
     if (!p || !p.status) continue;
     if (p.status.developer_completed) {
-      const r = await applyEffects(led, p.transaction && p.transaction.txid).catch(() => null);
-      if (r && r.applied) applied++;
+      try {
+        const r = await applyEffects(led, p.transaction && p.transaction.txid);
+        if (r && r.applied) applied++;
+      } catch (e) {
+        failed++;
+        log.error('job', { job: 'reconcile', payment_id: led.pi_payment_id, error: String(e.message || e).slice(0, 160) });
+      }
     } else if (p.status.cancelled || p.status.user_cancelled) {
-      await db.rest('PATCH', 'payments', {
-        query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&status=eq.approved`,
-        body: { status: 'cancelled' }
-      }).catch(() => {});
-      cancelled++;
+      try {
+        await db.rest('PATCH', 'payments', {
+          query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&status=eq.approved`,
+          body: { status: 'cancelled' }
+        });
+        cancelled++;
+      } catch (e) {
+        failed++;
+        log.error('job', { job: 'reconcile', payment_id: led.pi_payment_id, error: String(e.message || e).slice(0, 160) });
+      }
     }
   }
-  return { checked, applied, cancelled, untouched: rows.length - checked };
+  return { checked, applied, cancelled, untouched: rows.length - checked, failed, ok: failed === 0 };
 }
 
 /* ---------- invariants ----------
@@ -97,7 +124,14 @@ async function checkInvariants(db, { sample = 10 } = {}) {
   const hourAgo = new Date(Date.now() - 3600e3).toISOString();
   // Each check is one statement: the database counts, and hands back at most `sample` ids to look at. Nothing here
   // reads rows to count them, and nothing here writes.
-  const q = (text, values = []) => db.raw(text, values).then(r => (Array.isArray(r) && r[0]) || { n: null, ids: null }).catch(() => ({ n: null, ids: null }));
+  let unavailable = 0;
+  const q = (text, values = []) => db.raw(text, values)
+    .then(r => (Array.isArray(r) && r[0]) || { n: null, ids: null })
+    .catch(e => {
+      unavailable++;
+      log.error('invariants', { error: String(e.message || e).slice(0, 160) });
+      return { n: null, ids: null };
+    });
   const slice = `[1:${Math.max(1, Math.min(50, sample))}]`;
   const check = r => ({ count: Number(r.n) || 0, ids: (r.ids || []).filter(Boolean) });
 
@@ -140,14 +174,21 @@ async function checkInvariants(db, { sample = 10 } = {}) {
     suspended_user_with_active_listings: check(suspendedSelling)
   };
   const total = Object.values(checks).reduce((n, c) => n + c.count, 0);
-  return { ok: total === 0, total, checked_at: new Date().toISOString(), checks };
+  // ok is false when a check could not run: 'we could not ask' is not 'the money is fine'.
+  return { ok: total === 0 && unavailable === 0, total, unavailable, checked_at: new Date().toISOString(), checks };
 }
 
 // How much money is sitting in a state a human has to deal with. Counts and an age, never a uid, a key or a txid.
 async function unappliedSummary(db) {
-  const rows = await db.rest('GET', 'payments', {
-    query: 'status=in.(unapplied,refund_due)&select=pi_payment_id,status,created_at&order=created_at.asc&limit=1000'
-  }).catch(() => []);
+  let rows;
+  try {
+    rows = await db.rest('GET', 'payments', {
+      query: 'status=in.(unapplied,refund_due)&select=pi_payment_id,status,created_at&order=created_at.asc&limit=1000'
+    });
+  } catch (e) {
+    log.error('job', { job: 'summary', error: String(e.message || e).slice(0, 160) });
+    return { unapplied: 0, refund_due: 0, oldest_minutes: null, error: 'unavailable' };
+  }
   const oldest = rows.length ? rows[0].created_at : null;
   return {
     unapplied: rows.filter(r => r.status === 'unapplied').length,

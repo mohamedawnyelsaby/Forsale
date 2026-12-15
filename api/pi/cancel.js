@@ -3,6 +3,7 @@ const { requireUser } = require('../_auth');
 const { isDemoPayment } = require('../_pay');
 const db = require('../_db');
 const { wrap, httpErr, enc } = require('../_util');
+const log = require('../_log');
 
 // Cancels a payment that was started but never reached the blockchain (otherwise it blocks the user's next payment).
 //
@@ -36,13 +37,17 @@ module.exports = wrap(async (req, res) => {
   if (demo) {
     // nothing to cancel at Pi: the ledger row written at approve time is the whole truth
     if (led && db.configured()) {
-      await db.rest('PATCH', 'payments', { query: `pi_payment_id=eq.${enc(paymentId)}&status=eq.approved`, body: { status: 'cancelled' } }).catch(() => {});
+      await db.rest('PATCH', 'payments', { query: `pi_payment_id=eq.${enc(paymentId)}&status=eq.approved`, body: { status: 'cancelled' } })
+        .catch(e => log.warn('pay', { payment_id: paymentId, what: 'demo cancel not recorded', error: String(e.message || e).slice(0, 120) }));
     }
     return res.json({ ok: true, demo: true });
   }
 
   const r = await piFetch(`/payments/${paymentId}/cancel`, { method: 'POST' });
   const d = await r.json().catch(() => ({}));
-  if (r.ok && db.configured()) await db.rest('PATCH', 'payments', { query: `pi_payment_id=eq.${enc(paymentId)}&status=eq.approved`, body: { status: 'cancelled' } }).catch(() => {});
+  if (r.ok && db.configured()) {
+    await db.rest('PATCH', 'payments', { query: `pi_payment_id=eq.${enc(paymentId)}&status=eq.approved`, body: { status: 'cancelled' } })
+      .catch(e => log.warn('pay', { payment_id: paymentId, what: 'cancel not recorded in the ledger', error: String(e.message || e).slice(0, 120) }));
+  }
   res.status(r.status).json(d);
 });

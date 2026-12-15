@@ -14,7 +14,11 @@ async function reservationsView(db, user) {
     // refunded_at arrives with a migration: a database without it still shows whether a refund is owed, and the
     // date simply does not appear yet, rather than the buyer's dashboard failing to load.
     const pays = await db.rest('GET', 'payments', { query: `pi_payment_id=in.(${ids.map(enc).join(',')})&select=pi_payment_id,status,refunded_at` })
-      .catch(() => db.rest('GET', 'payments', { query: `pi_payment_id=in.(${ids.map(enc).join(',')})&select=pi_payment_id,status` }).catch(() => []));
+      // The first query asks for refunded_at, which arrives with a migration; the fallback is expected, so it is a
+      // debug line, while a real failure of the fallback is a warning.
+      .catch(e => { log.debug('read_failed', { where: '_my_reservations', why: 'refunded_at not there yet', error: String((e && e.message) || e).slice(0, 120) });
+        return db.rest('GET', 'payments', { query: `pi_payment_id=in.(${ids.map(enc).join(',')})&select=pi_payment_id,status` })
+          .catch(e2 => { log.warn('read_failed', { where: '_my_reservations', error: String((e2 && e2.message) || e2).slice(0, 120) }); return []; }); });
     refunds = new Set(pays.filter(p => p.status === 'refund_due').map(p => String(p.pi_payment_id)));
     sent = new Map(pays.filter(p => p.status === 'refunded').map(p => [String(p.pi_payment_id), p.refunded_at || null]));
   }

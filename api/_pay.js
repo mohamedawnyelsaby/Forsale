@@ -3,6 +3,7 @@ const { piFetch, piKey } = require('./_pi');
 const db = require('./_db');
 const { enc } = require('./_util');
 const { isSuspended } = require('./_auth');
+const log = require('./_log');
 
 // A paid reservation locks the listing for this many days (SPEC B T1). One number, named, in one place.
 const RESERVATION_DAYS = Number(process.env.RESERVATION_DAYS) > 0 ? Number(process.env.RESERVATION_DAYS) : 7;
@@ -36,7 +37,7 @@ async function unapplied(led, reason) {
   await db.rest('PATCH', 'payments', {
     query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&status=in.${PAYABLE_FILTER}`,
     body: { status: 'unapplied', note: String(reason).slice(0, 300) }
-  }).catch(() => {});
+  }).catch(e => log.warn('pay', { payment_id: led.pi_payment_id, what: 'unapplied status not written', error: String(e.message || e).slice(0, 120) }));
   console.error('[pay] payment needs attention:', led.pi_payment_id, reason);   // never keys, never the txid
   return { applied: false, reason };
 }
@@ -61,7 +62,7 @@ async function storePayer(paymentId, pay) {
   await db.rest('PATCH', 'payments', {
     query: `pi_payment_id=eq.${enc(paymentId)}`,
     body: { payer_address: address }
-  }).catch(() => {});   // the ledger row is not worth failing a payment over
+  }).catch(e => log.warn('pay', { payment_id: paymentId, what: 'payer address not stored', error: String(e.message || e).slice(0, 120) }));
   return address;
 }
 
@@ -75,7 +76,7 @@ async function refundDue(dbi, led, reason, { from = ['approved', 'unapplied'] } 
   await dbi.rest('PATCH', 'payments', {
     query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&status=in.(${from.join(',')})`,
     body: { status: 'refund_due', note: String(reason).slice(0, 300), refund_note: String(reason).slice(0, 300) }
-  }).catch(() => {});
+  }).catch(e => log.error('pay', { payment_id: led.pi_payment_id, what: 'refund_due not written, a human owes this', error: String(e.message || e).slice(0, 120) }));
   console.error('[pay] refund due:', led.pi_payment_id, reason);   // never keys, never the txid
   return { applied: false, reason, refund_due: true };
 }
@@ -138,7 +139,8 @@ async function applyEffects(led, txid) {
 
   // The statement changed nothing. Why decides what this is: success (someone else got there first), a payment that
   // must not be touched again, or an effect that genuinely could not land.
-  const cur = (await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&select=pi_payment_id,status,note` }).catch(() => []))[0];
+  const cur = (await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&select=pi_payment_id,status,note` })
+    .catch(e => { log.warn('pay', { payment_id: led.pi_payment_id, what: 'status re-read failed', error: String(e.message || e).slice(0, 120) }); return []; }))[0];
   if (cur && cur.status === 'completed') return { applied: true };   // idempotent: a retry, a race, or reconcile
   if (cur && ['refund_due', 'refunded', 'cancelled'].includes(String(cur.status))) {
     return { applied: false, reason: cur.note || `this payment is ${cur.status}` };
@@ -147,7 +149,8 @@ async function applyEffects(led, txid) {
     // A reservation row with this payment id means the effect DID land, whatever the ledger says. This is the state
     // the atomic statement prevents from now on, and the one case that must never be called a refund: the money
     // bought the home. Finish the row instead of refunding it.
-    const mine = await db.rest('GET', 'reservations', { query: `payment_id=eq.${enc(led.pi_payment_id)}&select=id` }).catch(() => []);
+    const mine = await db.rest('GET', 'reservations', { query: `payment_id=eq.${enc(led.pi_payment_id)}&select=id` })
+      .catch(e => { log.warn('pay', { payment_id: led.pi_payment_id, what: 'reservation lookup failed', error: String(e.message || e).slice(0, 120) }); return []; });
     if (mine.length) {
       const fixed = await db.raw(
         `update payments set status = 'completed', txid = coalesce($2, txid), completed_at = $3, note = null
@@ -170,7 +173,7 @@ async function reconcile(uid) {
   const rows = await db.rest('GET', 'payments', { query: `uid=eq.${enc(uid)}&status=eq.approved&order=created_at.desc&limit=5&select=*` });
   for (const led of rows) {
     if (Date.now() - new Date(led.created_at).getTime() < 60e3) continue;
-    const p = await piPayment(led.pi_payment_id).catch(() => null);
+    const p = await piPayment(led.pi_payment_id).catch(e => { log.warn('pay', { payment_id: led.pi_payment_id, what: 'Pi record unreadable during reconcile', error: String(e.message || e).slice(0, 120) }); return null; });
     if (!p || !p.status) continue;
     if (p.status.developer_completed) {
       await storePayer(led.pi_payment_id, p);

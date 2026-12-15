@@ -8,6 +8,7 @@
 // database is unreachable, this falls back to the old in-memory behaviour rather than turning into an outage:
 // a weaker limit is better than a broken upload.
 const db = require('./_db');
+const log = require('./_log');
 
 const TABLE = 'rate_hits';
 
@@ -30,7 +31,7 @@ const bucketOf = windowSeconds => {
 // so it costs one cheap statement per window per key, not one per request.
 function sweep(bucket) {
   const olderThan = new Date(Date.parse(bucket) - 864e5).toISOString();
-  db.raw(`delete from ${TABLE} where bucket < $1`, [olderThan]).catch(() => {});
+  db.raw(`delete from ${TABLE} where bucket < $1`, [olderThan]).catch(e => log.warn('write_failed', { where: '_limit', error: String((e && e.message) || e).slice(0, 120) }));
 }
 
 // true when the request is allowed, false when the limit is used up

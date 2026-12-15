@@ -12,6 +12,7 @@
 //    username, company name, listing text, photos, message bodies, team memberships, photo hashes - is removed or
 //    replaced. How long the anonymised ledger is kept is a decision for the owner, not something this code invents.
 const { httpErr, enc } = require('./_util');
+const log = require('./_log');
 const { profileOf } = require('./_my_account');
 
 const TOMBSTONE = '[deleted]';
@@ -20,13 +21,13 @@ const TOMBSTONE = '[deleted]';
 async function blockers(db, uid) {
   const live = await db.rest('GET', 'reservations', {
     query: `buyer_uid=eq.${enc(uid)}&status=in.(paid,confirmed)&select=id&limit=1`
-  }).catch(() => []);
+  }).catch(e => { log.warn('read_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }); return []; });
   const owed = await db.rest('GET', 'payments', {
     query: `uid=eq.${enc(uid)}&status=in.(approved,unapplied,refund_due)&select=pi_payment_id&limit=1`
-  }).catch(() => []);
+  }).catch(e => { log.warn('read_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }); return []; });
   const owned = await db.rest('GET', 'reservations', {
     query: `status=in.(paid,confirmed)&select=id,listing:listings!inner(owner_uid)&limit=50`
-  }).catch(() => []);
+  }).catch(e => { log.warn('read_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }); return []; });
   const selling = (owned || []).filter(r => r && r.listing && String(r.listing.owner_uid) === String(uid));
   return { reservation: live.length > 0, payment: owed.length > 0, selling: selling.length > 0 };
 }
@@ -46,7 +47,7 @@ async function deleteAccount(db, user, body) {
   if (block.selling) throw httpErr(409, 'you have a reservation on one of your listings, so the account cannot be deleted yet');
 
   // the photos go first: if storage refuses, nothing else is touched and the person can try again
-  const listings = await db.rest('GET', 'listings', { query: `owner_uid=eq.${enc(uid)}&select=id,photos&limit=500` }).catch(() => []);
+  const listings = await db.rest('GET', 'listings', { query: `owner_uid=eq.${enc(uid)}&select=id,photos&limit=500` }).catch(e => { log.warn('read_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }); return []; });
   let photos = 0, photoErrors = 0;
   let base = '';
   try { base = db.publicUrl(''); } catch (e) { base = ''; }
@@ -66,9 +67,9 @@ async function deleteAccount(db, user, body) {
 
   // the rows that carry the person
   await db.rest('PATCH', 'listings', { query: `owner_uid=eq.${enc(uid)}`, body: { status: 'deleted', photos: [] } });
-  await db.rest('PATCH', 'messages', { query: `sender_uid=eq.${enc(uid)}`, body: { body: TOMBSTONE } }).catch(() => {});
-  await db.rest('DELETE', 'company_members', { query: `member_uid=eq.${enc(uid)}` }).catch(() => {});
-  await db.rest('DELETE', 'photo_hashes', { query: `owner_uid=eq.${enc(uid)}` }).catch(() => {});
+  await db.rest('PATCH', 'messages', { query: `sender_uid=eq.${enc(uid)}`, body: { body: TOMBSTONE } }).catch(e => log.warn('write_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }));
+  await db.rest('DELETE', 'company_members', { query: `member_uid=eq.${enc(uid)}` }).catch(e => log.warn('write_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }));
+  await db.rest('DELETE', 'photo_hashes', { query: `owner_uid=eq.${enc(uid)}` }).catch(e => log.warn('write_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }));
   // payments and admin_audit are deliberately untouched: one is the ledger, the other is the platform's record of
   // what an admin did. Neither holds a name, a phone, an address or a photo key.
   const upd = await db.rest('PATCH', 'profiles', {
@@ -83,7 +84,7 @@ async function deleteAccount(db, user, body) {
 // Everything the caller's own account holds, and nothing about anyone else. Photos are links, not bytes.
 async function exportData(db, user) {
   const uid = String(user.uid);
-  const one = async (table, query) => db.rest('GET', table, { query }).catch(() => []);
+  const one = async (table, query) => db.rest('GET', table, { query }).catch(e => { log.warn('read_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }); return []; });
   const [profile, listings, reservations, payments, memberships, messages] = await Promise.all([
     one('profiles', `pi_uid=eq.${enc(uid)}&select=*`),
     one('listings', `owner_uid=eq.${enc(uid)}&select=*&order=created_at.desc&limit=500`),

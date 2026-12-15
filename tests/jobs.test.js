@@ -162,3 +162,49 @@ test('a wrong token cannot be guessed at speed: the route rate-limits the caller
   assert.equal(last.c, 429, 'the eleventh attempt is refused before the token is even compared');
   clear();
 });
+
+test('a job that cannot read reports a failure, not a quiet zero', async () => {
+  // The bug this exists for: expireReservations and reconcileAll ended in .catch(() => []), so a database that
+  // refused the query looked exactly like a day with nothing to do - and three broken queries hid behind it for a
+  // day. A failed read is now failed:1 and ok:false, with a log line.
+  const db = fake();
+  const down = { ...db, rest: async (method, table, opts) => {
+    if (method === 'GET') throw new Error('the database is not answering');
+    return db.rest(method, table, opts);
+  } };
+  const { jobs } = load(db);
+
+  const expired = await jobs.expireReservations(down);
+  assert.deepEqual(expired, { expired: 0, failed: 1, ok: false });
+
+  const reconciled = await jobs.reconcileAll(down);
+  assert.equal(reconciled.failed, 1);
+  assert.equal(reconciled.ok, false);
+  assert.equal(reconciled.checked, 0, 'nothing was checked, and the result says so');
+});
+
+test('a payment Pi cannot be asked about counts as a failure, and the rest still run', async () => {
+  clear();
+  const old = new Date(Date.now() - 3600e3).toISOString();
+  const db = fake({ payments: [
+    { pi_payment_id: 'p1', uid: 'u1', kind: 'reservation', listing_ref: 'L1', status: 'approved', created_at: old },
+    { pi_payment_id: 'p2', uid: 'u1', kind: 'reservation', listing_ref: 'L1', status: 'approved', created_at: old }
+  ] });
+  const { jobs } = load(db);
+  const out = await jobs.reconcileAll(db, { piPaymentFn: async id => { if (id === 'p1') throw new Error('Pi is down'); return { status: {} }; } });
+
+  assert.equal(out.checked, 2);
+  assert.equal(out.failed, 1);
+  assert.equal(out.ok, false);
+});
+
+test('invariants say unavailable rather than "all clear" when a check cannot run', async () => {
+  const db = fake();
+  const broken = { ...db, raw: async () => { throw new Error('the database is not answering'); } };
+  const { jobs } = load(db);
+  const out = await jobs.checkInvariants(broken);
+
+  assert.equal(out.ok, false, 'we could not ask is not the money is fine');
+  assert.ok(out.unavailable >= 1);
+  assert.equal(out.total, 0);
+});

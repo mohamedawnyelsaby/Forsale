@@ -27,6 +27,7 @@
 // The work itself lives in the underscore modules beside it, so a later feature can grow here without a
 // thirteenth function.
 const db = require('./_db');
+const log = require('./_log');
 const { requireUser, requireActive } = require('./_auth');
 const { wrap, httpErr } = require('./_util');
 const { reconcile } = require('./_pay');
@@ -55,8 +56,8 @@ module.exports = wrap(async (req, res) => {
   if (req.method === 'GET') {
     if (what === 'me') return res.json(await meView(db, user));
     if (what === 'company') return res.json(await companyView(db, user));
-    await reconcile(user.uid).catch(() => {}); // finish payments whose confirmation was interrupted
-    await runLazy(db).catch(() => {}); // a reservation whose week is up does not need a cron to be true
+    await reconcile(user.uid).catch(e => log.warn('write_failed', { where: 'my', error: String((e && e.message) || e).slice(0, 120) })); // finish payments whose confirmation was interrupted
+    await runLazy(db).catch(e => log.warn('write_failed', { where: 'my', error: String((e && e.message) || e).slice(0, 120) })); // a reservation whose week is up does not need a cron to be true
     if (what === 'listings') return res.json(await listingsView(db, user));
     if (what === 'reservations') return res.json(await reservationsView(db, user));
     if (what === 'admin-companies') return res.json(await adminCompanies(db, user));

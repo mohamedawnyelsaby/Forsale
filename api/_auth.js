@@ -1,4 +1,5 @@
 const db = require('./_db');
+const log = require('./_log');
 const { enc } = require('./_util');
 // Identifies the caller from OUR signed session (issued by /api/login after App Studio validated the Pi token).
 // Never trust a uid or username sent by the browser, and never call Pi's /v2/me here.
@@ -17,7 +18,9 @@ async function requireUser(req) {
     // suspended_at arrives with a migration. A database without it must still answer, and the deleted check above
     // must not stop working because of a column that is not there yet, so the query falls back rather than failing.
     const rows = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(user.uid)}&select=deleted_at,suspended_at` })
-      .catch(() => db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(user.uid)}&select=deleted_at` }).catch(() => []));
+      .catch(e => { log.debug('read_failed', { where: '_auth', why: 'suspended_at not there yet', error: String((e && e.message) || e).slice(0, 120) });
+        return db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(user.uid)}&select=deleted_at` })
+          .catch(e2 => { log.warn('read_failed', { where: '_auth', error: String((e2 && e2.message) || e2).slice(0, 120) }); return []; }); });
     if (rows[0] && rows[0].deleted_at) throw httpErr(401, 'this account was deleted');
     user.suspended = Boolean(rows[0] && rows[0].suspended_at);
   }
@@ -46,7 +49,7 @@ function requireActive(user) {
 // reservation. A database without the column says no, which is what it did before the column existed.
 async function isSuspended(uid) {
   if (!db.configured() || !uid) return false;
-  const rows = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=suspended_at` }).catch(() => null);
+  const rows = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=suspended_at` }).catch(e => { log.warn('read_failed', { where: '_auth', error: String((e && e.message) || e).slice(0, 120) }); return null; });
   return Boolean(rows && rows[0] && rows[0].suspended_at);
 }
 

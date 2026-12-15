@@ -1,4 +1,5 @@
 const db = require('./_db');
+const log = require('./_log');
 const { requireUser, optionalUser, requireActive, isSuspended } = require('./_auth');
 const { wrap, httpErr, enc, UUID } = require('./_util');
 const { canManage, companyOf, isMember, NOT_DEMO, DEMO_UIDS } = require('./_own');
@@ -37,10 +38,10 @@ async function photoFlag(photos, uid) {
     .map(u => u.slice(base.length)).filter(Boolean);
   if (!keys.length) return false;
   // the hashes of this account's own photos, then whether any of those images also sits under another account
-  const mine = await db.rest('GET', 'photo_hashes', { query: `path=in.(${keys.map(k => enc(k)).join(',')})&owner_uid=eq.${enc(uid)}&select=hash` }).catch(() => []);
+  const mine = await db.rest('GET', 'photo_hashes', { query: `path=in.(${keys.map(k => enc(k)).join(',')})&owner_uid=eq.${enc(uid)}&select=hash` }).catch(e => { log.warn('read_failed', { where: 'listings', error: String((e && e.message) || e).slice(0, 120) }); return []; });
   const hashes = [...new Set(mine.map(r => String(r.hash)))].filter(h => /^[0-9a-f]{64}$/.test(h));
   if (!hashes.length) return false;
-  const other = await db.rest('GET', 'photo_hashes', { query: `hash=in.(${hashes.join(',')})&owner_uid=neq.${enc(uid)}&select=hash&limit=1` }).catch(() => []);
+  const other = await db.rest('GET', 'photo_hashes', { query: `hash=in.(${hashes.join(',')})&owner_uid=neq.${enc(uid)}&select=hash&limit=1` }).catch(e => { log.warn('read_failed', { where: 'listings', error: String((e && e.message) || e).slice(0, 120) }); return []; });
   return other.length > 0;
 }
 
@@ -115,8 +116,8 @@ async function sellerTrust(db, row) {
           and l.owner_uid <> all($2::text[])
           and r.buyer_uid <> all($2::text[])`,
       [uid, DEMO_UIDS]
-    ).catch(() => []),
-    db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=created_at` }).catch(() => [])
+    ).catch(e => { log.warn('read_failed', { where: 'listings', error: String((e && e.message) || e).slice(0, 120) }); return []; }),
+    db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=created_at` }).catch(e => { log.warn('read_failed', { where: 'listings', error: String((e && e.message) || e).slice(0, 120) }); return []; })
   ]);
   const c = (counts && counts[0]) || {};
   const resolved = Number(c.resolved) || 0;
@@ -166,7 +167,7 @@ module.exports = wrap(async (req, res) => {
       if ((r.status !== 'active' || DEMO_UIDS.includes(String(r.owner_uid))) && !mine) throw httpErr(404, 'not found');
       // defense in depth: even if a suspended seller's listing still says 'active', it is not on offer
       if (r.status === 'active' && !mine && await isSuspended(r.owner_uid)) throw httpErr(404, 'not found');
-      const trust = await sellerTrust(db, r).catch(() => null);
+      const trust = await sellerTrust(db, r).catch(e => { log.warn('read_failed', { where: 'listings', error: String((e && e.message) || e).slice(0, 120) }); return null; });
       return res.json({ ...pub(r, mine), seller_trust: trust });
     }
     // Search, filters and keyset pagination live in api/_search.js: a search needs row-value comparisons and a
@@ -189,7 +190,7 @@ module.exports = wrap(async (req, res) => {
     await db.rest('POST', 'profiles', { body: { pi_uid: user.uid, username: user.username }, prefer: 'resolution=merge-duplicates' });
     // a company account, or a member posting on its behalf, puts the listing under the company; everyone else
     // keeps it personal. posted_by always records the person, so a company dashboard can say who posted what.
-    const company_uid = await companyOf(db, user.uid).catch(() => null);
+    const company_uid = await companyOf(db, user.uid).catch(e => { log.warn('read_failed', { where: 'listings', error: String((e && e.message) || e).slice(0, 120) }); return null; });
     const body = { ...o, owner_uid: user.uid, posted_by: user.uid, company_uid, status: 'pending_payment' };
     if (o.photos && o.photos.length && await photoFlag(o.photos, user.uid)) body.needs_review = true;
     const row = (await db.rest('POST', 'listings', { body, prefer: 'return=representation' }))[0];

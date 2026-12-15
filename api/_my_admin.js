@@ -4,6 +4,7 @@
 // session: a session that was issued to an admin yesterday is not proof that the person is one now. And the
 // badge is only ever set by this path, never by the account itself, so no request body can grant it.
 const { httpErr, enc, UUID } = require('./_util');
+const log = require('./_log');
 const { DEMO_UIDS } = require('./_own');
 const { piPayment, applyEffects } = require('./_pay');
 
@@ -58,7 +59,7 @@ async function adminCompanies(db, user) {
     // the badge migration has not reached this database yet: list the companies, say the badge is unavailable
     rows = await db.rest('GET', 'profiles', {
       query: 'account_role=eq.company&select=pi_uid,username,company_name,created_at&order=company_name.asc&limit=500'
-    }).catch(() => []);
+    }).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return []; });
     return { migrated: false, companies: rows.map(pub) };
   }
   return { migrated: true, companies: rows.map(pub) };
@@ -121,8 +122,8 @@ async function adminFlagged(db, user) {
   const [reports, people] = await Promise.all([
     db.rest('GET', 'reports', {
       query: `listing_id=in.(${ids.join(',')})&select=listing_id,reason,note,created_at&order=created_at.desc&limit=500`
-    }).catch(() => []),
-    uids.length ? db.rest('GET', 'profiles', { query: `pi_uid=in.(${uids.map(enc).join(',')})&select=pi_uid,username` }).catch(() => []) : []
+    }).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return []; }),
+    uids.length ? db.rest('GET', 'profiles', { query: `pi_uid=in.(${uids.map(enc).join(',')})&select=pi_uid,username` }).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return []; }) : []
   ]);
   const name = new Map(people.map(p => [String(p.pi_uid), String(p.username || '')]));
   const byListing = new Map();
@@ -195,8 +196,8 @@ async function adminPayments(db, user) {
   const uids = [...new Set(rows.map(r => String(r.uid || '')).filter(Boolean))];
   const listingIds = [...new Set(rows.map(r => String(r.listing_ref || '')).filter(v => UUID.test(v)))];
   const [people, listings] = await Promise.all([
-    uids.length ? db.rest('GET', 'profiles', { query: `pi_uid=in.(${uids.map(enc).join(',')})&select=pi_uid,username` }).catch(() => []) : [],
-    listingIds.length ? db.rest('GET', 'listings', { query: `id=in.(${listingIds.join(',')})&select=id,title` }).catch(() => []) : []
+    uids.length ? db.rest('GET', 'profiles', { query: `pi_uid=in.(${uids.map(enc).join(',')})&select=pi_uid,username` }).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return []; }) : [],
+    listingIds.length ? db.rest('GET', 'listings', { query: `id=in.(${listingIds.join(',')})&select=id,title` }).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return []; }) : []
   ]);
   const name = new Map(people.map(p => [String(p.pi_uid), String(p.username || '')]));
   const title = new Map(listings.map(l => [String(l.id), String(l.title || '')]));
@@ -239,7 +240,7 @@ const total = rows => (rows && rows[0] ? Number(rows[0].n) || 0 : 0);
 async function adminOverview(db, user) {
   await requireAdmin(db, user);
   const since = sinceIso();
-  const q = (text, values = [since]) => db.raw(text, values).catch(() => []);
+  const q = (text, values = [since]) => db.raw(text, values).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return []; });
   const [accounts, listings, payments, reservations, flagged, owed] = await Promise.all([
     q(`select created_at::date as day, count(*)::int as n from profiles where created_at >= $1 group by 1 order by 1`),
     q(`select created_at::date as day, count(*)::int as n from listings where created_at >= $1 group by 1 order by 1`),
@@ -249,7 +250,7 @@ async function adminOverview(db, user) {
     q(`select count(*)::int as n from payments where status in ('unapplied','refund_due')`, [])
   ]);
   // The same six invariants the health output reports, so the owner sees a broken money state where he works.
-  const invariants = await require('./_jobs').checkInvariants(db).catch(() => null);
+  const invariants = await require('./_jobs').checkInvariants(db).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return null; });
   const newAccounts = byDay(accounts), newListings = byDay(listings);
   const days = [...new Set([...Object.keys(newAccounts), ...Object.keys(newListings)])].sort();
   const paymentsByStatus = byStatus(payments), reservationsByStatus = byStatus(reservations);
@@ -348,7 +349,7 @@ async function paymentRetry(db, user, b) {
   const led = (await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(id)}&select=*` }))[0];
   if (!led) throw httpErr(404, 'not found');
   if (led.status !== 'unapplied') throw httpErr(400, 'only a payment waiting for a human can be retried here');
-  const p = await piPayment(id).catch(() => null);
+  const p = await piPayment(id).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return null; });
   if (!(p && p.status && p.status.developer_completed)) {
     throw httpErr(409, 'Pi does not say this payment completed, so nothing was retried');
   }
@@ -376,7 +377,7 @@ async function adminUsers(db, user, q) {
     const p = rows[0];
     if (!p) throw httpErr(404, 'no such account');
     // four grouped counts, all bound to this one uid
-    const count = (text, values = [uid]) => db.raw(text, values).catch(() => []);
+    const count = (text, values = [uid]) => db.raw(text, values).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return []; });
     const [listings, reservations, payments, reports] = await Promise.all([
       count(`select status, count(*)::int as n from listings where owner_uid = $1 group by 1`),
       count(`select status, count(*)::int as n from reservations where buyer_uid = $1 group by 1`),
@@ -418,7 +419,7 @@ async function adminUsers(db, user, q) {
       order by username asc
       limit ${USER_SEARCH_MAX}`,
     [term.replace(/[\\%_]/g, m => '\\' + m) + '%']
-  ).catch(() => []));
+  ).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return []; }));
   return {
     results: (rows || []).map(p => ({
       uid: p.pi_uid, username: p.username || '', role: p.role || 'user',
@@ -475,9 +476,9 @@ async function adminAudit(db, user, q) {
   const targetIds = [...new Set(page.map(r => String(r.target || '')).filter(Boolean))];
   const targetListingIds = targetIds.filter(t => UUID.test(t));
   const [admins, people, listings] = await Promise.all([
-    adminUids.length ? db.rest('GET', 'profiles', { query: `pi_uid=in.(${adminUids.map(enc).join(',')})&select=pi_uid,username` }).catch(() => []) : [],
-    targetIds.length ? db.rest('GET', 'profiles', { query: `pi_uid=in.(${targetIds.map(enc).join(',')})&select=pi_uid,username` }).catch(() => []) : [],
-    targetListingIds.length ? db.rest('GET', 'listings', { query: `id=in.(${targetListingIds.join(',')})&select=id,title` }).catch(() => []) : []
+    adminUids.length ? db.rest('GET', 'profiles', { query: `pi_uid=in.(${adminUids.map(enc).join(',')})&select=pi_uid,username` }).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return []; }) : [],
+    targetIds.length ? db.rest('GET', 'profiles', { query: `pi_uid=in.(${targetIds.map(enc).join(',')})&select=pi_uid,username` }).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return []; }) : [],
+    targetListingIds.length ? db.rest('GET', 'listings', { query: `id=in.(${targetListingIds.join(',')})&select=id,title` }).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return []; }) : []
   ]);
   const adminName = new Map(admins.map(p => [String(p.pi_uid), String(p.username || '')]));
   const personName = new Map(people.map(p => [String(p.pi_uid), String(p.username || '')]));
@@ -555,7 +556,7 @@ async function funnel(db, user) {
   const rows = await db.raw(
     `select day::text as day, name, count(*)::int as n from events where day >= $1::date group by 1, 2 order by 1, 2`,
     [since]
-  ).catch(() => []);
+  ).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return []; });
   const counts = {}, names = new Set(), days = new Set();
   let all = 0;
   for (const r of rows) {

@@ -3,6 +3,7 @@ const { piPayment, applyEffects, isDemoPayment, storePayer } = require('../_pay'
 const { requireUser } = require('../_auth');
 const db = require('../_db');
 const { wrap, httpErr, enc } = require('../_util');
+const log = require('../_log');
 
 // Called after the user signs the transaction. Pi verifies it on the blockchain; only then do we publish/record anything.
 module.exports = wrap(async (req, res) => {
@@ -46,7 +47,7 @@ module.exports = wrap(async (req, res) => {
     const r = await piFetch(`/payments/${paymentId}/complete`, { method: 'POST', body: JSON.stringify({ txid }) }, 10000);
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { // it may already have been completed by an earlier attempt
-      const again = await piPayment(paymentId).catch(() => null);
+      const again = await piPayment(paymentId).catch(e => { log.warn('pay', { payment_id: paymentId, what: 'Pi re-read failed after /complete said no', error: String(e.message || e).slice(0, 120) }); return null; });
       if (!(again && again.status && again.status.developer_completed)) return res.status(r.status).json(d);
     }
   }
@@ -55,7 +56,7 @@ module.exports = wrap(async (req, res) => {
     // it is read now - after Pi has verified the transaction - and never from the request body. A missing address
     // is stored as null and changes nothing about the payment.
     if (!demo) {
-      const settled = await piPayment(paymentId).catch(() => null);
+      const settled = await piPayment(paymentId).catch(e => { log.warn('pay', { payment_id: paymentId, what: 'Pi record unreadable when storing the payer', error: String(e.message || e).slice(0, 120) }); return null; });
       if (settled) await storePayer(paymentId, settled);
     }
     const out = await applyEffects(led, txid);
