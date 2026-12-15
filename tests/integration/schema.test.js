@@ -10,7 +10,10 @@ const h = require('./helpers');
 test('db/schema.sql applies to an empty database and a second run changes nothing', { skip: h.SKIP }, async () => {
   const c = await h.client();
   try {
-    // Start from nothing, so the first apply is the same work a fresh database does.
+    // Start from nothing, so the first apply is the same work a fresh database does. The extensions go first: a
+    // schema drop removes their objects but can leave the pg_extension row, and `create extension if not exists` then
+    // fails on the leftover name (23505, seen on the first CI run).
+    await c.query('drop extension if exists pg_trgm cascade; drop extension if exists pgcrypto cascade;');
     await c.query('drop schema public cascade; create schema public;');
     await h.applySchema(c);
     const first = await h.catalog(c);

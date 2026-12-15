@@ -77,7 +77,12 @@ const iso = (ms = 0) => new Date(Date.now() + ms).toISOString();
 
 // A profile, a listing and a payment, written through the app's own data layer so the translator is exercised too.
 async function profile(db, uid, extra = {}) {
-  await db.rest('POST', 'profiles', { body: { pi_uid: uid, username: uid, ...extra }, prefer: 'resolution=ignore-duplicates' });
+  // role and account_role are stated rather than left to defaults: the constraint is explicit about what a profile
+  // may be, and a test that relies on a default is testing the default, not the profile.
+  await db.rest('POST', 'profiles', {
+    body: { pi_uid: uid, username: uid, role: 'user', account_role: 'buyer', ...extra },
+    prefer: 'resolution=ignore-duplicates'
+  });
   return uid;
 }
 

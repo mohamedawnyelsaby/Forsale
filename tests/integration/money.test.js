@@ -231,7 +231,9 @@ test('a suspended seller\'s listings are not on offer in search', { skip: h.SKIP
   const { c, db, search } = await fresh();
   try {
     await h.profile(db, 'seller-ok');
-    await h.profile(db, 'seller-suspended', { suspended_at: new Date().toISOString() });
+    await h.profile(db, 'seller-suspended', {
+      suspended_at: new Date().toISOString(), suspended_by: 'admin', suspended_note: 'suspended for the test'
+    });
     await h.listing(db, R(9), 'seller-ok', 'active');
     await h.listing(db, R(10), 'seller-suspended', 'active');
 
