@@ -26,10 +26,32 @@ async function client() {
 
 // Point the app at the test database and hand back its modules. The modules are cleared first: api/_db.js builds its
 // pool once from DATABASE_URL, so a module left in the cache would still be pointing at whatever loaded it before.
+// A rejected write is the hardest thing to diagnose from CI, where the only evidence is a log line: the app reports a
+// sanitised "database rejected the request" plus the Postgres code, and nothing about what was sent. Every call the
+// tests make through this wrapper names the table, the columns in the body and the code, so one CI run says what went
+// wrong instead of three. It changes nothing about the call itself.
+function explain(db) {
+  return {
+    ...db,
+    rest: async (method, table, opts = {}) => {
+      try {
+        return await db.rest(method, table, opts);
+      } catch (e) {
+        const body = opts && opts.body;
+        const columns = Array.isArray(body) ? 'array' : (body && typeof body === 'object' ? Object.keys(body).join(',') : '');
+        throw new Error(`[integration] ${method} ${table} rejected (code ${e.code || 'none'}, status ${e.status || 'none'})`
+          + (columns ? ` body columns [${columns}]` : '')
+          + (opts && opts.query ? ` query "${opts.query}"` : '')
+          + `: ${e.message}`);
+      }
+    }
+  };
+}
+
 function app() {
   process.env.DATABASE_URL = url();
   for (const key of Object.keys(require.cache)) if (/\/api\/[^/]+\.js$/.test(key)) delete require.cache[key];
-  const db = require('../../api/_db.js');
+  const db = explain(require('../../api/_db.js'));
   return {
     db,
     pay: require('../../api/_pay.js'),
@@ -88,7 +110,9 @@ async function profile(db, uid, extra = {}) {
 
 async function listing(db, id, owner, status = 'active', extra = {}) {
   await db.rest('POST', 'listings', {
-    body: { id, owner_uid: owner, title: 'A flat in ' + id, city: 'Cairo', price_pi: 100, status, photos: [], ...extra },
+    // type has no default and is not null: a listing without it is refused by the schema (23502), which is exactly
+    // what the instrumented wrapper reported on the first CI runs.
+    body: { id, owner_uid: owner, title: 'A flat in ' + id, city: 'Cairo', type: 'apt', price_pi: 100, status, photos: [], ...extra },
     prefer: 'resolution=ignore-duplicates'
   });
   return id;

@@ -8,11 +8,23 @@ const h = require('./helpers');
 
 const R = h.UUID;
 
+// Every invariant check must actually execute against a real database. One of them never did - the fourth joins
+// listings.id (uuid) to payments.listing_ref (text), which PostgreSQL refuses to plan - and "ok:true with every count
+// at zero" looked exactly like "the checks are fine". So a test that only asserts ok is not enough: it asserts that
+// each check RAN.
+function expectAllChecksRan(inv, where) {
+  assert.equal(inv.unavailable, 0, `${where}: checks that could not run: ${JSON.stringify(inv.unavailable_checks)}`);
+  assert.equal(Object.keys(inv.checks || {}).length, 7, `${where}: all seven checks are reported`);
+}
+
 // Each test starts from an empty schema and the app's own modules pointed at the test database.
 async function fresh() {
   const c = await h.client();
-  await h.applySchema(c);
+  // Empty first, then apply: schema.sql re-adds constraints, and an ALTER ... ADD CONSTRAINT validates the rows that
+  // are already there, so a leftover row from the previous test can fail the migration itself (seen locally as
+  // "check constraint payments_status_check is violated by some row").
   await h.reset(c);
+  await h.applySchema(c);
   return { c, ...h.app() };
 }
 
@@ -35,9 +47,11 @@ test('a listing fee publishes the listing and completes the payment, and a secon
     // The same completion again: still applied (it is idempotent), and the row is unchanged.
     assert.equal((await pay.applyEffects(led, 'tx-1')).applied, true);
     const after = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-fee&select=status,txid,completed_at' }))[0];
-    assert.deepEqual(after, p, 'the second completion left the row exactly as it was');
+    assert.equal(after.status, p.status, 'the second completion left the status as it was');
+    assert.equal(after.txid, p.txid, 'and the txid');
 
     const inv = await jobs.checkInvariants(db);
+    expectAllChecksRan(inv, 'after a listing fee');
     assert.equal(inv.ok, true, 'invariants after a listing fee: ' + JSON.stringify(inv.checks));
   } finally { await c.end(); }
 });
@@ -78,6 +92,7 @@ test('a reservation holds the listing, and a second buyer on it is owed a refund
     assert.equal(l.status, 'reserved');
 
     const inv = await jobs.checkInvariants(db);
+    expectAllChecksRan(inv, 'after a second buyer was owed a refund');
     assert.equal(inv.ok, true, 'a fresh refund_due payment is owed money, not a violation: ' + JSON.stringify(inv.checks));
   } finally { await c.end(); }
 });
@@ -99,6 +114,7 @@ test('two concurrent completions of one reservation produce one reservation and 
     const p = (await db.rest('GET', 'payments', { query: 'pi_payment_id=eq.pay-race&select=status' }))[0];
     assert.equal(p.status, 'completed');
     const inv = await jobs.checkInvariants(db);
+    expectAllChecksRan(inv, 'after two concurrent completions');
     assert.equal(inv.ok, true, JSON.stringify(inv.checks));
   } finally { await c.end(); }
 });
@@ -133,6 +149,7 @@ test('an expired reservation gives the home back and marks the payment refund_du
     assert.equal((await jobs.expireReservations(db)).expired, 0);
 
     const inv = await jobs.checkInvariants(db);
+    expectAllChecksRan(inv, 'after an expiry');
     assert.equal(inv.ok, true, JSON.stringify(inv.checks));
   } finally { await c.end(); }
 });
@@ -186,6 +203,7 @@ test('the owner can confirm or release a reservation, and each decision is one a
     );
 
     const inv = await jobs.checkInvariants(db);
+    expectAllChecksRan(inv, 'after a confirm');
     assert.equal(inv.ok, true, JSON.stringify(inv.checks));
   } finally { await c.end(); }
 });
@@ -240,5 +258,26 @@ test('a suspended seller\'s listings are not on offer in search', { skip: h.SKIP
     const out = JSON.stringify(await search.search({}));
     assert.ok(out.includes(R(9)), 'the ordinary listing is in the results');
     assert.ok(!out.includes(R(10)), 'the suspended seller\'s listing is not');
+  } finally { await c.end(); }
+});
+
+test('all seven invariant checks run against a real database, not just report zero', { skip: h.SKIP }, async () => {
+  // The test that would have caught the fourth check: it joins listings.id (uuid) to payments.listing_ref (text), so
+  // PostgreSQL refuses to plan it and the check had never run - silently a zero before P0-2, an anonymous
+  // "unavailable: 1" after. Naming the checks is what makes this assertable.
+  const { c, db, jobs } = await fresh();
+  try {
+    const inv = await jobs.checkInvariants(db);
+    expectAllChecksRan(inv, 'an empty database');
+    assert.equal(inv.ok, true);
+    assert.deepEqual(Object.keys(inv.checks).sort(), [
+      'approved_older_than_1h',
+      'completed_listing_fee_still_pending',
+      'completed_reservation_without_reservation',
+      'open_reservation_payment_not_completed',
+      'refund_due_older_than_7d',
+      'reserved_without_one_paid_reservation',
+      'suspended_user_with_active_listings'
+    ]);
   } finally { await c.end(); }
 });

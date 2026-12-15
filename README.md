@@ -108,6 +108,32 @@ better answer. Do not raise it to make a red test green without that sentence.
 
 `npm install && npm test` runs the whole suite in one invocation: 292 tests, about 30 seconds wall on the development box (measured 14 December 2026). `npm run db:check` runs the same query shapes against a real database and cleans up after itself; it needs `DATABASE_URL` in the environment.
 
+### The real-database tests
+
+`npm run test:integration` runs `tests/integration/*.test.js` against a real PostgreSQL, and **skips, with a named
+reason, when `TEST_DATABASE_URL` is not set** - plain `npm test` never needs a database. CI runs them in the
+`real-postgres` job against a `postgres:16` service container, and that job is the gate: it is the only place they run
+with the full schema, extensions included.
+
+Two things worth knowing before you debug one:
+
+- They run **one at a time** (`--test-concurrency=1`). Every test starts from an empty schema, and two of them doing
+  DDL at once deadlocked on the first CI run. Concurrency there is a correctness setting, not a speed one.
+- A rejected write is reported by the test helpers as the table, the columns in the body and the Postgres code. That
+  wrapper exists because the first three CI failures were undiagnosable from a log that only said "database rejected
+  the request".
+
+For a local database, `pip install pgserver` gives a PostgreSQL 16 binary with no contrib: the schema's
+`create extension pgcrypto` and `pg_trgm` statements fail, so a local run needs those two lines (and the two
+`gin_trgm_ops` indexes) removed from a **temporary copy** of `db/schema.sql`, restored afterwards. Point the tests at
+it with
+
+    TEST_DATABASE_URL='postgresql://postgres:@/forsale_test?host=<pgdata>&application_name=localhost' npm run test:integration
+
+The `application_name` is load-bearing: `api/_db.js` turns TLS on for anything that is not localhost, and a unix socket
+cannot do TLS. A local pass is evidence that the SQL is well formed; it is **not** the gate, because the schema it runs
+against is missing the extensions and the trigram indexes CI has.
+
 ## Continuous integration and dependency updates
 
 - `.github/workflows/ci.yml` runs `npm ci` and `npm test` on every push to `main` and on every pull request, with a 15-minute timeout and read-only repository access. The Node version is not repeated there: it is read from `engines.node` in `package.json` (`26.x`), the same field Vercel builds with, so CI and the runtime that serves the site cannot drift apart.
