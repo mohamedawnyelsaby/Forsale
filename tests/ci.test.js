@@ -58,5 +58,8 @@ test('the integration suite exists and is skipped, not failed, without a databas
   assert.match(helpers, /TEST_DATABASE_URL is not set/, 'a skipped run has to say what is missing');
   const pkg = JSON.parse(read('package.json'));
   assert.match(pkg.scripts['test:integration'], /tests\/integration\/\*\.test\.js/);
+  // one at a time: every test starts from an empty schema, and two of them doing DDL at once deadlocked on the first
+  // CI run. Concurrency here is not a speed setting, it is correctness.
+  assert.match(pkg.scripts['test:integration'], /--test-concurrency=1/);
   assert.doesNotMatch(pkg.scripts.test, /integration/, 'plain npm test stays green without a database');
 });
