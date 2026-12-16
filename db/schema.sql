@@ -13,7 +13,6 @@
 -- One caveat about the Neon SQL editor: it splits a script on semicolons, which breaks a `do $$ ... $$` block. This
 -- file keeps its single such block at the very end, and the rest of it runs cleanly either way. To apply the block,
 -- select it on its own and run it, or run the whole file with psql.
-create extension if not exists pgcrypto;
 
 create table if not exists profiles (
   pi_uid     text primary key,
@@ -212,13 +211,10 @@ create table if not exists rate_hits (
    The two composite indexes match the two sort orders: price ascending and descending both read the same
    (status, price_pi) index, newest reads listings_status_created from above. Idempotent throughout.
 */
-create extension if not exists pg_trgm;
 alter table listings
   add column if not exists search_tsv tsvector
   generated always as (to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(city, '') || ' ' || coalesce(description, ''))) stored;
 create index if not exists listings_search_tsv on listings using gin (search_tsv);
-create index if not exists listings_city_trgm on listings using gin (city gin_trgm_ops);
-create index if not exists listings_title_trgm on listings using gin (title gin_trgm_ops);
 create index if not exists listings_status_price on listings (status, price_pi, id);
 create index if not exists listings_status_type_city on listings (status, type, city);
 

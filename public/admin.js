@@ -17,6 +17,8 @@ const ADM_TABS=['overview','reports','money','users','companies','audit','funnel
 let admTab=null,admData={},admPending=null,admUserQ='',admUserDetail=null,admAuditAction='',admAuditTarget='';
 
 const admTabLabel=k=>T('admTab_'+k);
+// A date alone is not enough for "when was this checked": two answers a day apart look identical.
+const stamp=v=>v?new Date(v).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
 const admRow=btn=>btn.closest('.mrow');
 const admNoteOf=btn=>{const row=admRow(btn),i=row?row.querySelector('.rnote'):null;return ((i&&i.value)||'').replace(/\s+/g,' ').trim()};
 
@@ -69,6 +71,15 @@ function auditQuery(cursor){
  if(cursor)p.push('cursor='+encodeURIComponent(cursor));
  return p.length?'&'+p.join('&'):'';
 }
+
+// A console tab left open overnight is yesterday's answer, and it looks exactly like a current one. When the page
+// comes back, the open tab is re-asked from the server, not repainted from the cache it was painted from.
+document.addEventListener('visibilitychange',function(){
+ if(document.visibilityState!=='visible')return;
+ if(!admTab||!$('adm'))return;
+ admData[admTab]=undefined;
+ admRefresh();
+});
 
 // Re-render the open tab: from the cache, or from the server when an action invalidated it.
 async function admRefresh(){const el=$('adm');if(!el||!admTab)return;el.innerHTML=admShell(admTab);await renderAdm(admTab)}
@@ -137,7 +148,9 @@ const ADM_RENDER={
   const stat=(icon,label,value)=>`<div class="mrow"><div class="av">${icon}</div><div style="flex:1"><b>${esc(label)}</b><small>${esc(String(value))}</small></div></div>`;
   const t=d.totals||{};
   const dayRows=(d.per_day||[]).slice().reverse().map(x=>`<div class="mrow"><div class="av">📅</div><div style="flex:1"><b>${esc(x.day)}</b><small>${esc(T('ovAccounts'))} ${esc(String(x.accounts))} · ${esc(T('ovListings'))} ${esc(String(x.listings))}</small></div></div>`).join('');
-  return `<h3 class="serif" style="font-size:24px;margin:0 0 6px">${esc(T('admOverview'))}</h3><p class="note" style="margin:0 0 14px">${esc(T('ovWindow'))}</p>`
+  // When the checks were computed, next to the checks themselves. A number with no time on it is a claim about now.
+  const checkedAt=(d.invariants&&d.invariants.checked_at)||(d.jobs&&d.jobs.checked_at)||null;
+  return `<h3 class="serif" style="font-size:24px;margin:0 0 6px">${esc(T('admOverview'))}</h3><p class="note" style="margin:0 0 14px">${esc(T('ovWindow'))}${checkedAt?' · '+esc(T('ovCheckedAt'))+' '+esc(stamp(checkedAt)):''}</p>`
    +stat('👤',T('ovAccounts'),t.accounts||0)
    +stat('🏠',T('ovListings'),t.listings||0)
    +`<div class="mrow"><div class="av">π</div><div style="flex:1"><b>${esc(T('ovPayments'))}</b><small>${chips(d.payments_by_status)}</small></div></div>`

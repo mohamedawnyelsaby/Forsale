@@ -39,7 +39,7 @@ function page(admin, companies) {
       else if (u.includes('what=admin-flagged')) body = { listings: flagged };
       else if (u.includes('what=admin-payments')) body = { payments: [] };
       else if (u.includes('what=admin-overview')) body = { days: 14, totals: { accounts: 7, listings: 3, payments: 4, reservations: 2 }, payments_by_status: { completed: 3, refund_due: 1 }, reservations_by_status: { paid: 2 }, flagged_open: 1, refunds_due: 1, per_day: [{ day: '2026-12-14', accounts: 2, listings: 1 }],
-        invariants: { ok: false, total: 1, unavailable: 1, unavailable_checks: ['completed_listing_fee_still_pending'],
+        invariants: { checked_at: '2026-12-14T09:15:00Z', ok: false, total: 1, unavailable: 1, unavailable_checks: ['completed_listing_fee_still_pending'],
           checks: { reserved_without_one_paid_reservation: { count: 0, ids: [] }, paid_reservation_on_unreserved_listing: { count: 1, ids: ['res-9'] } } },
         incidents: { items: [{ kind: 'job', subject: 'expire', state: 'open', raised_count: 3, last_raised_at: '2026-12-14T00:00:00Z', note: 'overdue' },
                               { kind: 'invariant', subject: 'paid_reservation_on_unreserved_listing', state: 'acknowledged', raised_count: 1, last_raised_at: '2026-12-13T00:00:00Z', note: 'count=1' }], truncated: true },
@@ -393,4 +393,21 @@ test('the overview lists the incidents that are open, and says when the list is 
   assert.match(t, /acknowledged, still open/, 'an acknowledgement is not a repair, and the label says so');
   assert.match(t, /×3/, 'a repeat says how many times');
   assert.match(t, /cut at 100/, 'a truncated list says so instead of reading as complete');
+});
+
+test('the overview says when the checks were computed, and re-asks when the page comes back', async () => {
+  const w = page(true, []);
+  await wait(150); await open(w, 'overview');
+  const t = view(w);
+  assert.match(t, /checks computed/, 'a number with no time on it is a claim about now');
+  // Rendered in the reader's timezone, so the expectation is computed the same way rather than hard-coded to UTC.
+  const expectStamp = new Date('2026-12-14T09:15:00Z').toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  assert.ok(t.includes(expectStamp), 'the time the server sent, in local time: ' + expectStamp);
+
+  // A tab left open overnight looked exactly like a current one: the cache answered for ever.
+  const before = adminAsked(w).filter(u => /admin-overview/.test(u)).length;
+  w.document.dispatchEvent(new w.Event('visibilitychange'));
+  await wait(400);
+  const after = adminAsked(w).filter(u => /admin-overview/.test(u)).length;
+  assert.equal(after, before + 1, 'coming back asks the server again');
 });
