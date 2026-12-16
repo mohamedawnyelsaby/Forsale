@@ -39,109 +39,104 @@ html[dir="rtl"] body{font-family:Inter,"Segoe UI",Tahoma,sans-serif}
 
   <section id="en">
     <h1>Privacy</h1>
-    <p class="mut">Last updated: 14 December 2026. This page describes what the service actually does, not what it might do one day.</p>
+    <p class="mut">Last updated: 16 December 2026.</p>
 
     <h2>What we collect</h2>
     <ul>
-      <li><b>Your Pi identity:</b> the username Pi returns when you sign in. We do not ask for an email, a phone number or an address to create an account.</li>
-      <li><b>What you publish:</b> listing titles, city, type, price in Pi, rooms, area, description, amenities and the photos you upload.</li>
-      <li><b>What you do on the platform:</b> reservations you make or receive, messages you send in a reservation thread, reports you file.</li>
-      <li><b>Payments:</b> the Pi payment id, its amount and its status. The card or wallet behind it belongs to Pi and never reaches us.</li>
-      <li><b>Technical:</b> a signed session cookie or local storage entry that keeps you signed in, and the language and theme you chose. Nothing for advertising, and no third-party analytics or tracking scripts.</li>
+      <li><b>Your Pi identity:</b> Pi returns your username and account ID when you sign in. Forsale does not ask you for an email, phone number or street address to create an account.</li>
+      <li><b>What you publish:</b> listing details, photos and an optional map point.</li>
+      <li><b>What you do on the platform:</b> for example, reservations, messages, reports, saved searches and message read status.</li>
+      <li><b>Payments:</b> records include the Pi payment ID, amount and status. For completed payments, see the section below on the wallet address.</li>
+      <li><b>Technical:</b> Forsale keeps a signed session token in memory while the app is open. A sign-in marker stored on the device lets the app try to reconnect through Pi when you return.</li>
     </ul>
 
     <h2>Why we hold it</h2>
     <p>To run the marketplace: show listings, take a reservation fee, let a seller answer a reservation, keep both sides of a reservation able to talk, and let an admin review a report. Payment records are also kept because money needs a record.</p>
 
     <h2>Who can see it</h2>
-    <p>Your listings and their public details are visible to anyone. Your reservation is visible to you, to the seller (or the company that owns the listing) and to the platform owner for support and dispute handling. Messages are visible to the two sides of that reservation. Payment records are visible to you and to the platform owner.</p>
+    <p>Anyone can see published public listings and their public details. The public view rounds an optional map point. Your reservation is visible to you, to the seller (or the company that owns the listing) and to the platform owner for support and dispute handling. Messages are visible to the two sides of that reservation. Payment records are visible to you and to the platform owner.</p>
 
     <h2>How long we keep it</h2>
-    <p>Listings and messages stay while the account exists. Reservations stay as a record of what happened. When you delete your account, the identity goes and the anonymised payment record stays: <b>how long that record is kept is a decision of the operator and is not fixed by this page</b> — it will be stated here once decided. [[RETENTION_PERIOD_DECISION]]</p>
+    <p>Reservations and payment records can remain after account deletion. Payment records can still contain your Pi account ID and, where available, the payer wallet address. The operator has not yet specified how long payment records are kept.</p>
 
     <h2>Deleting your account</h2>
-    <p>You can delete your account from the account panel in the app. Deleting removes your username and company name, marks your listings deleted and removes their title, description and photos from storage, deletes your saved searches, replaces the messages you wrote with a placeholder, and removes your team memberships: both the ones you held and the team of a company you ran. It is refused while you have a reservation in progress or a payment still being settled, so the other side is not stranded. After deletion the account cannot sign in again.</p>
+    <p>You can request deletion from the account panel. The app blocks deletion while you have an open reservation or a payment being settled. When deletion completes, the account cannot sign in, its username and company name are cleared, and its own listings are marked deleted and their titles, descriptions and photo links cleared or replaced. The app checks up to 500 of your listings for photos to remove. If the listing scan or storage setup is unavailable, or a cleanup step fails, photos or other records may remain, including messages, team memberships or saved searches.</p>
 
     <h2>Taking your data with you</h2>
-    <p>The same panel has an export that returns everything tied to your own account as JSON: your profile, your listings, your reservations, your payments, your memberships and the messages you sent.</p>
+    <p>The account panel offers a JSON export for your profile, listings, reservations you made as a buyer, payments, team memberships and messages you sent. It includes up to 500 items each for listings, reservations and payments, and up to 1,000 messages. It does not include saved searches or seller-side reservations.</p>
 
     <h2>Counting what happens, without counting you</h2>
-    <p>We keep a count of a few actions: a listing viewed, a question asked to Marwan, a reservation started or paid, a listing created or paid for, a search, a share. Each row holds the name of the action, the day, and, when the action was about a listing, that listing's id. Your account appears only as a one-way hash made with a secret held on the server, so events from the same person can be counted together and the stored value cannot be turned back into a username. We do not store your IP address, your device, or anything that follows you to another site, and there is no third-party analytics script on any page. These counts are used to see where people give up, not to build a profile of anyone.</p>
+    <p>We keep a count of a few actions: a listing viewed, a question asked to Marwan, a reservation started or paid, a listing created or paid for, a search, a share. Each row holds the name of the action, the day, and, when the action was about a listing, that listing's id. When a server secret is configured, event records use a keyed hash of the account ID so the app can count events from the same account together. To limit abuse, the rate limiter stores a hash derived from the request's IP address instead of storing the address itself. These counts are used to see where people give up, not to build a profile of anyone.</p>
 
     <h2>Questions to Marwan</h2>
-    <p>Marwan is an AI advisor, not a person. When you ask him something, your question, the earlier questions in that same conversation and the public details of the listings being compared are sent to a model provider outside Forsale (today Google Gemini, Groq or Anthropic, whichever answers first) so that it can write the reply. Nothing about your account travels with them: no username, no Pi identity, no payment. How a provider handles what it receives is governed by its own terms, not by this page. A general question with no listing and no conversation behind it is cached for up to six hours under a one-way hash of the question, so the same question is not paid for twice; nothing in that cache says who asked.</p>
+    <p>When you use Marwan, Forsale may send your question to one or more AI providers outside Forsale: Google Gemini, Groq or Anthropic. A request for an answer can also include up to six earlier messages in the conversation, public or sample listing details, and selected details from a draft listing if you share it with Marwan. Forsale does not add your username, Pi account ID or payment records to these requests. If you type personal information into the conversation, it may be sent with your message. Each provider's own terms govern how it handles what it receives. Forsale may reuse answers to general questions for up to six hours. It looks up those answers using a one-way hash of the question, not your account.</p>
 
     <h2>Cookies and local storage</h2>
-    <p>We use local storage for your session, your language and your theme, and for the homes you saved on this device. No advertising cookies, no cross-site tracking.</p>
+    <p>The app uses local storage on this device for settings such as language and theme, the sign-in marker, saved homes and the last map point used by the listing editor.</p>
 
     <h2>Pi payments</h2>
     <p>Payments happen inside Pi Browser through the Pi SDK. We never see your keys or your balance. A reservation fee is a fee for the reservation, not part of the price of the home; the price is agreed with the seller.</p>
 
     <h2>The wallet address that paid</h2>
-    <p>When a payment completes, we store the wallet address that sent the Pi. It is read from Pi's own record of the payment, never typed by you, and it is kept for one reason: a refund is sent by hand, and the address is where it goes. No other address is collected and no balance is ever read. How long this record is kept is the retention decision described above.</p>
+    <p>When Pi's payment record provides the payer wallet address, Forsale stores it in the payment record so the operator can use it to send a manual refund. The retention period for the payment record is not yet specified.</p>
 
     <h2>Your rights</h2>
-    <p>You can see your data (the export), correct what you published (edit a listing), and delete your account. For anything else, write to [[CONTACT_EMAIL]].</p>
+    <p>You can use the account panel to request deletion or export the categories listed above. You can edit listings you manage. A privacy contact address has not yet been published.</p>
 
-    <h2>Changes</h2>
-    <p>If this page changes in a way that affects what we hold about you, the date at the top changes and the change is announced in the app.</p>
-
+    <!-- Maintainer: fill [[OWNER_LEGAL_NAME]], [[GOVERNING_LAW]], [[CONTACT_EMAIL]], and [[RETENTION_PERIOD_DECISION]] only after the operator confirms them. Update both languages. -->
     <div class="note">
-      <b>Before mainnet:</b> the operator's legal identity, contact address, retention period and governing law are still placeholders on this page ([[OWNER_LEGAL_NAME]], [[CONTACT_EMAIL]], [[GOVERNING_LAW]]). A lawyer should review this text before the service handles real money at scale. Nothing here is a legal claim we cannot support.
+      The operator's legal name and the governing law have not yet been published.
     </div>
   </section>
 
   <section id="ar" hidden>
     <h1>الخصوصية</h1>
-    <p class="mut">آخر تحديث: 14 ديسمبر 2026. تصف هذه الصفحة ما يفعله الموقع فعلًا، لا ما قد يفعله لاحقًا.</p>
+    <p class="mut">آخر تحديث: 16 ديسمبر 2026.</p>
 
     <h2>ما الذي نجمعه</h2>
     <ul>
-      <li><b>هويتك في Pi:</b> اسم المستخدم الذي تعيده Pi عند تسجيل الدخول. لا نطلب بريدًا ولا هاتفًا ولا عنوانًا لإنشاء حساب.</li>
-      <li><b>ما تنشره:</b> عنوان الإعلان والمدينة والنوع والسعر بـ Pi والغرف والمساحة والوصف والمرافق والصور التي ترفعها.</li>
-      <li><b>ما تفعله على المنصة:</b> الحجوزات التي تجريها أو تستقبلها، والرسائل داخل محادثة الحجز، والبلاغات التي تقدّمها.</li>
-      <li><b>المدفوعات:</b> معرّف دفعة Pi ومبلغها وحالتها. البطاقة أو المحفظة التي خلفها تخصّ Pi ولا تصل إلينا.</li>
-      <li><b>بيانات تقنية:</b> جلسة موقّعة تُبقيك مسجّلًا، واللغة والمظهر اللذان اخترتهما. لا شيء للإعلانات، ولا أدوات تتبّع من طرف ثالث.</li>
+      <li><b>هويتك في Pi:</b> ترسل Pi اسم المستخدم ومعرّف حسابك عند تسجيل الدخول. لا يطلب منك فورسيل بريدًا إلكترونيًا أو رقم هاتف أو عنوان سكن لإنشاء حساب.</li>
+      <li><b>ما تنشره:</b> تفاصيل الإعلان والصور ونقطة اختيارية على الخريطة.</li>
+      <li><b>ما تفعله على المنصة:</b> مثل الحجوزات والرسائل والبلاغات وعمليات البحث المحفوظة وحالة قراءة الرسائل.</li>
+      <li><b>المدفوعات:</b> تشمل سجلات الدفع معرّف دفعة Pi ومبلغها وحالتها. للمدفوعات المكتملة، راجع قسم عنوان المحفظة أدناه.</li>
+      <li><b>بيانات تقنية:</b> يحتفظ فورسيل برمز جلسة موقّع في الذاكرة أثناء فتح التطبيق. ويتيح مؤشر تسجيل دخول محفوظ على الجهاز للتطبيق محاولة إعادة الاتصال عبر Pi عند عودتك.</li>
     </ul>
 
     <h2>لماذا نحتفظ بها</h2>
     <p>لتشغيل السوق: عرض الإعلانات، وتحصيل رسم الحجز، وتمكين البائع من الرد على الحجز، وإبقاء طرفي الحجز قادرين على التواصل، وتمكين الإدارة من مراجعة البلاغات. ونحتفظ بسجلات الدفع لأن المال يحتاج سجلًا.</p>
 
     <h2>من يراها</h2>
-    <p>إعلاناتك وتفاصيلها العامة يراها أي زائر. حجزك يراه أنت والبائع (أو الشركة المالكة للإعلان) ومالك المنصة لأغراض الدعم وحلّ الخلافات. الرسائل يراها طرفا الحجز. سجلات الدفع تراها أنت ومالك المنصة.</p>
+    <p>يمكن لأي زائر رؤية الإعلانات المنشورة للعامة وتفاصيلها العامة. وتظهر النقطة الاختيارية على الخريطة في العرض العام بصورة تقريبية. حجزك يراه أنت والبائع (أو الشركة المالكة للإعلان) ومالك المنصة لأغراض الدعم وحلّ الخلافات. الرسائل يراها طرفا الحجز. سجلات الدفع تراها أنت ومالك المنصة.</p>
 
     <h2>مدة الاحتفاظ</h2>
-    <p>تبقى الإعلانات والرسائل ما دام الحساب قائمًا، وتبقى الحجوزات سجلًّا لما حدث. وعند حذف الحساب تذهب الهوية ويبقى سجل الدفع مجهول الهوية: <b>ومدة الاحتفاظ بذلك السجل قرار يخصّ مشغّل الموقع وليست محددة في هذه الصفحة</b> — وستُذكر هنا عند تحديدها. [[RETENTION_PERIOD_DECISION]]</p>
+    <p>قد تبقى سجلات الحجوزات والمدفوعات بعد حذف الحساب. وقد تظل سجلات الدفع تتضمّن معرّف حسابك في Pi وعنوان محفظة الدافع إن كان متاحًا. لم يحدّد مشغّل الموقع بعد مدة الاحتفاظ بسجلات الدفع.</p>
 
     <h2>حذف حسابك</h2>
-    <p>يمكنك حذف حسابك من لوحة الحساب داخل التطبيق. الحذف يزيل اسم المستخدم واسم الشركة، ويجعل إعلاناتك محذوفة ويزيل عنوانها ووصفها وصورها من التخزين، ويحذف عمليات البحث المحفوظة لديك، ويستبدل رسائلك بعبارة بديلة، ويزيل عضويتك في الفرق: سواء العضويات التي كنت فيها أو فريق الشركة التي كنت تديرها. ويُرفض الحذف إذا كان لديك حجز جارٍ أو دفعة قيد التسوية، حتى لا يتضرر الطرف الآخر. وبعد الحذف لا يمكن للحساب تسجيل الدخول مرة أخرى.</p>
+    <p>يمكنك طلب حذف حسابك من لوحة الحساب. يرفض التطبيق الحذف إذا كان لديك حجز جارٍ أو دفعة قيد التسوية. عند اكتمال الحذف، يتعذّر تسجيل الدخول إلى الحساب، ويُزال اسم المستخدم واسم الشركة، وتُعلَّم إعلانات الحساب على أنها محذوفة وتُزال عناوينها وأوصافها وروابط صورها أو تُستبدل. يفحص التطبيق ما يصل إلى 500 من إعلاناتك بحثًا عن صور لإزالتها. إذا تعذّر فحص الإعلانات أو لم يتوفّر إعداد التخزين أو فشلت خطوة من خطوات التنظيف، فقد تبقى صور أو سجلات أخرى، منها الرسائل أو عضويات الفرق أو عمليات البحث المحفوظة.</p>
 
     <h2>أخذ بياناتك</h2>
-    <p>في اللوحة نفسها يوجد تصدير يعيد كل ما يخصّ حسابك بصيغة JSON: ملفك الشخصي وإعلاناتك وحجوزاتك ومدفوعاتك وعضوياتك والرسائل التي أرسلتها.</p>
+    <p>تتيح لوحة الحساب تصدير ملف بصيغة JSON يتضمّن ملفك الشخصي وإعلاناتك والحجوزات التي أجريتها كمشترٍ ومدفوعاتك وعضوياتك في الفرق والرسائل التي أرسلتها. يشمل التصدير ما يصل إلى 500 عنصر لكلٍّ من الإعلانات والحجوزات والمدفوعات، وما يصل إلى 1,000 رسالة. ولا يشمل عمليات البحث المحفوظة أو الحجوزات التي استقبلتها كبائع.</p>
 
     <h2>نعدّ ما يحدث دون أن نعدّك أنت</h2>
-    <p>نحتفظ بعدد قليل من الأحداث: إعلان تمت مشاهدته، سؤال لمروان، حجز بدأ أو دُفع، إعلان أُنشئ أو دُفع مقابله، بحث، مشاركة. ويحمل كل سجل اسم الحدث واليوم، ومعرّف الإعلان إن كان الحدث يخصّ إعلانًا. أما حسابك فيظهر بصيغة تجزئة أحادية الاتجاه بمفتاح سري على الخادم، فيمكن عدّ أحداث الشخص نفسه معًا ولا يمكن ردّ القيمة المخزّنة إلى اسم مستخدم. لا نخزّن عنوان IP ولا الجهاز ولا شيئًا يتبعك إلى موقع آخر، ولا يوجد أي سكربت تحليلات من طرف ثالث في أي صفحة. تُستخدم هذه الأعداد لمعرفة أين يتوقف الناس، لا لبناء ملف عن أحد.</p>
+    <p>نحتفظ بعدد قليل من الأحداث: إعلان تمت مشاهدته، سؤال لمروان، حجز بدأ أو دُفع، إعلان أُنشئ أو دُفع مقابله، بحث، مشاركة. ويحمل كل سجل اسم الحدث واليوم، ومعرّف الإعلان إن كان الحدث يخصّ إعلانًا. عند إعداد مفتاح سرّي على الخادم، تستخدم سجلات الأحداث قيمة تجزئة لمعرّف الحساب بذلك المفتاح، كي يتمكّن التطبيق من عدّ أحداث الحساب نفسه معًا. للحدّ من إساءة الاستخدام، يخزّن نظام تحديد معدّل الطلبات قيمة تجزئة مشتقّة من عنوان IP للطلب بدلًا من تخزين العنوان نفسه. تُستخدم هذه الأعداد لمعرفة أين يتوقف الناس، لا لبناء ملف عن أحد.</p>
 
     <h2>الأسئلة إلى مروان</h2>
-    <p>مروان مستشار ذكاء اصطناعي وليس شخصًا. عندما تسأله شيئًا، يُرسل سؤالك والأسئلة السابقة في المحادثة نفسها والتفاصيل العامة للإعلانات التي تُقارن إلى مزوّد نموذج خارج فورسيل (اليوم Google Gemini أو Groq أو Anthropic، أيّها أجاب أولًا) ليكتب الرد. ولا ينتقل معها شيء عن حسابك: لا اسم مستخدم ولا هوية Pi ولا دفعة. وكيفية تعامل المزوّد مع ما يستلمه يحكمها شروطه هو، لا هذه الصفحة. ويُحفظ السؤال العام الذي لا يخصّ إعلانًا ولا تسبقه محادثة لمدة تصل إلى ست ساعات بصيغة تجزئة أحادية الاتجاه للسؤال، حتى لا يُدفع ثمن السؤال نفسه مرتين؛ ولا يقول شيء في ذلك المخزون من الذي سأل.</p>
+    <p>عند استخدام مروان، قد يرسل فورسيل سؤالك إلى مزوّد أو أكثر من مزوّدي الذكاء الاصطناعي خارج فورسيل: Google Gemini أو Groq أو Anthropic. وقد يتضمّن طلب الرد أيضًا ما يصل إلى ست رسائل سابقة في المحادثة، وتفاصيل من إعلانات عامة أو تجريبية، وبعض تفاصيل مسودة إعلان إذا شاركتها مع مروان. لا يضيف فورسيل اسم المستخدم أو معرّف حساب Pi أو سجلات الدفع إلى هذه الطلبات. إذا كتبت معلومات شخصية في المحادثة، فقد تُرسل مع رسالتك. وتحدّد شروط كل مزوّد كيف يتعامل مع ما يتلقّاه. وقد يعيد فورسيل استخدام إجابات الأسئلة العامة لمدة تصل إلى ست ساعات. ويبحث عنها باستخدام تجزئة أحادية الاتجاه للسؤال، لا باستخدام حسابك.</p>
 
     <h2>ملفات تعريف الارتباط والتخزين المحلي</h2>
-    <p>نستخدم التخزين المحلي للجلسة واللغة والمظهر وللعقارات المحفوظة على هذا الجهاز. لا ملفات إعلانية ولا تتبّع عبر المواقع.</p>
+    <p>يستخدم التطبيق التخزين المحلي على هذا الجهاز لإعدادات مثل اللغة والمظهر، ومؤشر تسجيل الدخول، والعقارات المحفوظة، وآخر نقطة على الخريطة استخدمها محرّر الإعلانات.</p>
 
     <h2>مدفوعات Pi</h2>
     <p>تتم المدفوعات داخل متصفح Pi عبر Pi SDK. لا نرى مفاتيحك ولا رصيدك. رسم الحجز مقابل الحجز وليس جزءًا من ثمن العقار، والثمن يُتفق عليه مع البائع.</p>
 
     <h2>عنوان المحفظة التي دفعت</h2>
-    <p>عند إتمام الدفع نخزّن عنوان المحفظة التي أرسلت عملة Pi. يُقرأ العنوان من سجلّ Pi نفسه ولا تكتبه أنت، ويُحتفظ به لسبب واحد: الاسترداد يُرسَل يدويًا، وهذا العنوان هو مكان إرساله. ولا نجمع أي عنوان آخر ولا نقرأ أي رصيد. ومدة الاحتفاظ بهذا السجل هي قرار الاحتفاظ المذكور أعلاه.</p>
+    <p>عندما يتضمّن سجلّ الدفع لدى Pi عنوان محفظة الدافع، يخزّنه فورسيل في سجلّ الدفع ليتمكّن المشغّل من استخدامه في إرسال استرداد يدوي. لم تُحدّد بعد مدة الاحتفاظ بسجلّ الدفع.</p>
 
     <h2>حقوقك</h2>
-    <p>يمكنك الاطلاع على بياناتك (التصدير)، وتصحيح ما نشرته (تعديل الإعلان)، وحذف حسابك. ولأي أمر آخر راسلنا على [[CONTACT_EMAIL]].</p>
-
-    <h2>التغييرات</h2>
-    <p>إذا تغيّرت هذه الصفحة بما يؤثر على ما نحتفظ به عنك، يتغيّر التاريخ أعلاه ويُعلن التغيير داخل التطبيق.</p>
+    <p>يمكنك استخدام لوحة الحساب لطلب الحذف أو تصدير الفئات المذكورة أعلاه. ويمكنك تعديل الإعلانات التي تديرها. لم يُنشر بعد عنوان للتواصل بشأن الخصوصية.</p>
 
     <div class="note">
-      <b>قبل الشبكة الرئيسية:</b> الهوية القانونية للمشغّل وعنوان التواصل ومدة الاحتفاظ والقانون الحاكم ما زالت مواضع مؤقتة في هذه الصفحة ([[OWNER_LEGAL_NAME]]، [[CONTACT_EMAIL]]، [[GOVERNING_LAW]]). وينبغي أن يراجع محامٍ هذا النص قبل أن يتعامل الموقع مع أموال حقيقية على نطاق واسع. لا شيء هنا ادعاء قانوني لا نستطيع إثباته.
+      لم يُنشر بعد الاسم القانوني للمشغّل أو القانون الحاكم.
     </div>
   </section>
 </div>

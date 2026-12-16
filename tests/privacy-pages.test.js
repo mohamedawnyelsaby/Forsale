@@ -86,10 +86,12 @@ test('the account sheet offers the export and the deletion, both only for a sign
   assert.match(html, /api\/my\?what=export/);
 });
 
-test('the privacy page states what is collected and keeps the owner decisions as visible placeholders', () => {
+test('the privacy page keeps the pending owner decisions in a comment, not in page text', () => {
   for (const token of ['[[OWNER_LEGAL_NAME]]', '[[CONTACT_EMAIL]]', '[[GOVERNING_LAW]]', '[[RETENTION_PERIOD_DECISION]]']) {
-    assert.ok(privacy.includes(token), token);
+    const comments = privacy.match(/<!--[\s\S]*?-->/g) || [];
+    assert.ok(comments.some(comment => comment.includes(token)), token);
   }
+  assert.doesNotMatch(privacy.replace(/<!--[\s\S]*?-->/g, ''), /\[\[|\]\]/);
   assert.match(privacy, /id="en"/);
   assert.match(privacy, /id="ar"/);
   assert.match(privacy, /dir = lang === 'ar' \? 'rtl' : 'ltr'/);
