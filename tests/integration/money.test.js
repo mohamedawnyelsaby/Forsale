@@ -14,7 +14,7 @@ const R = h.UUID;
 // each check RAN.
 function expectAllChecksRan(inv, where) {
   assert.equal(inv.unavailable, 0, `${where}: checks that could not run: ${JSON.stringify(inv.unavailable_checks)}`);
-  assert.equal(Object.keys(inv.checks || {}).length, 10, `${where}: all ten checks are reported`);
+  assert.equal(Object.keys(inv.checks || {}).length, 11, `${where}: all eleven checks are reported`);
 }
 
 // Each test starts from an empty schema and the app's own modules pointed at the test database.
@@ -259,7 +259,7 @@ test('a suspended seller\'s listings are not on offer in search', { skip: h.SKIP
   } finally { await c.end(); }
 });
 
-test('all ten invariant checks run against a real database, not just report zero', { skip: h.SKIP }, async () => {
+test('all eleven invariant checks run against a real database, not just report zero', { skip: h.SKIP }, async () => {
   // The test that would have caught the fourth check: it joins listings.id (uuid) to payments.listing_ref (text), so
   // PostgreSQL refuses to plan it and the check had never run - silently a zero before P0-2, an anonymous
   // "unavailable: 1" after. Naming the checks is what makes this assertable.
@@ -275,6 +275,7 @@ test('all ten invariant checks run against a real database, not just report zero
       'open_reservation_payment_not_completed',
       'paid_not_fulfilled',
       'paid_reservation_on_unreserved_listing',
+      'payment_backing_more_than_one_live_reservation',
       'refund_due_older_than_7d',
       'reserved_without_one_paid_reservation',
       'suspended_user_with_active_listings',

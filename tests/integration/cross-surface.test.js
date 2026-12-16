@@ -39,10 +39,10 @@ test('a healthy database: both surfaces say the money is checked', { skip: h.SKI
     assert.equal(a.invariants.unavailable, 0);
     assert.deepEqual(a.unreadable, [], 'nothing was unreadable');
     assert.equal(b.body.ok, true);
-    // The money itself, not just the verdict: every one of the ten checks ran and every count is zero. "ok: true with
+    // The money itself, not just the verdict: every one of the eleven checks ran and every count is zero. "ok: true with
     // every count at zero" looked exactly like "the checks are fine" once before, when a check had never executed.
     assert.equal(a.invariants.total, 0, JSON.stringify(a.invariants.checks));
-    assert.equal(Object.keys(a.invariants.checks).length, 10, 'all ten checks are reported, none dropped');
+    assert.equal(Object.keys(a.invariants.checks).length, 11, 'all eleven checks are reported, none dropped');
     for (const [name, chk] of Object.entries(a.invariants.checks)) assert.equal(chk.count, 0, name + ' is clean');
     // And the job dates: the console names the instant the run log holds, and its state is the one the bar reads.
     for (const name of Object.keys(a.jobs.jobs)) {
