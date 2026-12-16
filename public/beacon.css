@@ -1,0 +1,34 @@
+/* The owner's beacon bar. Default red, and it stays red until a beacon says otherwise.
+   Logical properties only (inline-start/inline-end), so RTL needs no separate rule; light and dark from the OS
+   preference; readable at 380px. Nothing here carries the safety claim - the default-red markup does. */
+#beacon {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding-block: .4rem;
+  padding-inline: .75rem;
+  font: 500 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  border-block-end: 1px solid rgba(0, 0, 0, .12);
+  background: #b3261e;
+  color: #fff;
+}
+#beacon[data-state="green"] { background: #1e6b3a; }
+#beacon[data-state="amber"] { background: #8a5a00; }
+#beacon .beacon-dot {
+  inline-size: .6rem;
+  block-size: .6rem;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+#beacon .beacon-text { flex: 1; }
+#beacon[hidden] { display: none; }
+
+@media (prefers-color-scheme: dark) {
+  #beacon { border-block-end-color: rgba(255, 255, 255, .18); }
+  #beacon[data-state="green"] { background: #174d2b; }
+}
+
+@media (max-width: 380px) {
+  #beacon { font-size: 12px; padding-inline: .5rem; }
+}

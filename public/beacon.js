@@ -59,5 +59,80 @@
     return { green: reasons.length === 0, reasons: reasons };
   }
 
-  return { CHECKS: CHECKS, STATUSES: STATUSES, checkManifest: checkManifest, verdict: verdict };
+  // The words the bar shows. Kept here, keyed by the page's language, so the default-red markup needs no data-i key
+  // and the i18n audit test stays untouched.
+  var TEXT = {
+    en: { red: 'Health not confirmed', green: 'All checks passed', amber: 'Some checks could not run', unchecked: 'Health not checked yet' },
+    ar: { red: 'الحالة غير مؤكدة', green: 'كل الفحوص سليمة', amber: 'بعض الفحوص لم تعمل', unchecked: 'لم يُفحص بعد' }
+  };
+
+  // Painting the bar. No framework, no innerHTML from anything that came off the wire: text only.
+  function paint(doc, state, key) {
+    var el = doc && doc.getElementById ? doc.getElementById('beacon') : null;
+    if (!el) return false;
+    var lang = String((doc.documentElement && doc.documentElement.lang) || 'en').slice(0, 2).toLowerCase();
+    var words = TEXT[lang] || TEXT.en;
+    el.setAttribute('data-state', state);
+    var label = el.querySelector ? el.querySelector('.beacon-text') : null;
+    if (label) label.textContent = words[key] || words.red;
+    return true;
+  }
+
+  // The check itself. The bar is already red in the HTML; this only ever has the power to turn it green by proving
+  // every condition in verdict(). No token means no check, and no check means the bar stays red and says so.
+  function run(opts) {
+    var o = opts || {};
+    var doc = o.doc || (typeof document !== 'undefined' ? document : null);
+    var win = o.win || (typeof window !== 'undefined' ? window : null);
+    var fetchFn = o.fetch || (win && win.fetch ? win.fetch.bind(win) : null);
+    var token = o.token != null ? o.token : (win && typeof win.ForsaleToken === 'function' ? win.ForsaleToken() : null);
+    var nonce = o.nonce || (Math.random().toString(36).slice(2) + Date.now().toString(36));
+    var expected = { schemaVersion: o.schemaVersion == null ? 1 : o.schemaVersion, nonce: nonce };
+
+    if (!token) { paint(doc, 'red', 'unchecked'); return Promise.resolve({ green: false, reasons: ['no session on this page'] }); }
+    if (!fetchFn) { paint(doc, 'red', 'unchecked'); return Promise.resolve({ green: false, reasons: ['no fetch'] }); }
+
+    var url = '/api/health?beacon=1&nonce=' + encodeURIComponent(nonce);
+    return Promise.resolve(fetchFn(url, { headers: { authorization: 'Bearer ' + token }, cache: 'no-store' }))
+      .then(function (res) {
+        return res.json().catch(function () { return null; }).then(function (body) { return { status: res.status, body: body }; });
+      })
+      .then(function (answer) {
+        var v = verdict({ status: answer.status, body: answer.body, expected: expected, stale: false });
+        if (v.green) { paint(doc, 'green', 'green'); return v; }
+        // a check that could not run is amber; a check that failed is red. Both are "not green", which is the point.
+        var unknownOnly = answer.body && answer.body.checks && Object.keys(answer.body.checks).every(function (k) {
+          return answer.body.checks[k] !== 'fail';
+        });
+        paint(doc, unknownOnly ? 'amber' : 'red', unknownOnly ? 'amber' : 'red');
+        return v;
+      })
+      .catch(function (e) {
+        paint(doc, 'red', 'red');
+        return { green: false, reasons: ['the beacon could not be reached'] };
+      });
+  }
+
+  // Wire it to the page: on load, when the tab becomes visible again, and on demand. No interval in the MVP.
+  function start(win, doc) {
+    var w = win || (typeof window !== 'undefined' ? window : null);
+    var d = doc || (typeof document !== 'undefined' ? document : null);
+    if (!w || !d || !d.getElementById || !d.getElementById('beacon')) return false;
+    run({ win: w, doc: d });
+    if (d.addEventListener) {
+      d.addEventListener('visibilitychange', function () {
+        if (d.visibilityState === 'visible') run({ win: w, doc: d });
+      });
+    }
+    w.ForsaleBeaconCheck = function () { return run({ win: w, doc: d }); };
+    return true;
+  }
+
+  var api = { CHECKS: CHECKS, STATUSES: STATUSES, checkManifest: checkManifest, verdict: verdict, run: run, start: start, TEXT: TEXT };
+  if (typeof window !== 'undefined' && window && typeof document !== 'undefined' && document) {
+    // the script tag runs after the bar exists; if it does not, start() returns false and the bar stays red
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { start(); });
+    else start();
+  }
+  return api;
 }));

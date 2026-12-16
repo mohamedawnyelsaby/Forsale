@@ -259,6 +259,11 @@ section{scroll-margin-top:76px}.chat{scroll-margin-top:86px}
 </style>
 </head>
 <body>
+<link rel="stylesheet" href="/beacon.css">
+<!-- The owner's beacon: present in the HTML, red by default. It can only turn green when the page holds a live
+     session and the endpoint proves every check. If the script never runs, this stays red - which is the point. -->
+<div id="beacon" role="alert" aria-live="polite" data-state="red"><span class="beacon-dot" aria-hidden="true"></span><span class="beacon-text">Health not confirmed</span></div>
+<script src="/beacon.js"></script>
 <a class="skip" href="#browse" data-i="skip">Skip to content</a>
 <noscript><p style="padding:96px 20px;text-align:center;font:18px system-ui">Forsale needs JavaScript to run. · يحتاج Forsale إلى JavaScript ليعمل.</p></noscript>
 <nav><div class="wrap">
@@ -544,7 +549,7 @@ const flushInc=()=>{while(incQ.length)sendInc(incQ.shift()).catch(()=>{})};
 async function connect(silent){let st='sdk';try{if(!silent)toast('…');await piReady;if(!window.Pi)throw new Error('Pi SDK missing');st='auth';const a=await Promise.race([Pi.authenticate(['username','payments'],onInc),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),60000))]);
  st='login';const r=await fetch('/api/login',J({accessToken:a.accessToken}));if(!r.ok){let j=null;try{j=await r.json()}catch(e){}st='login '+r.status+(j&&j.upstream?' / upstream '+j.upstream:'');throw new Error('login '+r.status)}const d=await r.json();
  if(!d||!d.sessionToken||!d.user||!d.user.uid){st='login bad reply';throw new Error('bad reply')}
- user=d.user;A.token=d.sessionToken;ST.set('fs-auth','1');$('login').textContent='@'+user.username;flushInc();if(!silent)toast('@'+user.username);
+ user=d.user;A.token=d.sessionToken;try{window.ForsaleToken=function(){return A.token||null}}catch(e){}ST.set('fs-auth','1');$('login').textContent='@'+user.username;flushInc();if(!silent)toast('@'+user.username);
  if(CFG.db){await loadMe();if(needRole())openRolePicker();refreshAlerts()}}catch(e){if(!silent)toast(T('login1')+' ['+st+(st==='auth'?': '+String((e&&e.message)||e).slice(0,60):'')+']')}}
 $('login').onclick=()=>user?openAcc():connect(false);
 function signOut(){try{flushEvents()}catch(e){}user=null;A.token=null;me={profile:null,company:null,memberships:[]};dashData={role:'seller',ls:[],rs:[],co:null};alertData={alerts:[],total:0};ST.del('fs-auth');$('login').textContent=T('login');syncSaveButton();toast(T('signedout'));if(window.curPg)showPg(window.curPg)}
@@ -661,7 +666,7 @@ const resN=n=>`${n} ${n===1?T('resCount1'):T('resCount')}`;
 async function demoIn(role){
  try{const d=await api('/api/login',{method:'POST',body:{demo:role}});
   if(!d||!d.sessionToken||!d.user)throw new Error('no session');
-  user=d.user;A.token=d.sessionToken;ST.set('fs-auth','1');$('login').textContent='@'+user.username;flushInc();
+  user=d.user;A.token=d.sessionToken;try{window.ForsaleToken=function(){return A.token||null}}catch(e){}ST.set('fs-auth','1');$('login').textContent='@'+user.username;flushInc();
   await loadMe();toast('@'+user.username);goDash();
  }catch(e){toast(T('demoOff'))}}
 
