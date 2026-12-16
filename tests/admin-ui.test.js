@@ -18,6 +18,7 @@ const NASTY = '<img src=x onerror="alert(1)">Co';
 
 let review = [];
 let flagged = [];
+let incidentsFixture = null;   // null means the default two incidents below
 function page(admin, companies) {
   return new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://x.test/', beforeParse(w) {
     w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
@@ -41,7 +42,7 @@ function page(admin, companies) {
       else if (u.includes('what=admin-overview')) body = { days: 14, totals: { accounts: 7, listings: 3, payments: 4, reservations: 2 }, payments_by_status: { completed: 3, refund_due: 1 }, reservations_by_status: { paid: 2 }, flagged_open: 1, refunds_due: 1, per_day: [{ day: '2026-12-14', accounts: 2, listings: 1 }],
         invariants: { checked_at: '2026-12-14T09:15:00Z', ok: false, total: 1, unavailable: 1, unavailable_checks: ['completed_listing_fee_still_pending'],
           checks: { reserved_without_one_paid_reservation: { count: 0, ids: [] }, paid_reservation_on_unreserved_listing: { count: 1, ids: ['res-9'] } } },
-        incidents: { items: [{ kind: 'job', subject: 'expire', state: 'open', raised_count: 3, last_raised_at: '2026-12-14T00:00:00Z', note: 'overdue' },
+        incidents: incidentsFixture || { items: [{ kind: 'job', subject: 'expire', state: 'open', raised_count: 3, last_raised_at: '2026-12-14T00:00:00Z', note: 'overdue' },
                               { kind: 'invariant', subject: 'paid_reservation_on_unreserved_listing', state: 'acknowledged', raised_count: 1, last_raised_at: '2026-12-13T00:00:00Z', note: 'count=1' }], truncated: true },
         jobs: { available: true, stale: ['expire', 'reconcile'], never_ran: [], jobs: { expire: { last_ok_at: '2026-12-13T00:00:00Z', last_count: 2, stale: true, never_ran: false, last_error: null },
           reconcile: { state: 'unknown', stale: true, never_ran: false, last_ok_at: '2026-12-13T00:00:00Z' } } } };
@@ -423,4 +424,17 @@ test('a job whose run log could not be read says so, instead of showing a tick o
   assert.ok(labels.some(l => t.includes(l)), 'the console states the gap: ' + t.slice(t.indexOf('Heartbeats') >= 0 ? t.indexOf('Heartbeats') : 0));
   assert.match(t, /reconcile/, 'and the job is still named');
   assert.doesNotMatch(t, /Invalid Date/, 'and nothing renders a date it never received');
+});
+
+test('an empty incident list is an empty table, not a statement that nothing is wrong', async () => {
+  // The page that said "Nothing is wrong right now" beside a red bar over a cron that never ran.
+  incidentsFixture = { items: [], truncated: false };
+  try {
+    const w = page(true, []);
+    await wait(150);
+    await open(w, 'overview');
+    const t = view(w);
+    assert.doesNotMatch(t, /Nothing is wrong right now/);
+    assert.match(t, /No incident is recorded|لا يوجد بلاغ مسجّل/, 'it says what the list is, not what the world is: ' + t.slice(0, 300));
+  } finally { incidentsFixture = null; }
 });

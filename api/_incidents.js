@@ -130,9 +130,11 @@ async function sync(db, { staleness = null, invariants = null, now = new Date() 
   if (staleness && staleness.available !== false && staleness.jobs) {
     for (const name of Object.keys(staleness.jobs)) {
       const st = staleness.jobs[name] && staleness.jobs[name].state;
-      if (st === 'failed' || st === 'overdue') await doRaise('job', name, st);
+      // 'never' is raised too: a job that has never run is the most likely real failure there is - a cron that was
+      // never configured - and it is not a quiet state. 'grace' stays quiet: the cron is running, this job's turn has
+      // not come, and the grace window already separates "too new to know" from "never ran".
+      if (st === 'failed' || st === 'overdue' || st === 'never') await doRaise('job', name, st);
       else if (st === 'ok') await doResolve('job', name);
-      // 'grace' is late and known, not a fault yet; 'never' on a fresh database is not a fault either.
     }
   }
   if (invariants && typeof invariants === 'object') {

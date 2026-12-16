@@ -90,6 +90,8 @@ function incidentsBlock(inc){
  const head=`<h3 class="serif" style="font-size:20px;margin:24px 0 10px">${esc(T('ovIncidents'))}</h3>`;
  if(!inc) return head+`<p class="note">${esc(T('admNoCounts'))}</p>`;
  const items=inc.items||[];
+ // An empty table is not a fact about the world: it is an empty table. Saying "nothing is wrong" from it is how the
+ // console told the owner everything was fine next to a red bar over a cron that had never been configured.
  if(!items.length) return head+`<p class="note">${esc(T('ovIncidentNone'))}</p>`;
  const rows=items.map(i=>{
   const state=i.state==='acknowledged'?T('incAck'):T('incOpen');

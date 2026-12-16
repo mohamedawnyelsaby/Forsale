@@ -143,3 +143,12 @@ test('raise, acknowledge and resolve all key the subject the same way', async ()
   const keys = seen.map(c => c.params[1]);
   assert.equal(new Set(keys).size, 1, 'one incident, one key, whichever transition touches it');
 });
+
+test('a job that never ran is an incident, not a quiet state', async () => {
+  // The most likely real failure there is: a cron that was never configured. The console used to show an empty list,
+  // "Nothing is wrong right now", next to a red bar.
+  const db = rec();
+  const out = await incidents.sync(db, { staleness: { available: true, jobs: { expire: { state: 'never' }, alert: { state: 'grace' } } } });
+  assert.ok(out.raised.includes('job:expire'), out.raised.join(','));
+  assert.ok(!out.raised.some(k => k.includes('alert')), 'grace stays quiet: the cron is running, the turn has not come');
+});
