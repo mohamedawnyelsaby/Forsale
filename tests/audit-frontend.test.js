@@ -70,7 +70,7 @@ test('E: a suspended seller keeps the reason on the dashboard, and is told who t
 test('G: the full-screen panels hold focus, and Escape closes them', () => {
   assert.match(html, /function overlayOpen\(\)/, 'there is one notion of "which panel is open"');
   assert.match(html, /el\.inert=!!ov/, 'everything else on the page is inert while a panel is open');
-  assert.match(html, /e\.key==='Escape'[\s\S]{0,220}hidePg\(\)/, 'Escape closes the property page the way its own control does');
+  assert.match(html, /e\.key==='Escape'[\s\S]{0,400}\$\('pgBack'\)/, 'Escape closes the property page through its own back control, so the URL does not stay on a listing that is no longer shown');
   assert.match(html, /e\.key!=='Tab'\)return/, 'and Tab is the only other key it handles');
   assert.match(html, /new MutationObserver\(syncOverlay\)/, 'the router can keep driving the panels: the observer notices');
   assert.match(html, /addEventListener\('keydown',overlayKeys,true\)/, 'captured before the page sees it');

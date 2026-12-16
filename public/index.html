@@ -835,7 +835,11 @@ function syncOverlay(){
 }
 function overlayKeys(e){
  const ov=overlayOpen();if(!ov)return;
- if(e.key==='Escape'){e.preventDefault();if(ov.id==='lb')$('lb').classList.remove('on');else if(ov.id==='pg')hidePg();else if(ov.id==='dash')dashBack();else closeAdm();return}
+ if(e.key==='Escape'){e.preventDefault();if(ov.id==='lb')$('lb').classList.remove('on');
+  // the page's own back control knows whether to go back in history or replace the hash; Escape uses it rather than
+  // leaving the URL on #p<id> with nothing shown, where tapping the same card again would do nothing
+  else if(ov.id==='pg'){const b=$('pgBack');if(b)b.click();else hidePg()}
+  else if(ov.id==='dash')dashBack();else closeAdm();return}
  if(e.key!=='Tab')return;
  const f=[...ov.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(el=>!el.disabled&&el.offsetParent!==null);
  if(!f.length)return;
