@@ -337,7 +337,9 @@ async function jobStaleness(db, { now = Date.now(), config = CONFIG } = {}) {
                                 (array_agg(ok order by ran_at desc))[1] as last_was_ok,
                                 count(*)::int as runs
                            from job_run_log group by job, source`);
-    first = (await db.raw('select min(ran_at) as first_at from job_run_log'))[0];
+    // The grace window is measured from the first CRON row only. A lazy run is written by a page load, so counting it
+    // would let any visitor open a window in which four jobs that have never run read as merely late.
+    first = (await db.raw("select min(ran_at) as first_at from job_run_log where source = 'cron'"))[0];
   } catch (e) {
     log.debug('job_run_log_unavailable', { error: why(e) });
     return { available: false, stale: [], grace: [], never_ran: [], jobs: {} };
@@ -348,6 +350,7 @@ async function jobStaleness(db, { now = Date.now(), config = CONFIG } = {}) {
   // A row dated in the future must not buy the whole system a grace period: min(ran_at) would be in the future and
   // every never-run job would read as 'grace'. Such a first row is ignored for that purpose.
   const firstAt = firstRaw != null && firstRaw <= now + FUTURE ? firstRaw : null;
+  // Only a real cron row can make the system young. With no cron row at all, a job has never run and says so.
   const young = firstAt != null && now - firstAt < config.grace_ms;
   const jobs = {}, stale = [], grace = [], neverRan = [];
   for (const name of Object.keys(config.jobs)) {

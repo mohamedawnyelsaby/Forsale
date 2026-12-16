@@ -67,7 +67,11 @@ module.exports = async (req, res) => {
     if (checks.db === 'ok') {
       try {
         staleness = await require('./_jobs').jobStaleness(db);
-        checks.jobs = staleness.available === false ? 'unknown' : (staleness.stale.length ? 'fail' : 'ok');
+        // Grace is unproven, not ok: the cron exists but this job has not had its turn yet, so nothing has been
+        // shown to work. The bar answers amber ("some checks could not run") rather than a green tick over a job
+        // that has never once completed.
+        checks.jobs = staleness.available === false ? 'unknown'
+          : (staleness.stale.length ? 'fail' : ((staleness.grace && staleness.grace.length) ? 'unknown' : 'ok'));
       } catch (e) {
         checks.jobs = 'unknown';
         log.warn('beacon', { check: 'jobs', error: String((e && e.message) || e).slice(0, 120) });

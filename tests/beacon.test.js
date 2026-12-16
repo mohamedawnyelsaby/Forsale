@@ -44,7 +44,9 @@ test('a stale schema version or a nonce that is not echoed is red', () => {
 });
 
 /* ---------- the endpoint, through the real handler ---------- */
-function fake(seed = {}, { rawThrows = false } = {}) {
+// cronRows: what the staleness query sees. firstCronAt: what min(ran_at) where source = 'cron' returns - null means
+// no cron has ever run, which is the state a lazy page load must not be able to disguise.
+function fake(seed = {}, { rawThrows = false, cronRows = null, firstCronAt = null } = {}) {
   const tables = { profiles: [{ pi_uid: 'u-owner', username: 'owner', role: 'admin' }], listings: [], reservations: [], payments: [], job_run_log: [], ...seed };
   const rest = async (method, table, { query = '' } = {}) => {
     if (method !== 'GET') return [];
@@ -57,7 +59,8 @@ function fake(seed = {}, { rawThrows = false } = {}) {
     if (/^\s*set |^\s*reset /i.test(q)) return [];
     if (rawThrows) throw new Error('the database is not answering');
     if (/select 1 as ok/.test(q)) return [{ ok: 1 }];
-    if (/from job_run_log/.test(q)) return /min\(ran_at\)/.test(q) ? [{ first_at: new Date().toISOString() }] : [];
+    if (/from job_run_log/.test(q) && /min\(ran_at\)/.test(q)) return [{ first_at: firstCronAt }];
+    if (/from job_run_log/.test(q)) return cronRows || [];
     if (/from job_runs/.test(q)) return [];
     if (/count\(\*\)/.test(q)) return [{ n: 0, ids: [] }];
     return [];
@@ -84,9 +87,12 @@ const get = async (handler, query = {}, headers = {}) => {
   return r;
 };
 const token = () => 'Bearer ' + issue({ uid: 'u-owner', username: 'owner' });
+// Every job clean within its schedule: the one state that is allowed to be green.
+const now = () => new Date().toISOString();
+const healthyCron = () => ['expire', 'reconcile', 'invariants', 'alert'].map(job => ({ job, source: 'cron', last_at: now(), last_ok_at: now(), last_was_ok: true, runs: 3 }));
 
 test('the beacon answers the owner, never caches, and echoes the nonce', async () => {
-  const health = load(fake());
+  const health = load(fake({}, { cronRows: healthyCron(), firstCronAt: now() }));
   const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
 
   assert.equal(r.c, 200, JSON.stringify(r.body));
@@ -156,4 +162,24 @@ test('the verdict names every reason it found, not just the first', () => {
   const v = beacon.verdict({ status: 503, body: { ...GOOD, checks: { db: 'fail' } }, expected, stale: true });
   assert.equal(v.green, false);
   assert.ok(v.reasons.length >= 3, 'status, the checks and staleness: ' + JSON.stringify(v.reasons));
+});
+
+/* ---------- B1: grace is unproven, and a lazy row buys nothing ---------- */
+test('a job in grace is not ok: the bar is amber, never green, for a job that has never completed', async () => {
+  // A cron has run (expire, clean) and the other three have not had their turn: grace, which is unproven.
+  const rows = [{ job: 'expire', source: 'cron', last_at: now(), last_ok_at: now(), last_was_ok: true, runs: 1 }];
+  const health = load(fake({}, { cronRows: rows, firstCronAt: now() }));
+  const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
+  assert.equal(r.body.checks.jobs, 'unknown', JSON.stringify(r.body.checks));
+  assert.equal(r.body.ok, false, 'a green bar over a job that has never run is the failure this exists to prevent');
+  assert.equal(beacon.checkManifest(r.body, expected).ok, false);
+});
+
+test('a lazy run cannot buy the jobs a grace period: with no cron row at all, nothing is ok', async () => {
+  // The reviewer's case: one lazy row written by a page load, no cron row ever, CRON_SECRET unset in production.
+  const rows = [{ job: 'expire', source: 'lazy', last_at: now(), last_ok_at: now(), last_was_ok: true, runs: 1 }];
+  const health = load(fake({}, { cronRows: rows, firstCronAt: null }));
+  const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
+  assert.equal(r.body.checks.jobs, 'fail', 'never run is not grace: ' + JSON.stringify(r.body.checks));
+  assert.equal(r.body.ok, false);
 });

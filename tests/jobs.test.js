@@ -47,7 +47,11 @@ function fake(seed = {}) {
         return [];
       }
       if (/min\(ran_at\) as first_at/i.test(q)) {
-        const first = log.map(r => r.ran_at).sort()[0] || null;
+        // Faithful to the filter: only a cron row can open the grace window. A lazy run is written by a page load, so
+        // if the query stops excluding it, a visitor buys four jobs a day of "late, not broken".
+        const cronOnly = /where source = 'cron'/i.test(q);
+        const src = cronOnly ? log.filter(r => r.source === 'cron') : log;
+        const first = src.map(r => r.ran_at).sort()[0] || null;
         return [{ first_at: first }];
       }
       // The fake is faithful about the statement, not just about the shape: staleness must be computed from the run
@@ -487,7 +491,10 @@ test('a run without a source is refused, because a forgotten argument must not b
   const lazy = await jobs.recordRun(db, 'expire', { ok: true, count: 1, source: 'lazy' });
   assert.equal(lazy.recorded, true);
   const after = await jobs.jobStaleness(db, { now: Date.now() + 60e3 });
-  assert.equal(after.jobs.expire.state, 'grace', 'a lazy run is not a cron run, so it proves nothing about the cron');
+  // This assertion used to read 'grace', which contradicted the sentence above it: if a lazy run proves nothing about
+  // the cron, it cannot buy the cron's jobs a grace window either. It leaves the job exactly where it was.
+  assert.equal(after.jobs.expire.state, 'never', 'a lazy run is not a cron run, so it proves nothing about the cron');
+  assert.ok(after.stale.includes('expire'));
 });
 
 test('the latest cron run decides: a clean run an hour ago and a failed one since reads failed', async () => {
@@ -540,4 +547,13 @@ test('jobHealth takes each job state from the staleness result, not from the sto
   assert.equal(health.jobs.expire.state, staleness.jobs.expire.state, 'the console shows the computed state');
   assert.ok(health.stale.includes('expire'), 'and the job is in the stale list the console reads');
   assert.equal(health.jobs.expire.stale, true);
+});
+
+test('a lazy run cannot open the grace window: with no cron row, a job that never ran is not merely late', async () => {
+  // The reviewer's production case: CRON_SECRET unset, no scheduler, and a page load writes the only row in the log.
+  const db = fake({ job_run_log: [{ job: 'expire', ran_at: iso(-HOUR), source: 'lazy', ok: true, count: 0, error: null }] });
+  const st = await load(db).jobs.jobStaleness(db);
+  assert.equal(st.jobs.expire.state, 'never', 'a lazy row is not evidence that the cron runs at all');
+  assert.deepEqual(st.grace, [], 'no grace for anyone');
+  assert.ok(st.stale.includes('expire') && st.stale.includes('alert'), 'all four are stale: ' + st.stale.join(','));
 });
