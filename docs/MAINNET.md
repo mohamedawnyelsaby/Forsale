@@ -59,8 +59,8 @@ The full table, with sources and with the evidence in this repository, is **`doc
 to read before this section: it separates what the code proves (and what a test fails on), what only the owner can do,
 and what only Pi can accept. Nothing below may be ticked because the code looks right.
 
-These lines are read from Pi's "Mainnet Listing Requirements" as fetched on 14 December 2026, plus the two wallet
-requirements in the owner's own brief, which are **not** on the official pages and are marked secondary in the audit.
+These lines use Pi's Mainnet Listing Requirements and [Launch](https://pi-apps.github.io/pi-sdk-docs/Launch).
+The Launch page describes the official incoming wallet step and the conditional outgoing wallet step.
 
 - [ ] Developer identity verification (KYC) complete in the Pi Developer Portal - **owner only; no code can prove it**.
 - [ ] Branding and domain: the domain does not start with "pi", and no Pi logo, colour or design element is used -
@@ -68,9 +68,9 @@ requirements in the owner's own brief, which are **not** on the official pages a
 - [ ] A production domain verified for one app only, and the mainnet app registered in the Developer Portal.
 - [ ] `PI_SANDBOX=false`, the mainnet app key in `PI_NETWORK_API_KEY`, the mainnet `PI_VALIDATION_KEY`, and
   `/validation-key.txt` reachable.
-- [ ] An incoming multisig wallet approved by the Pi Core Team (secondary source: the owner's brief).
-- [ ] A decision on an **outgoing (app-to-user) wallet**, which is the only way a refund could ever be automatic. The
-  refund procedure in RUNBOOK section 2 is what runs until that is approved and built.
+- [ ] Generate the app wallet keypair, apply for an Incoming Multisig Wallet for U2A, allow time for Pi Core Team review, and connect the approved wallet in the Developer Portal.
+- [ ] If the app needs A2U, check eligibility and apply for an Outgoing Wallet. Pi currently limits A2U to testnet and selected mainnet apps.
+  Forsale does not implement A2U; keep using the manual refund procedure in RUNBOOK section 2.
 - [ ] A second Vercel project (or environment) for mainnet, with its own Neon branch and its own environment variables.
 - [ ] The Pi App Studio / mainnet checklist read in full, and any item not covered here written into this file.
 

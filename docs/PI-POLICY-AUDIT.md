@@ -16,12 +16,10 @@ paraphrased from memory.
 | S2 | Platform API reference (PaymentDTO, approve/complete/cancel, A2U `POST /payments`) | https://pi-apps.github.io/pi-sdk-docs/platform/PlatformAPI | Official |
 | S3 | Payments (approval and completion flow) | https://pi-apps.github.io/pi-sdk-docs/platform/Payments | Official |
 | S4 | Pi SDK docs home (what the SDK is; U2A and A2U) | https://pi-apps.github.io/pi-sdk-docs/ | Official |
-| S5 | The brief the owner forwarded (incoming multisig wallet, separately approved outgoing wallet, own branding) | owner's message, not a Pi page | **Secondary: not verified against official text** |
+| S5 | The brief forwarded by the owner | owner's message, not a Pi page | Secondary |
+| S6 | Launch your app / Mainnet setup (Pi SDK docs) | https://pi-apps.github.io/pi-sdk-docs/Launch | Official |
 
-Two things the official pages do **not** say, although the brief asserts them: that an app needs an incoming
-multisig wallet approved by the Pi Core Team, and that app-to-user payments need a separately approved outgoing
-wallet. S1 and S4 mention only that A2U exists and is a capability of the Platform API. Treat S5 as a
-requirement to satisfy until Pi says otherwise, but do not present it to anyone as Pi's published rule.
+S6 confirms the U2A incoming wallet and the conditional A2U outgoing wallet steps. Wallet setup and approval are Developer Portal checks, not something a source review can prove.
 
 ## Requirements
 
@@ -35,8 +33,8 @@ requirement to satisfy until Pi says otherwise, but do not present it to anyone 
 | R6 | "Apps should not redirect users to external websites, apps or services" | S1 | Official | **fixed in this run**: the OpenStreetMap credit at `public/index.html:940` was an `<a href="https://www.openstreetmap.org/copyright" target="_blank">` and is now plain text; Leaflet's own "Leaflet" prefix link is switched off at `public/index.html:958` (`setPrefix(false)`); `docs/terms` gained a "Map data" section with the credit as text. `tests/pi-policy.test.js` fails on any `<a>` pointing off-origin, on `target="_blank"`, on `window.open(`, and on a literal off-origin assignment to `location.href/assign/replace` | FIXED IN THIS RUN |
 | R7 | "Only collect user data essential for your app's functionality. Unnecessary collection of personal information, like emails or phone numbers, is prohibited unless required for the app's functionality" | S1 | Official | the inventory below; no email, phone, postal address or device identifier is collected anywhere | MET |
 | R8 | Developer identity verification (the brief's wording of R2) | S5 | Secondary | see R2 | OWNER |
-| R9 | An incoming multisig wallet approved by the Pi Core Team | S5 | Secondary, unverified | no wallet address is configured, read or written anywhere in this repo | PI-REVIEW |
-| R10 | App-to-user payments need a separately approved outgoing wallet | S5 | Secondary, unverified | deliberately not built (`docs/RUNBOOK.md`, "App-to-user payments (not built)"); no seed, private key or A2U call exists in the repo | OWNER (decides whether to apply) |
+| R9 | “Generate an app wallet keypair for the “Connect App Wallet” step, then apply for an Incoming Multisig Wallet for the U2A payment flow. The review process can take time, but once the application is approved by the Pi Core Team, you can connect the approved wallet to your app.” | S6 | Official | Verify application, review and wallet connection in the Developer Portal. The repository cannot prove approval. | OWNER / PI-REVIEW |
+| R10 | “Similarly, if your app needs to process A2U payments (currently available only for testnet apps and selected mainnet apps), you must submit an application for an Outgoing Wallet.” | S6 | Official, conditional on A2U | A2U is not built here; see `docs/RUNBOOK.md`, App-to-user payments. Do not treat an outgoing wallet as a requirement for an app that does not use A2U. | OWNER if A2U is added |
 | R11 | Own branding, distinct from Pi's | S5 | Secondary | own name, own palette in `public/index.html` `:root` custom properties, own type | OWNER |
 | R12 | Pi Core Team review and listing in the Ecosystem directory | S1 | Official | nothing in code can prove a review | PI-REVIEW |
 
