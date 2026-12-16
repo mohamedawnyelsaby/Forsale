@@ -91,11 +91,15 @@ function invBlock(inv){
 function jobBlock(j){
  const head=`<h3 class="serif" style="font-size:20px;margin:24px 0 10px">${esc(T('ovJobs'))}</h3>`;
  if(!j||!j.available) return head+`<p class="note">${esc(T('admNoCounts'))}</p>`;
+ // The label and the mark come from the job's STATE, not from the stored heartbeat: grace is not a tick, and a job
+ // whose latest cron run failed is not a tick either.
  const rows=Object.entries(j.jobs||{}).map(([name,v])=>{
-  const when=v.never_ran?T('ovJobNever'):T('ovJobOk')+' '+day(v.last_ok_at)+(v.last_count!=null?' · '+v.last_count:'');
-  const flag=v.stale&&!v.never_ran?' · '+T('ovJobStale'):'';
+  const state=v.state||(v.never_ran?'never':(v.stale?'overdue':'ok'));
+  const mark=state==='ok'?'✓':(state==='grace'?'·':'⚠');
+  const when=state==='never'?T('ovJobNever'):T('ovJobOk')+' '+day(v.last_ok_at||v.last_cron_at)+(v.last_count!=null?' · '+v.last_count:'');
+  const flag=state==='grace'?' · '+T('ovJobGrace'):(state==='ok'?'':' · '+T('ovJobStale'));
   const err=v.last_error?' · '+T('ovJobError')+': '+v.last_error:'';
-  return `<div class="mrow"><div class="av">${v.stale?'⚠':'✓'}</div><div style="flex:1"><b>${esc(name)}</b><small>${esc(when+flag+err)}</small></div></div>`;
+  return `<div class="mrow"><div class="av">${mark}</div><div style="flex:1"><b>${esc(name)}</b><small>${esc(when+flag+err)}</small></div></div>`;
  }).join('');
  return head+(rows||`<p class="note">${esc(T('admNothing'))}</p>`);
 }

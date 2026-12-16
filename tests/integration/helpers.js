@@ -69,6 +69,14 @@ async function applySchema(c) {
   await c.query(schemaSql());
 }
 
+// Start from nothing, then apply. The schema is applied with `create table if not exists`, so on an existing database a
+// schema edit is invisible: a dropped constraint or a changed column survives and the test proves nothing. Every test
+// that must see the CURRENT schema starts here. It is also what lets a schema mutation actually fail.
+async function rebuild(c) {
+  await c.query('drop schema public cascade; create schema public;');
+  await applySchema(c);
+}
+
 // Everything the schema is made of, in a shape two runs can be compared by. Ordered, so the comparison is exact.
 async function catalog(c) {
   const q = async (text) => (await c.query(text)).rows;
@@ -128,4 +136,4 @@ async function payment(db, id, uid, kind, listingRef, status = 'approved', extra
 
 const UUID = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-module.exports = { url, SKIP, client, app, applySchema, catalog, reset, schemaSql, iso, profile, listing, payment, UUID };
+module.exports = { url, SKIP, client, app, applySchema, rebuild, catalog, reset, schemaSql, iso, profile, listing, payment, UUID };

@@ -58,9 +58,9 @@ function fake(seed = {}) {
       }
       const groups = {};
       for (const r of log) {
-        const g = groups[r.job + '|' + r.source] || (groups[r.job + '|' + r.source] = { job: r.job, source: r.source, last_at: null, last_ok_at: null, runs: 0 });
+        const g = groups[r.job + '|' + r.source] || (groups[r.job + '|' + r.source] = { job: r.job, source: r.source, last_at: null, last_ok_at: null, last_was_ok: null, runs: 0 });
         g.runs++;
-        if (!g.last_at || String(r.ran_at) > String(g.last_at)) g.last_at = r.ran_at;
+        if (!g.last_at || String(r.ran_at) > String(g.last_at)) { g.last_at = r.ran_at; g.last_was_ok = r.ok === true; }
         if (r.ok && (!g.last_ok_at || String(r.ran_at) > String(g.last_ok_at))) g.last_ok_at = r.ran_at;
       }
       return Object.values(groups);
@@ -469,4 +469,59 @@ test('a job whose cron runs have all failed is red, not merely quiet', async () 
 
   assert.equal(out.jobs.reconcile.state, 'failed');
   assert.ok(out.stale.includes('reconcile'));
+});
+
+/* ---------- the review's findings on T1 ---------- */
+test('a run without a source is refused, because a forgotten argument must not become cron evidence', async () => {
+  const db = fake();
+  const { jobs } = load(db);
+
+  const noSource = await jobs.recordRun(db, 'expire', { ok: true, count: 1 });
+  assert.equal(noSource.recorded, false);
+  assert.equal(noSource.reason, 'source must be cron or lazy');
+  assert.equal((db.tables.job_run_log || []).length, 0, 'and nothing was written');
+
+  const wrong = await jobs.recordRun(db, 'expire', { ok: true, source: 'cron-ish' });
+  assert.equal(wrong.recorded, false, 'anything that is not cron or lazy is refused');
+
+  const lazy = await jobs.recordRun(db, 'expire', { ok: true, count: 1, source: 'lazy' });
+  assert.equal(lazy.recorded, true);
+  const after = await jobs.jobStaleness(db, { now: Date.now() + 60e3 });
+  assert.equal(after.jobs.expire.state, 'grace', 'a lazy run is not a cron run, so it proves nothing about the cron');
+});
+
+test('the latest cron run decides: a clean run an hour ago and a failed one since reads failed', async () => {
+  const db = fake({ job_run_log: [
+    { job: 'expire', ran_at: iso(-2 * HOUR), source: 'cron', ok: true, count: 1, error: null },
+    { job: 'expire', ran_at: iso(-1 * HOUR), source: 'cron', ok: false, count: 0, error: 'the database is not answering' }
+  ] });
+  const out = await load(db).jobs.jobStaleness(db);
+  assert.equal(out.jobs.expire.state, 'failed', 'twenty failures after one clean run is not ok');
+  assert.ok(out.stale.includes('expire'));
+});
+
+test('a run dated in the future is not evidence of health, and cannot buy the system a grace period', async () => {
+  const future = fake({ job_run_log: [
+    { job: 'expire', ran_at: iso(5 * HOUR), source: 'cron', ok: true, count: 0, error: null },
+    { job: 'reconcile', ran_at: iso(5 * HOUR), source: 'cron', ok: true, count: 0, error: null }
+  ] });
+  const out = await load(future).jobs.jobStaleness(future);
+  assert.equal(out.jobs.expire.state, 'failed', 'a future timestamp is a clock we cannot trust, not a healthy job');
+  assert.ok(out.stale.includes('expire'));
+  // and the never-run jobs are NOT quietly promoted to grace by a future min(ran_at)
+  assert.equal(out.jobs.alert.state, 'never', 'a future first row does not buy grace');
+  assert.ok(out.stale.includes('alert'));
+});
+
+test('grace is visible as grace, not as all clear', async () => {
+  const db = fake({ job_run_log: [{ job: 'alert', ran_at: iso(-HOUR), source: 'cron', ok: true, count: 0, error: null }] });
+  const { jobs } = load(db);
+  const staleness = await jobs.jobStaleness(db);
+  assert.deepEqual(staleness.grace.sort(), ['expire', 'invariants', 'reconcile'], 'the three that never ran are grace');
+  assert.ok(!staleness.stale.includes('expire'), 'and are not alarms on day one');
+
+  // the console must not paint grace as a tick: the per-job state is carried through, and it is not ok
+  const health = await jobs.jobHealth(db);
+  assert.equal(health.jobs.expire.state, 'grace');
+  assert.equal(health.jobs.expire.stale, false);
 });

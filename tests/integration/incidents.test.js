@@ -6,8 +6,7 @@ const h = require('./helpers');
 
 async function fresh() {
   const c = await h.client();
-  await h.reset(c);
-  await h.applySchema(c);
+  await h.rebuild(c);
   return { c, ...h.app(), incidents: require('../../api/_incidents.js') };
 }
 

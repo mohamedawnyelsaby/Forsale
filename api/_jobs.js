@@ -293,8 +293,11 @@ const STALE_MS = 36 * 3600e3;   // the cron is daily: a day and a half of silenc
 // Never a uid, a key or a txid: an error message is scrubbed the same way a log line is.
 const why = e => log.clean(String((e && e.message) || e || '').slice(0, 300)) || null;
 
-async function recordRun(db, job, { ok = true, count = null, error = null, source = 'cron' } = {}) {
+async function recordRun(db, job, { ok = true, count = null, error = null, source } = {}) {
   if (!JOBS.includes(String(job))) return { recorded: false, reason: 'unknown job' };
+  // The source is not optional and not defaulted: a page-load caller that forgot it would write cron evidence, which
+  // is the exact bug this log exists to prevent. Anything that is not 'cron' or 'lazy' is refused.
+  if (source !== 'cron' && source !== 'lazy') return { recorded: false, reason: 'source must be cron or lazy' };
   if (!db || typeof db.raw !== 'function') return { recorded: false, reason: 'no database' };
   const now = new Date().toISOString();
   try {
@@ -302,7 +305,7 @@ async function recordRun(db, job, { ok = true, count = null, error = null, sourc
     // An opportunistic run (a page load) is not evidence that the cron is alive.
     await db.raw(
       `insert into job_run_log (job, ran_at, source, ok, count, error) values ($1, $2, $3, $4, $5, $6)`,
-      [String(job), now, source === 'lazy' ? 'lazy' : 'cron', Boolean(ok), count == null ? null : Number(count),
+      [String(job), now, source, Boolean(ok), count == null ? null : Number(count),
         ok ? null : (error ? why({ message: error }) : 'failed')]
     );
     await db.raw(
@@ -330,7 +333,9 @@ async function jobStaleness(db, { now = Date.now(), config = CONFIG } = {}) {
   let rows, first;
   try {
     rows = await db.raw(`select job, source, max(ran_at) as last_at,
-                                max(ran_at) filter (where ok) as last_ok_at, count(*)::int as runs
+                                max(ran_at) filter (where ok) as last_ok_at,
+                                (array_agg(ok order by ran_at desc))[1] as last_was_ok,
+                                count(*)::int as runs
                            from job_run_log group by job, source`);
     first = (await db.raw('select min(ran_at) as first_at from job_run_log'))[0];
   } catch (e) {
@@ -338,7 +343,11 @@ async function jobStaleness(db, { now = Date.now(), config = CONFIG } = {}) {
     return { available: false, stale: [], grace: [], never_ran: [], jobs: {} };
   }
   const ms = v => (v ? new Date(v).getTime() : null);
-  const firstAt = ms(first && first.first_at);
+  const FUTURE = 60e3;   // a minute of clock skew is tolerated; anything more is not evidence of anything
+  const firstRaw = ms(first && first.first_at);
+  // A row dated in the future must not buy the whole system a grace period: min(ran_at) would be in the future and
+  // every never-run job would read as 'grace'. Such a first row is ignored for that purpose.
+  const firstAt = firstRaw != null && firstRaw <= now + FUTURE ? firstRaw : null;
   const young = firstAt != null && now - firstAt < config.grace_ms;
   const jobs = {}, stale = [], grace = [], neverRan = [];
   for (const name of Object.keys(config.jobs)) {
@@ -347,9 +356,19 @@ async function jobStaleness(db, { now = Date.now(), config = CONFIG } = {}) {
     const lastCronAt = cron.length ? ms(cron.reduce((a, r) => (ms(r.last_at) > ms(a) ? r.last_at : a), cron[0].last_at)) : null;
     const lastOkAt = cron.length ? ms(cron.reduce((a, r) => (ms(r.last_ok_at) > ms(a) ? r.last_ok_at : a), cron[0].last_ok_at)) : null;
     const runs = cron.reduce((n, r) => n + Number(r.runs || 0), 0);
+    // The most recent cron run decides first: twenty failures after one clean run is not "ok". A run dated in the
+    // future is not evidence of health either - it is a clock that cannot be trusted, so it reads as failed.
+    const latest = cron.reduce((acc, r) => {
+      const t = ms(r.last_at);
+      if (t == null) return acc;
+      if (acc.at == null || t > acc.at) return { at: t, ok: r.last_was_ok === true || r.last_was_ok === 't' };
+      return acc;
+    }, { at: null, ok: null });
     let state;
     if (lastCronAt == null) state = young ? 'grace' : 'never';
-    else if (lastOkAt == null) state = 'failed';                      // it ran, and never once cleanly
+    else if (lastCronAt > now + FUTURE) state = 'failed';             // a future run is a clock we cannot trust
+    else if (latest.ok !== true) state = 'failed';                    // the latest cron run failed
+    else if (lastOkAt == null) state = 'failed';
     else if (now - lastOkAt > every * config.overdue_factor) state = 'overdue';
     else state = 'ok';
     const overdueMs = lastOkAt != null ? now - lastOkAt - every : null;
@@ -420,21 +439,25 @@ async function runDaily(db) {
   // different rows rather than the same silence. A violation is not a job failure: the job ran, the money is wrong.
   const heartbeats = {
     expire: await recordRun(db, 'expire', {
+      source: 'cron',
       ok: !expired.error && expired.ok !== false,
       count: expired.expired || 0,
       error: expired.error || (expired.ok === false ? 'the reservations could not be read' : null)
     }),
     reconcile: await recordRun(db, 'reconcile', {
+      source: 'cron',
       ok: !reconciled.error && reconciled.ok !== false,
       count: reconciled.checked || 0,
       error: reconciled.error || (reconciled.ok === false ? 'a payment could not be checked' : null)
     }),
     invariants: await recordRun(db, 'invariants', {
+      source: 'cron',
       ok: !invariants.error && !(invariants.unavailable > 0),
       count: invariants.total || 0,
       error: invariants.error || (invariants.unavailable ? 'a check could not run' : null)
     }),
     alert: await recordRun(db, 'alert', {
+      source: 'cron',
       ok: !alert.error,
       count: (alert.unapplied || 0) + (alert.refund_due || 0),
       error: alert.error || null

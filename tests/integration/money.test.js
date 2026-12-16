@@ -20,11 +20,9 @@ function expectAllChecksRan(inv, where) {
 // Each test starts from an empty schema and the app's own modules pointed at the test database.
 async function fresh() {
   const c = await h.client();
-  // Empty first, then apply: schema.sql re-adds constraints, and an ALTER ... ADD CONSTRAINT validates the rows that
-  // are already there, so a leftover row from the previous test can fail the migration itself (seen locally as
-  // "check constraint payments_status_check is violated by some row").
-  await h.reset(c);
-  await h.applySchema(c);
+  // Nothing, then the current schema: create table if not exists makes a schema edit invisible on an existing
+  // database, so a test that must see the schema as written has to start from nothing.
+  await h.rebuild(c);
   return { c, ...h.app() };
 }
 
