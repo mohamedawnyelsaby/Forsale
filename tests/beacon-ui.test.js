@@ -148,6 +148,8 @@ test('the bar sticks above the app\'s own screens, so it cannot scroll away or h
   // and it costs nothing when hidden: the overlays are padded by its height, which is 0 unless the bar is shown
   assert.match(css, /--beacon-h:\s*0px/, 'the height variable starts at zero');
   assert.match(css, /#dash, #adm, #pg \{ padding-block-start: var\(--beacon-h/, 'the overlays make room for it');
+  // and the page's own sticky header has to start below the bar, or the bar covers its first row
+  assert.match(css, /\.pgbar \{ top: var\(--beacon-h/, 'the sticky header is offset by the bar height');
 });
 
 test('a page with no bar is not armed at all', () => {
