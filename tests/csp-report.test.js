@@ -98,7 +98,11 @@ test('GET /api/config is exactly what it was: same body, same cache header', asy
 
 test('the header names the endpoint, and the policy is still report-only', () => {
   const v = JSON.parse(fs.readFileSync(path.join(__dirname, '../vercel.json'), 'utf8'));
-  const headers = v.headers[0].headers;
+  // The catch-all block by name, not by position: the beacon's no-store rules are their own entries above it, and
+  // indexing headers[0] made this test fail the moment they were added - which is the test doing its job badly.
+  const block = v.headers.find(h => h.source === '/(.*)');
+  assert.ok(block, 'the catch-all header block is still there');
+  const headers = block.headers;
   const ro = headers.find(h => h.key === 'Content-Security-Policy-Report-Only');
   assert.ok(ro, 'the report-only policy is still there');
   assert.match(ro.value, /report-uri \/api\/config\?csp=1/, 'it names our endpoint');
