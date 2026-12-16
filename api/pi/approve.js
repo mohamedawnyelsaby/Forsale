@@ -38,6 +38,10 @@ module.exports = wrap(async (req, res) => {
   // Answered directly, not through wrap, so the reason reaches the page instead of a generic 500.
   if (!db.configured()) return res.status(503).json({ error: NO_DB, configured: false });
 
+  // A payment id is not a permission: whoever asks must be the person the payment belongs to, exactly as in cancel.js
+  // and complete.js. Approving is what lets the payer sign, so it is not a thing an anonymous caller may do.
+  const user = await requireUser(req);
+
   // preview demo: no Pi call, but the caller must be a demo account and every check below still runs
   const demo = /^demo_/.test(String(paymentId));
   const pay = demo
@@ -48,6 +52,7 @@ module.exports = wrap(async (req, res) => {
       })()
     : await piPayment(paymentId);
   const m = pay.metadata || {}, amount = Number(pay.amount), uid = String(pay.user_uid || '');
+  if (uid !== String(user.uid)) throw httpErr(403, 'this payment is not yours');
   const bad = () => httpErr(400, 'amount does not match the expected Pi amount');
   const lid = m.listingId === undefined || m.listingId === null ? '' : String(m.listingId);
   let kind, ref;

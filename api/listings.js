@@ -210,6 +210,12 @@ module.exports = wrap(async (req, res) => {
       if (!TRANSITIONS[b.status] || !TRANSITIONS[b.status].includes(cur.status)) throw httpErr(400, 'status change not allowed');
       o.status = b.status;
     }
+    // A home whose sale is confirmed is not advertised again. Re-listing it offers the same home twice while the buyer
+    // holds a confirmed reservation on it; undoing a sale is a decision on the reservation, not on the listing.
+    if (o.status === 'active') {
+      const confirmed = await db.rest('GET', 'reservations', { query: `listing_id=eq.${id}&status=eq.confirmed&select=id&limit=1` });
+      if (confirmed && confirmed.length) throw httpErr(409, 'this home has a confirmed reservation: release it before re-listing');
+    }
     if (!Object.keys(o).length) throw httpErr(400, 'nothing to update');
     if (o.photos && o.photos.length && await photoFlag(o.photos, user.uid)) o.needs_review = true;
     o.updated_at = new Date().toISOString();

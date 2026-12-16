@@ -34,8 +34,12 @@ async function mustRead(db, what, query) {
 async function blockers(db, uid) {
   const live = await mustRead(db, 'reservations', `buyer_uid=eq.${enc(uid)}&status=in.(paid,confirmed)&select=id&limit=1`);
   const owed = await mustRead(db, 'payments', `uid=eq.${enc(uid)}&status=in.(approved,unapplied,refund_due)&select=pi_payment_id&limit=1`);
-  const owned = await mustRead(db, 'reservations', `status=in.(paid,confirmed)&select=id,listing:listings!inner(owner_uid)&limit=50`);
-  const selling = (owned || []).filter(r => r && r.listing && String(r.listing.owner_uid) === String(uid));
+  const mine = await mustRead(db, 'listings', `owner_uid=eq.${enc(uid)}&select=id&limit=500`);
+  const ids = (mine || []).map(l => String(l.id));
+  const owned = ids.length
+    ? await mustRead(db, 'reservations', `listing_id=in.(${ids.map(enc).join(',')})&status=in.(paid,confirmed)&select=id&limit=1`)
+    : [];
+  const selling = owned;
   return { reservation: live.length > 0, payment: owed.length > 0, selling: selling.length > 0 };
 }
 

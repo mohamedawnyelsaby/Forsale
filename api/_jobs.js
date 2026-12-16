@@ -6,7 +6,7 @@
 const { enc } = require('./_util');
 const log = require('./_log');
 const { CONFIG } = require('./_beacon_config');
-const { applyEffects, piPayment } = require('./_pay');
+const { applyEffects, piPayment, storePayer } = require('./_pay');
 
 const BATCH = 200;
 
@@ -41,7 +41,7 @@ async function expireReservations(db, { limit = BATCH } = {}) {
             where id = $3 and status = 'reserved' and exists (select 1 from expired)
             returning id
          ), owed as (
-           update payments set status = 'refund_due', note = $4, refund_note = $4
+           update payments set status = 'refund_due', note = $4, refund_note = $4, status_at = $2
             where pi_payment_id = $5 and status in ('completed','approved','unapplied')
               and exists (select 1 from freed)
             returning pi_payment_id
@@ -92,6 +92,9 @@ async function reconcileAll(db, { limit = 50, budgetMs = 8000, olderThanMs = 10 
     if (!p || !p.status) continue;
     if (p.status.developer_completed) {
       try {
+        // The address Pi recorded is the only place a hand-made refund can be sent. The per-user reconcile stores it;
+        // this path did not, so every payment the cron recovered had nowhere to refund to.
+        await storePayer(led.pi_payment_id, p);
         const r = await applyEffects(led, p.transaction && p.transaction.txid);
         if (r && r.applied) applied++;
       } catch (e) {
@@ -189,7 +192,7 @@ async function checkInvariants(db, { sample = 10 } = {}) {
         where p.status = 'completed' and p.kind = 'listing_fee' and l.status = 'pending_payment'`),
     // 5. money owed back must not sit for a week
     q('refund_due_older_than_7d', `select count(*)::int as n, (array_agg(pi_payment_id))${slice} as ids from payments
-        where status = 'refund_due' and created_at < $1`, [weekAgo]),
+        where status = 'refund_due' and coalesce(status_at, created_at) < $1`, [weekAgo]),
     // 6. an approved payment must not sit for an hour
     q('approved_older_than_1h', `select count(*)::int as n, (array_agg(pi_payment_id))${slice} as ids from payments
         where status = 'approved' and created_at < $1`, [hourAgo]),
@@ -228,7 +231,7 @@ async function checkInvariants(db, { sample = 10 } = {}) {
     // a row seconds old may still be the retry in progress, and one still there an hour later has nobody dealing with
     // it. Detection only: the console's retry and the owner's refund are how it gets settled, never this.
     q('unapplied_older_than_1h', `select count(*)::int as n, (array_agg(pi_payment_id))${slice} as ids from payments
-        where status = 'unapplied' and created_at < $1`, [hourAgo])
+        where status = 'unapplied' and coalesce(status_at, created_at) < $1`, [hourAgo])
   ]);
 
   const checks = {

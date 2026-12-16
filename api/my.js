@@ -45,7 +45,8 @@ const { saveSearch, deleteSearch, alerts, seen } = require('./_my_alerts');
 // The writes a suspended account may not make. Everything else it could do before still works: reading, cleaning up
 // its own saved searches, marking a thread read, finishing or cancelling a payment that is already in flight, and
 // deleting the account itself.
-const BLOCKED_WHEN_SUSPENDED = new Set(['role', 'team-add', 'team-remove', 'message-send', 'search-save']);
+const BLOCKED_WHEN_SUSPENDED = new Set(['role', 'team-add', 'team-remove', 'message-send', 'search-save',
+  'reservation-confirm', 'reservation-release']);
 
 module.exports = wrap(async (req, res) => {
   if (!db.configured()) throw httpErr(503, 'database not configured');

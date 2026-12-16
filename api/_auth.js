@@ -17,10 +17,15 @@ async function requireUser(req) {
   if (db.configured()) {
     // suspended_at arrives with a migration. A database without it must still answer, and the deleted check above
     // must not stop working because of a column that is not there yet, so the query falls back rather than failing.
-    const rows = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(user.uid)}&select=deleted_at,suspended_at` })
-      .catch(e => { log.debug('read_failed', { where: '_auth', why: 'suspended_at not there yet', error: String((e && e.message) || e).slice(0, 120) });
-        return db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(user.uid)}&select=deleted_at` })
-          .catch(e2 => { log.warn('read_failed', { where: '_auth', error: String((e2 && e2.message) || e2).slice(0, 120) }); return []; }); });
+    // A column this database does not have yet answers null; anything else is "we do not know", and a check that
+    // does not know must not answer "fine". Read whichever of the two columns this database has.
+    const read = select => db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(user.uid)}&select=${select}` })
+      .catch(e => {
+        if (e && e.code === '42703') { log.debug('read_failed', { where: '_auth', why: select + ' not there yet' }); return null; }
+        log.warn('read_failed', { where: '_auth', error: String((e && e.message) || e).slice(0, 120) });
+        throw httpErr(503, 'could not check this account just now, try again');
+      });
+    const rows = (await read('deleted_at,suspended_at')) || (await read('deleted_at')) || (await read('suspended_at')) || [];
     if (rows[0] && rows[0].deleted_at) throw httpErr(401, 'this account was deleted');
     user.suspended = Boolean(rows[0] && rows[0].suspended_at);
   }
@@ -49,7 +54,12 @@ function requireActive(user) {
 // reservation. A database without the column says no, which is what it did before the column existed.
 async function isSuspended(uid) {
   if (!db.configured() || !uid) return false;
-  const rows = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=suspended_at` }).catch(e => { log.warn('read_failed', { where: '_auth', error: String((e && e.message) || e).slice(0, 120) }); return null; });
+  const rows = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=suspended_at` }).catch(e => {
+    // a database without the column cannot hold a suspended account; any other failure is not an answer
+    if (e && e.code === '42703') return null;
+    log.warn('read_failed', { where: '_auth', error: String((e && e.message) || e).slice(0, 120) });
+    throw httpErr(503, 'could not check that account just now');
+  });
   return Boolean(rows && rows[0] && rows[0].suspended_at);
 }
 

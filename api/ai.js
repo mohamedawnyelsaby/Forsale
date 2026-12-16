@@ -164,7 +164,8 @@ const handler = async (req, res) => {
   // daily ceilings: one for the platform, one for whoever is asking. A signed-in account is counted by uid; anyone
   // else by address, which is weaker but still bounds a single caller.
   const b = req.body || {};
-  const who = String((b.uid || '') || ip);
+  const signedIn = await require('./_auth').optionalUser(req);
+  const who = signedIn ? String(signedIn.uid) : ip;   // never a uid from the body: it is not proof of anything
   if (!(await limit('ai-day:' + who, USER_DAILY_CAP(), 86400))) return res.status(429).json({ text: 'You have reached today\'s question limit. Please come back tomorrow.' });
   if (!(await limit('ai-day-all', DAILY_CAP(), 86400))) return res.status(429).json({ text: 'Marwan has answered as many questions as he can today. Please try again tomorrow.' });
 

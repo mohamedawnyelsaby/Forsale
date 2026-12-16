@@ -43,7 +43,7 @@ async function record(db, user, body) {
     if (lid && !UUID.test(lid)) throw httpErr(400, 'invalid listing_id');
     rows.push({ name, listing_id: lid, uid_hash: hash });
   }
-  await db.rest('POST', 'events', { body: rows, prefer: 'return=minimal' });
+  for (const row of rows) await db.rest('POST', 'events', { body: row });
   return { ok: true, stored: rows.length };
 }
 

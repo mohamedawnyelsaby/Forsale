@@ -36,7 +36,7 @@ async function unapplied(led, reason) {
   // late or repeated call. Only a row that is still payable can become 'unapplied'.
   await db.rest('PATCH', 'payments', {
     query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&status=in.${PAYABLE_FILTER}`,
-    body: { status: 'unapplied', note: String(reason).slice(0, 300) }
+    body: { status: 'unapplied', note: String(reason).slice(0, 300), status_at: new Date().toISOString() }
   }).catch(e => log.warn('pay', { payment_id: led.pi_payment_id, what: 'unapplied status not written', error: String(e.message || e).slice(0, 120) }));
   console.error('[pay] payment needs attention:', led.pi_payment_id, reason);   // never keys, never the txid
   return { applied: false, reason };
@@ -68,14 +68,13 @@ async function storePayer(paymentId, pay) {
 
 // Money Pi has taken for something this server could not deliver, and which needs the owner to send Pi back by
 // hand. Not 'unapplied': that state means "try again later", and this one means "a human owes this person Pi".
-// `from` names the statuses this call may move a payment out of, and nothing else is ever touched. The default is
-// the classification path's rule: only a payment that never had its effect applied can become 'refund_due'. The
-// release and expiry paths pass 'completed' explicitly, because there the effect DID land and the home is being
-// given back - a deliberate, named transition, still refusing to overwrite 'refunded' or 'cancelled'.
-async function refundDue(dbi, led, reason, { from = ['approved', 'unapplied'] } = {}) {
+// Only a payment that never had its effect applied can become 'refund_due' here. The release and expiry paths do not
+// call this function - they write refund_due in their own statement, because there the effect DID land and the home is
+// being given back. (The `from` option this used to take had one caller, and that caller used the default.)
+async function refundDue(dbi, led, reason) {
   await dbi.rest('PATCH', 'payments', {
-    query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&status=in.(${from.join(',')})`,
-    body: { status: 'refund_due', note: String(reason).slice(0, 300), refund_note: String(reason).slice(0, 300) }
+    query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&status=in.${PAYABLE_FILTER}`,
+    body: { status: 'refund_due', note: String(reason).slice(0, 300), refund_note: String(reason).slice(0, 300), status_at: new Date().toISOString() }
   }).catch(e => log.error('pay', { payment_id: led.pi_payment_id, what: 'refund_due not written, a human owes this', error: String(e.message || e).slice(0, 120) }));
   console.error('[pay] refund due:', led.pi_payment_id, reason);   // never keys, never the txid
   return { applied: false, reason, refund_due: true };
@@ -88,8 +87,10 @@ async function refundDue(dbi, led, reason, { from = ['approved', 'unapplied'] } 
 // the state this run exists to remove - the listing activated or the reservation inserted while the payment still
 // said 'approved', so the next reader could not tell whether the money had bought anything. Each kind is now one
 // data-modifying CTE, guarded on the payment still being payable, so the effect and the completion land together or
-// not at all.
-async function applyEffects(led, txid) {
+// not at all. The guard sits inside each CTE as well as on the outer update: a data-modifying CTE runs whether or not
+// the outer statement matches, so without it a payment already refunded or cancelled could publish the listing or take
+// the home while the payment row itself was left alone - the product given and the money not taken.
+async function applyEffects(led, txid, dbi = db) {
   const now = new Date().toISOString();
   if (!led || !led.pi_payment_id) return { applied: false, reason: 'there is no payment to apply' };
   if (!['listing_fee', 'reservation'].includes(String(led.kind))) return unapplied(led, 'unknown payment kind');
@@ -97,10 +98,11 @@ async function applyEffects(led, txid) {
 
   let rows;
   if (led.kind === 'listing_fee') {
-    rows = await db.raw(
+    rows = await dbi.raw(
       `with published as (
          update listings set status = 'active', updated_at = $3
           where id = $4 and owner_uid = $5 and status = 'pending_payment'
+            and exists (select 1 from payments where pi_payment_id = $1 and status in ${PAYABLE_SQL})
           returning id
        )
        update payments set status = 'completed', txid = coalesce($2, txid), completed_at = $3, note = null
@@ -114,12 +116,13 @@ async function applyEffects(led, txid) {
     // A suspended buyer's reservation does not land. Pi has the money, so the payment is left 'unapplied' with the
     // reason: it appears in the console next to the refunds owed, which is where a human settles it.
     if (await isSuspended(led.uid)) return unapplied(led, 'account suspended');
-    await db.rest('POST', 'profiles', { body: { pi_uid: led.uid }, prefer: 'resolution=ignore-duplicates' });
+    await dbi.rest('POST', 'profiles', { body: { pi_uid: led.uid }, prefer: 'resolution=ignore-duplicates' });
     const expires = new Date(Date.now() + RESERVATION_DAYS * 864e5).toISOString();
-    rows = await db.raw(
+    rows = await dbi.raw(
       `with locked as (
          update listings set status = 'reserved', updated_at = $3
           where id = $4 and status = 'active'
+            and exists (select 1 from payments where pi_payment_id = $1 and status in ${PAYABLE_SQL})
           returning id
        ), made as (
          insert into reservations (listing_id, buyer_uid, payment_id, status, expires_at)
@@ -143,7 +146,7 @@ async function applyEffects(led, txid) {
   // reconciler retries, and nothing is refunded or relabelled on a guess.
   let cur = null, unread = null;
   try {
-    cur = (await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&select=pi_payment_id,status,note` }))[0];
+    cur = (await dbi.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&select=pi_payment_id,status,note` }))[0];
   } catch (e) {
     unread = 'the payment could not be read back';
     log.warn('pay', { payment_id: led.pi_payment_id, what: 'status re-read failed', error: String(e.message || e).slice(0, 120) });
@@ -158,13 +161,13 @@ async function applyEffects(led, txid) {
     // bought the home. Finish the row instead of refunding it.
     let mine = [];
     try {
-      mine = await db.rest('GET', 'reservations', { query: `payment_id=eq.${enc(led.pi_payment_id)}&select=id` });
+      mine = await dbi.rest('GET', 'reservations', { query: `payment_id=eq.${enc(led.pi_payment_id)}&select=id` });
     } catch (e) {
       unread = 'the reservation could not be looked up';
       log.warn('pay', { payment_id: led.pi_payment_id, what: 'reservation lookup failed', error: String(e.message || e).slice(0, 120) });
     }
     if (mine.length) {
-      const fixed = await db.raw(
+      const fixed = await dbi.raw(
         `update payments set status = 'completed', txid = coalesce($2, txid), completed_at = $3, note = null
           where pi_payment_id = $1 and status in ${PAYABLE_SQL}
           returning pi_payment_id`,
@@ -195,7 +198,9 @@ async function reconcile(uid) {
       await storePayer(led.pi_payment_id, p);
       await applyEffects(led, p.transaction && p.transaction.txid);
     }
-    else if (p.status.cancelled || p.status.user_cancelled) await db.rest('PATCH', 'payments', { query: `pi_payment_id=eq.${enc(led.pi_payment_id)}`, body: { status: 'cancelled' } });
+    // The same guard every other write here carries: a late cancel must not relabel a payment another request has
+    // already completed, or one that is owed back.
+    else if (p.status.cancelled || p.status.user_cancelled) await db.rest('PATCH', 'payments', { query: `pi_payment_id=eq.${enc(led.pi_payment_id)}&status=eq.approved`, body: { status: 'cancelled', status_at: new Date().toISOString() } });
   }
 }
 module.exports = { piPayment, demoMode, isDemoPayment, applyEffects, reconcile, refundDue, storePayer, payerOf, PAYER_ADDRESS, RESERVATION_DAYS };

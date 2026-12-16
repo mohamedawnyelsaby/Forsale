@@ -57,8 +57,9 @@ create table if not exists payments (
 );
 -- Existing databases: widen the status check and add the note column (idempotent).
 alter table payments add column if not exists note text;
-alter table payments drop constraint if exists payments_status_check;
-alter table payments add constraint payments_status_check check (status in ('approved','completed','cancelled','unapplied'));
+-- The status check is widened ONCE, at the payments block below (six values). Re-creating it here with four made the
+-- migration fail on any database holding a refund_due or refunded payment: the DROP had already committed, the ADD
+-- then rejected the rows with 23514, and the whole file could not be re-run.
 
 create table if not exists reservations (
   id         uuid primary key default gen_random_uuid(),
@@ -163,10 +164,39 @@ alter table reservations add column if not exists resolved_at timestamptz;
 alter table reservations drop constraint if exists reservations_status_check;
 alter table reservations add constraint reservations_status_check
   check (status in ('paid','confirmed','cancelled','expired','refunded'));
+-- ---------- One-time clean-up: run this block on its own ----------
+-- A database that predates this rule may already hold two live reservations for one listing, which would stop the
+-- unique index below from being created. Nothing is deleted: the oldest reservation keeps the listing and the
+-- others are marked expired so a human can refund them. Deterministic: oldest by created_at, ties broken by id.
+-- It prints what it did, and on a database with nothing to fix it prints that instead, so running this file twice
+-- is provably a no-op the second time.
+do $$
+declare changed int;
+begin
+  update reservations r set status = 'expired', resolved_at = coalesce(r.resolved_at, now())
+   where r.status in ('paid','confirmed')
+     and exists (
+       select 1 from reservations o
+        where o.listing_id = r.listing_id and o.status in ('paid','confirmed')
+          and (o.created_at, o.id) < (r.created_at, r.id)
+     );
+  get diagnostics changed = row_count;
+  if changed > 0 then
+    raise notice 'reservations: % duplicate live reservation(s) marked expired so the one-live index could be created; refund them by hand', changed;
+  else
+    raise notice 'reservations: no duplicate live reservations, nothing changed';
+  end if;
+end $$;
+
 create unique index if not exists reservations_one_live_per_listing
   on reservations (listing_id) where status in ('paid','confirmed');
 
 alter table payments add column if not exists refund_note text;
+-- When the payment entered the state it is in, where the code writes it. created_at is when the ledger row was made
+-- at approve time, and a reservation payment is already seven days old when its refund becomes due - so an age check
+-- against created_at fired seconds after every ordinary expiry. coalesce(status_at, created_at) keeps a database
+-- without the column working.
+alter table payments add column if not exists status_at timestamptz;
 alter table payments drop constraint if exists payments_status_check;
 alter table payments add constraint payments_status_check
   check (status in ('approved','completed','cancelled','unapplied','refund_due','refunded'));
@@ -358,29 +388,6 @@ begin
   end if;
 end $$;
 
--- ---------- One-time clean-up: run this block on its own ----------
--- A database that predates this rule may already hold two live reservations for one listing, which would stop the
--- unique index below from being created. Nothing is deleted: the oldest reservation keeps the listing and the
--- others are marked expired so a human can refund them. Deterministic: oldest by created_at, ties broken by id.
--- It prints what it did, and on a database with nothing to fix it prints that instead, so running this file twice
--- is provably a no-op the second time.
-do $$
-declare changed int;
-begin
-  update reservations r set status = 'expired', resolved_at = coalesce(r.resolved_at, now())
-   where r.status in ('paid','confirmed')
-     and exists (
-       select 1 from reservations o
-        where o.listing_id = r.listing_id and o.status in ('paid','confirmed')
-          and (o.created_at, o.id) < (r.created_at, r.id)
-     );
-  get diagnostics changed = row_count;
-  if changed > 0 then
-    raise notice 'reservations: % duplicate live reservation(s) marked expired so the one-live index could be created; refund them by hand', changed;
-  else
-    raise notice 'reservations: no duplicate live reservations, nothing changed';
-  end if;
-end $$;
 
 /* ---------- This run: the payer's address, the proof of a refund, and account suspension ----------
 

@@ -195,7 +195,7 @@ test('a sample listing is refused before Pi is asked to approve anything, and no
   const db = fake();
   const approve = loadApprove(db);
   const r = res();
-  await approve({ method: 'POST', body: { paymentId: 'pay_sample1' } }, r);
+  await approve({ method: 'POST', body: { paymentId: 'pay_sample1' }, headers: { authorization: 'Bearer ' + issue({ uid: BUYER, username: BUYER }) } }, r);
   assert.equal(r.c, 400);
   assert.match(r.body.error, /sample listing/i);
   assert.ok(!hits.some(h => h.includes('/approve')), 'Pi was never asked to approve anything');
@@ -214,7 +214,7 @@ test('a listing id that is not a real row is refused, and so is a listing that i
   // a well-formed uuid that is not in the database
   global.fetch = pay('99999999-9999-4999-8999-999999999999');
   let db = fake(), approve = loadApprove(db), r = res();
-  await approve({ method: 'POST', body: { paymentId: 'pay_missing1' } }, r);
+  await approve({ method: 'POST', body: { paymentId: 'pay_missing1' }, headers: { authorization: 'Bearer ' + issue({ uid: BUYER, username: BUYER }) } }, r);
   assert.equal(r.c, 400);
   assert.match(r.body.error, /no longer exists/i);
   assert.equal(db.tables.payments.length, 1);
@@ -224,7 +224,7 @@ test('a listing id that is not a real row is refused, and so is a listing that i
   global.fetch = pay(hidden);
   db = fake({ listings: [{ id: hidden, owner_uid: SELLER, company_uid: null, status: 'hidden', title: 'Hidden', city: 'Cairo', price_pi: 10, photos: [] }] });
   approve = loadApprove(db); r = res();
-  await approve({ method: 'POST', body: { paymentId: 'pay_hidden1' } }, r);
+  await approve({ method: 'POST', body: { paymentId: 'pay_hidden1' }, headers: { authorization: 'Bearer ' + issue({ uid: BUYER, username: BUYER }) } }, r);
   assert.equal(r.c, 400);
   assert.match(r.body.error, /not available for reservation/i);
   assert.equal(db.tables.payments.length, 1);

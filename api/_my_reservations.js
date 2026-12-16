@@ -89,7 +89,7 @@ async function reservationAction(db, user, b) {
             where id = $3 and status = 'reserved' and exists (select 1 from released)
             returning id
          ), owed as (
-           update payments set status = 'refund_due', note = $4, refund_note = $4
+           update payments set status = 'refund_due', note = $4, refund_note = $4, status_at = $2
             where pi_payment_id = $5 and status in ('completed','approved','unapplied')
               and exists (select 1 from freed)
             returning pi_payment_id

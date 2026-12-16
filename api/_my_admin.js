@@ -369,7 +369,7 @@ async function paymentRefunded(db, user, b) {
   await requireAdmin(db, user);
   const why = note(b.note);
   const id = String(b.pi_payment_id || '');
-  if (!/[\w.-]{4,80}$/.test(id)) throw httpErr(400, 'invalid payment');
+  if (!/^[\w.-]{4,80}$/.test(id)) throw httpErr(400, 'invalid payment');
   // The transaction id of the refund is optional - the owner may mark it before the wallet app gives them one - but
   // when it is given it has to be a transaction id and nothing else.
   const rawTx = b.refund_txid == null ? '' : String(b.refund_txid).trim();
@@ -398,7 +398,7 @@ async function paymentRetry(db, user, b) {
   await requireAdmin(db, user);
   const why = note(b.note);
   const id = String(b.pi_payment_id || '');
-  if (!/[\w.-]{4,80}$/.test(id)) throw httpErr(400, 'invalid payment');
+  if (!/^[\w.-]{4,80}$/.test(id)) throw httpErr(400, 'invalid payment');
   const led = (await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(id)}&select=*` }))[0];
   if (!led) throw httpErr(404, 'not found');
   if (led.status !== 'unapplied') throw httpErr(400, 'only a payment waiting for a human can be retried here');
@@ -406,9 +406,14 @@ async function paymentRetry(db, user, b) {
   if (!(p && p.status && p.status.developer_completed)) {
     throw httpErr(409, 'Pi does not say this payment completed, so nothing was retried');
   }
-  const out = await applyEffects(led, p.transaction && p.transaction.txid);
-  if (!out.applied) throw httpErr(409, out.reason || 'the effect still cannot be applied');
-  await db.tx(async t => { await auditIn(t, user.uid, 'payment-retry', id, why); });
+  // The effect and the audit row are one transaction. They were two: auditIn threw 503 saying nothing had changed
+  // while applyEffects had already published the listing and completed the payment - a false statement about money.
+  // db.tx hands the callback the same shape applyEffects already takes.
+  await db.tx(async t => {
+    const out = await applyEffects(led, p.transaction && p.transaction.txid, t);
+    if (!out.applied) throw httpErr(409, out.reason || 'the effect still cannot be applied');
+    await auditIn(t, user.uid, 'payment-retry', id, why);
+  });
   return { payment: { pi_payment_id: id, status: 'completed' } };
 }
 
@@ -553,7 +558,7 @@ async function adminAudit(db, user, q) {
       note: r.note || null,
       created_at: r.created_at
     })),
-    next: hasMore && last ? b64({ c: String(last.created_at), i: String(last.id) }) : null
+    next: hasMore && last ? b64({ c: new Date(last.created_at).toISOString(), i: String(last.id) }) : null
   };
 }
 

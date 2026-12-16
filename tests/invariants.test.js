@@ -55,8 +55,8 @@ function fake({ tables = {}, rawOverride = null } = {}) {
         && t.listings.some(l => l.id === p.listing_ref && l.status === 'pending_payment'));
       return [{ n: bad.length, ids: ids(bad.map(p => p.pi_payment_id)) }];
     }
-    if (/status = 'refund_due' and created_at </.test(q)) {
-      const bad = t.payments.filter(p => p.status === 'refund_due' && String(p.created_at) < String(params[0]));
+    if (/status = 'refund_due' and coalesce\(status_at, created_at\) </.test(q)) {
+      const bad = t.payments.filter(p => p.status === 'refund_due' && String(p.status_at || p.created_at) < String(params[0]));
       return [{ n: bad.length, ids: ids(bad.map(p => p.pi_payment_id)) }];
     }
     if (/from profiles p\s+where p\.suspended_at is not null/.test(q)) {
@@ -71,8 +71,8 @@ function fake({ tables = {}, rawOverride = null } = {}) {
         && !t.listings.some(l => l.id === r.listing_id && l.status === 'reserved'));
       return [{ n: bad.length, ids: ids(bad.map(r => r.id)) }];
     }
-    if (/status = 'unapplied' and created_at </.test(q)) {
-      const bad = t.payments.filter(p => p.status === 'unapplied' && String(p.created_at) < String(params[0]));
+    if (/status = 'unapplied' and coalesce\(status_at, created_at\) </.test(q)) {
+      const bad = t.payments.filter(p => p.status === 'unapplied' && String(p.status_at || p.created_at) < String(params[0]));
       return [{ n: bad.length, ids: ids(bad.map(p => p.pi_payment_id)) }];
     }
     if (/status = 'approved' and created_at </.test(q)) {

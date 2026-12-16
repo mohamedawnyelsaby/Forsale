@@ -1,6 +1,6 @@
 const db = require('./_db');
 const log = require('./_log');
-const { wrap, httpErr } = require('./_util');
+const { wrap, httpErr, enc } = require('./_util');
 const { issue, secret } = require('./_session');
 const { DEMO_UIDS } = require('./_own');
 const { PI } = require('./_pi');
@@ -116,6 +116,10 @@ const handler = wrap(async (req, res) => {
     return res.status(401).json({ error: 'invalid session', upstream: studio.status });
   }
   if (db.configured()) {
+    // A deleted account stays deleted: its row was anonymised, and signing in again must not put the name back on
+    // it or hand out a session that every other route will refuse.
+    const known = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(user.uid)}&select=deleted_at` }).catch(() => null);
+    if (known && known[0] && known[0].deleted_at) throw httpErr(403, 'this account was deleted');
     // A failure here used to vanish: the person is signed in with a valid session and no profile row, and nothing
     // anywhere said so, so the next symptom was a dashboard that could not find them and a role that could not be
     // granted. Sign-in still succeeds - a profile write is not worth refusing someone entry over - but the failure is
