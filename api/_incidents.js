@@ -11,6 +11,21 @@ const { CONFIG } = require('./_beacon_config');
 
 const STATES = ['open', 'acknowledged', 'resolved'];
 const why = e => String((e && e.message) || e).slice(0, 120);
+const crypto = require('crypto');
+
+// The subject is the identity of an incident: it is how the same problem is found again, and it is half of the unique
+// key. So it is required, and it is never silently cut - two different subjects that share their first two hundred
+// characters would otherwise become one row and one of them would be invisible.
+//
+// Up to 200 characters it is stored whole. Longer than that, the row carries a readable head plus a hash of the whole
+// string: still unique, still deterministic, and short enough for the unique index to hold.
+const SUBJECT_MAX = 200;
+function subjectKey(v) {
+  const raw = String(v == null ? '' : v).trim();
+  if (!raw) throw new TypeError('an incident needs a subject');
+  if (raw.length <= SUBJECT_MAX) return raw;
+  return raw.slice(0, SUBJECT_MAX - 17) + '#' + crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16);
+}
 
 // Every kind of incident this code can raise, and what a human does about it. A registry rather than a string in five
 // places: a console that lists kinds from here cannot show one nobody knows how to fix, and a new kind is one line.
@@ -48,7 +63,7 @@ async function raise(db, { kind, subject = '', note = null, now = new Date() } =
                                and excluded.last_raised_at >= incidents.rearm_after
                               then null else incidents.acknowledged_by end
      returning *`,
-    [clean(kind), clean(subject), at, note == null ? null : clean(note)]
+    [clean(kind), subjectKey(subject), at, note == null ? null : clean(note)]
   );
   return (Array.isArray(rows) && rows[0]) || null;
 }
@@ -60,7 +75,7 @@ async function acknowledge(db, { kind, subject = '', by = null, now = new Date()
     `update incidents set state = 'acknowledged', acknowledged_at = $3, acknowledged_by = $4
       where kind = $1 and subject = $2 and state = 'open'
       returning *`,
-    [clean(kind), clean(subject), at, by == null ? null : clean(by)]
+    [clean(kind), subjectKey(subject), at, by == null ? null : clean(by)]
   );
   return (Array.isArray(rows) && rows[0]) || null;
 }
@@ -73,11 +88,11 @@ async function resolve(db, { kind, subject = '', now = new Date() } = {}) {
     `update incidents set state = 'resolved', resolved_at = $3, rearm_after = $4
       where kind = $1 and subject = $2 and state <> 'resolved'
       returning *`,
-    [clean(kind), clean(subject), at, rearm]
+    [clean(kind), subjectKey(subject), at, rearm]
   );
   if (Array.isArray(rows) && rows[0]) return rows[0];
   // already resolved: say what is there rather than failing, so a repeated passing check is not an error
-  const again = await db.raw('select * from incidents where kind = $1 and subject = $2', [clean(kind), clean(subject)]);
+  const again = await db.raw('select * from incidents where kind = $1 and subject = $2', [clean(kind), subjectKey(subject)]);
   return (Array.isArray(again) && again[0]) || null;
 }
 
@@ -136,4 +151,4 @@ async function sync(db, { staleness = null, invariants = null, now = new Date() 
   return out;
 }
 
-module.exports = { raise, acknowledge, resolve, openIncidents, sync, STATES, KINDS };
+module.exports = { raise, acknowledge, resolve, openIncidents, sync, subjectKey, STATES, KINDS };

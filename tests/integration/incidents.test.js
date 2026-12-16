@@ -97,3 +97,20 @@ test('the truncation flag is real: eleven open incidents, a limit of ten, and th
     assert.equal(full.truncated, false);
   } finally { await c.end(); }
 });
+
+test('a long subject is one incident per distinct string, and an empty subject is refused', { skip: h.SKIP }, async () => {
+  const { c, db, incidents } = await fresh();
+  try {
+    const head = 'job_overdue:' + 'z'.repeat(300);
+    await incidents.raise(db, { kind: 'job_overdue', subject: head + '-a' });
+    await incidents.raise(db, { kind: 'job_overdue', subject: head + '-b' });
+    const open = await incidents.openIncidents(db);
+    assert.equal(open.items.length, 2, 'two problems that share a 300-character prefix are still two rows');
+    // the same subject twice is still one row, bumped - the key is stable across raises
+    await incidents.raise(db, { kind: 'job_overdue', subject: head + '-a' });
+    const again = await incidents.openIncidents(db);
+    assert.equal(again.items.length, 2);
+    assert.equal(again.items.find(i => i.subject.endsWith(incidents.subjectKey(head + '-a').slice(-17))).raised_count >= 2, true);
+    await assert.rejects(() => incidents.raise(db, { kind: 'job_overdue', subject: '   ' }), TypeError);
+  } finally { await c.end(); }
+});

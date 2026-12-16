@@ -112,3 +112,34 @@ test('the beacon records an incident for the check that failed, through the real
   const inserts = db.calls ? [] : null;
   assert.ok(r.body.incidents && r.body.incidents.raised >= 1, 'the failure was recorded: ' + JSON.stringify(r.body.incidents));
 });
+
+/* ---------- finding 8: the subject is the identity ---------- */
+test('an incident without a subject is refused: the subject is how the same problem is found again', () => {
+  for (const bad of [undefined, null, '', '   ']) {
+    assert.throws(() => incidents.subjectKey(bad), TypeError, JSON.stringify(bad));
+  }
+});
+
+test('a subject is never silently cut: two long subjects that share a prefix stay two incidents', () => {
+  const head = 'x'.repeat(400);
+  const a = head + '-alpha';
+  const b = head + '-beta';
+  const ka = incidents.subjectKey(a), kb = incidents.subjectKey(b);
+  assert.notEqual(ka, kb, 'two different problems must not share one row');
+  assert.equal(ka, incidents.subjectKey(a), 'and the key is deterministic');
+  assert.ok(ka.length <= 200, 'short enough for the unique index to hold: ' + ka.length);
+  assert.match(ka, /#[0-9a-f]{16}$/, 'the hash of the whole subject is what makes it unique');
+  // and a short subject is stored exactly as given, not hashed
+  assert.equal(incidents.subjectKey(' expire '), 'expire');
+});
+
+test('raise, acknowledge and resolve all key the subject the same way', async () => {
+  const seen = [];
+  const db = { raw: async (sql, params) => { seen.push({ sql: String(sql), params }); return [{ kind: params[0], subject: params[1] }]; }, rest: async () => [] };
+  const long = 'y'.repeat(300);
+  await incidents.raise(db, { kind: 'job', subject: long });
+  await incidents.acknowledge(db, { kind: 'job', subject: long, by: 'owner' });
+  await incidents.resolve(db, { kind: 'job', subject: long });
+  const keys = seen.map(c => c.params[1]);
+  assert.equal(new Set(keys).size, 1, 'one incident, one key, whichever transition touches it');
+});
