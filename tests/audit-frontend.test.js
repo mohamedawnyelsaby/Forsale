@@ -66,3 +66,46 @@ test('E: a suspended seller keeps the reason on the dashboard, and is told who t
   assert.match(html, /CFG&&CFG\.contact\)/, 'the contact address is read from where CFG actually keeps it');
   assert.doesNotMatch(html, /CFG\.contact_email/, 'and not from a field CFG never sets');
 });
+
+test('G: the full-screen panels hold focus, and Escape closes them', () => {
+  assert.match(html, /function overlayOpen\(\)/, 'there is one notion of "which panel is open"');
+  assert.match(html, /el\.inert=!!ov/, 'everything else on the page is inert while a panel is open');
+  assert.match(html, /e\.key==='Escape'[\s\S]{0,220}hidePg\(\)/, 'Escape closes the property page the way its own control does');
+  assert.match(html, /e\.key!=='Tab'\)return/, 'and Tab is the only other key it handles');
+  assert.match(html, /new MutationObserver\(syncOverlay\)/, 'the router can keep driving the panels: the observer notices');
+  assert.match(html, /addEventListener\('keydown',overlayKeys,true\)/, 'captured before the page sees it');
+});
+
+test('J: a photo that will not load falls back instead of leaving a blank slide', () => {
+  assert.match(html, /function imgFail\(el\)/, 'there is a fallback');
+  assert.match(html, /loading="lazy" onerror="imgFail\(this\)"/, 'the gallery uses it');
+  assert.match(html, /data-cov="\$\{i\}" onerror="imgFail\(this\)"/, 'and so does the sell-form strip');
+  assert.match(html, /\.phfallback\{/, 'with a style of its own');
+});
+
+test('I: a share that fails shows the link instead of doing nothing', () => {
+  assert.match(html, /function showLink\(u\)/, 'there is a dialog for it');
+  assert.match(html, /catch\(e\)\{showLink\(u\)\}/, 'and the share failure path reaches it');
+  assert.doesNotMatch(html, /navigator\.clipboard\.writeText\(u\);toast\(T\('copied'\)\)\}catch\(e\)\{\}\}/, 'the empty catch is gone');
+});
+
+test('H: the reserved badge is not on the side of the save heart', () => {
+  assert.doesNotMatch(html, /inset-inline-start:auto;inset-inline-end:12px/, 'the reserved badge no longer sits where the heart is');
+  assert.match(html, /x\.status==='reserved'\?`<span class="badge" style="top:14px">/, 'it sits on the start side');
+});
+
+test('K: the dashboard title is readable at 390', () => {
+  assert.match(html, /@media\(max-width:430px\)[\s\S]*?\.pgbar b\{font-size:14px;white-space:normal/, 'it wraps instead of ellipsising to "Seller ..."');
+});
+
+test('L: the photo-remove control is at least 32px', () => {
+  const rule = /\.pth button\{([^}]*)\}/.exec(html);
+  assert.ok(rule, 'the rule is there');
+  const w = Number(/width:(\d+)px/.exec(rule[1])[1]), h = Number(/height:(\d+)px/.exec(rule[1])[1]);
+  assert.ok(w >= 32 && h >= 32, 'the only control that deletes a photo is ' + w + 'x' + h);
+});
+
+test('O: deleting a saved search asks twice', () => {
+  assert.match(html, /del\.dataset\.armed!=='1'/, 'the first tap arms it');
+  assert.match(html, /delete del\.dataset\.armed;/, 'the second one deletes');
+});
