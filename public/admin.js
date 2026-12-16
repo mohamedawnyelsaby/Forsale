@@ -73,6 +73,21 @@ function auditQuery(cursor){
 // Re-render the open tab: from the cache, or from the server when an action invalidated it.
 async function admRefresh(){const el=$('adm');if(!el||!admTab)return;el.innerHTML=admShell(admTab);await renderAdm(admTab)}
 
+// What is wrong right now. An incident is a record, not an action: the console shows it and the owner decides.
+// Acknowledged is still red - someone has seen it, the thing is still broken.
+function incidentsBlock(inc){
+ const head=`<h3 class="serif" style="font-size:20px;margin:24px 0 10px">${esc(T('ovIncidents'))}</h3>`;
+ if(!inc) return head+`<p class="note">${esc(T('admNoCounts'))}</p>`;
+ const items=inc.items||[];
+ if(!items.length) return head+`<p class="note">${esc(T('ovIncidentNone'))}</p>`;
+ const rows=items.map(i=>{
+  const state=i.state==='acknowledged'?T('incAck'):T('incOpen');
+  const when=day(i.last_raised_at)+(i.raised_count>1?' · ×'+i.raised_count:'')+(i.note?' · '+i.note:'');
+  return `<div class="mrow"><div class="av">${i.state==='acknowledged'?'◐':'⚠'}</div><div style="flex:1"><b>${esc(i.kind)} · ${esc(i.subject)}</b><small>${esc(state+' · '+when)}</small></div></div>`;
+ }).join('');
+ return head+rows+(inc.truncated?`<p class="note">${esc(T('ovIncidentTruncated'))}</p>`:'');
+}
+
 // What this database is missing. The code degrades without these tables, which is why their absence must be said out
 // loud here rather than discovered as "the bar never turns green".
 function schemaBlock(sc){
@@ -129,6 +144,7 @@ const ADM_RENDER={
    +`<div class="mrow"><div class="av">🔖</div><div style="flex:1"><b>${esc(T('ovReservations'))}</b><small>${chips(d.reservations_by_status)}</small></div></div>`
    +stat('!',T('ovFlagged'),d.flagged_open||0)
    +stat('↩',T('ovRefunds'),d.refunds_due||0)
+   +incidentsBlock(d.incidents)
    +schemaBlock(d.schema)
    +invBlock(d.invariants)
    +jobBlock(d.jobs)

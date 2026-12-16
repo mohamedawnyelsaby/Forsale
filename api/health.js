@@ -50,6 +50,7 @@ module.exports = async (req, res) => {
       return res.status(401).json({ ok: false, error: 'unauthorized' });
     }
     const checks = { db: 'unknown', jobs: 'unknown', invariants: 'unknown' };
+    let staleness = null, invariants = null;   // kept for the incidents, which record what the checks found
     // A live select 1, with a short statement timeout, so an outage is detected here rather than by a job that may
     // itself be dead. The timeout is set and reset on the pooled connection it borrows.
     try {
@@ -65,18 +66,30 @@ module.exports = async (req, res) => {
     // With the database down, the other two checks are 'unknown', never 'fail': we did not ask them.
     if (checks.db === 'ok') {
       try {
-        const staleness = await require('./_jobs').jobStaleness(db);
+        staleness = await require('./_jobs').jobStaleness(db);
         checks.jobs = staleness.available === false ? 'unknown' : (staleness.stale.length ? 'fail' : 'ok');
       } catch (e) {
         checks.jobs = 'unknown';
         log.warn('beacon', { check: 'jobs', error: String((e && e.message) || e).slice(0, 120) });
       }
       try {
-        const inv = await require('./_jobs').checkInvariants(db);
-        checks.invariants = (inv.unavailable > 0) ? 'unknown' : (inv.ok ? 'ok' : 'fail');
+        invariants = await require('./_jobs').checkInvariants(db);
+        checks.invariants = (invariants.unavailable > 0) ? 'unknown' : (invariants.ok ? 'ok' : 'fail');
       } catch (e) {
         checks.invariants = 'unknown';
         log.warn('beacon', { check: 'invariants', error: String((e && e.message) || e).slice(0, 120) });
+      }
+    }
+    // A failing check is an incident, and a passing check closes one. The beacon is where the answer is already
+    // computed, so it is where the record is kept - otherwise the console and the bar are two opinions.
+    // Only when the database answered: with it down, this write cannot happen, and the beacon says so anyway.
+    let incidents = null;
+    if (checks.db === 'ok') {
+      try {
+        incidents = await require('./_incidents').sync(db, { staleness, invariants });
+      } catch (e) {
+        // sync never throws; if it somehow does, the beacon's answer is unchanged and the failure is logged
+        log.warn('beacon', { check: 'incidents', error: String((e && e.message) || e).slice(0, 120) });
       }
     }
     const allOk = Object.keys(checks).every(k => checks[k] === 'ok');
@@ -85,7 +98,8 @@ module.exports = async (req, res) => {
       schema_version: require('./_beacon_config').CONFIG.schema_version,
       nonce,
       checks,
-      checked_at: new Date().toISOString()
+      checked_at: new Date().toISOString(),
+      incidents: incidents ? { raised: incidents.raised.length, resolved: incidents.resolved.length, failed: incidents.failed } : null
     });
   }
 

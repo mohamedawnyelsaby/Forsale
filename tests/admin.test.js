@@ -333,7 +333,7 @@ test('the overview counts in the database, and every number is labelled', async 
   // checked below as exactly what it is: one statement, one row per job, nothing counted in JavaScript.
   // The schema probe is one statement over information_schema, and the heartbeat/staleness reads are three; everything
   // else on this page must be a count.
-  const counts = db.rawCalls.filter(c => !/from job_run/.test(c.text) && !/information_schema/.test(c.text));
+  const counts = db.rawCalls.filter(c => !/from job_run/.test(c.text) && !/information_schema/.test(c.text) && !/from incidents/.test(c.text));
   assert.equal(counts.length, 14, 'six counts for the window and eight for the invariants');
   for (const c of counts) assert.match(c.text, /group by|count\(\*\)/i, 'a count is not a read: ' + c.text.slice(0, 60));
   const beats = db.rawCalls.filter(c => /from job_runs\b/.test(c.text));
@@ -610,4 +610,13 @@ test('the overview says which optional migrations this database is missing', asy
   for (const key of ['job_run_log', 'incidents']) {
     assert.equal(typeof r.body.schema[key], 'boolean', key + ' is probed');
   }
+});
+
+test('the overview carries the open incidents, and an empty table is not an error', async () => {
+  const db = withFlagged();
+  const api = routes(db);
+  const r = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-overview' } });
+  assert.equal(r.c, 200);
+  assert.ok(r.body.incidents && Array.isArray(r.body.incidents.items), 'the list is reported');
+  assert.equal(typeof r.body.incidents.truncated, 'boolean');
 });

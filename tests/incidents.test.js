@@ -1,0 +1,114 @@
+// Finding 1: the incidents module has to be a mechanism, not a library. A check that fails raises, a check that
+// passes resolves, and the console lists what is open - or the table is a diary nobody writes to.
+const test = require('node:test');
+const assert = require('node:assert');
+
+process.env.SESSION_SECRET = 'test-secret-for-incidents';
+
+const incidents = require('../api/_incidents.js');
+const { issue } = require('../api/_session.js');
+
+const DAY = 24 * 3600e3;
+
+/* ---------- sync: the wiring itself ---------- */
+function rec() {
+  const calls = [];
+  const raw = async (sql, params) => {
+    calls.push({ sql: String(sql).replace(/\s+/g, ' ').trim(), params });
+    return [{ kind: (params || [])[0], subject: (params || [])[1], state: 'open', raised_count: 1 }];
+  };
+  return { calls, raw, rest: async () => [] };
+}
+
+test('a failing job raises an incident, a passing job resolves one', async () => {
+  const db = rec();
+  const out = await incidents.sync(db, {
+    staleness: { available: true, jobs: { expire: { state: 'failed' }, reconcile: { state: 'ok' }, settle: { state: 'grace' } } }
+  });
+  const inserts = db.calls.filter(c => /^insert into incidents/.test(c.sql));
+  const updates = db.calls.filter(c => /^update incidents set state = 'resolved'/.test(c.sql));
+  assert.deepEqual(out.raised, ['job:expire'], 'the failing job is raised');
+  assert.deepEqual(out.resolved, ['job:reconcile'], 'the passing one is resolved');
+  assert.equal(inserts.length, 1);
+  assert.deepEqual(inserts[0].params.slice(0, 2), ['job', 'expire']);
+  // grace is late and known, not a fault yet: it neither raises nor resolves
+  assert.ok(!out.raised.includes('job:settle') && !out.resolved.includes('job:settle'));
+});
+
+test('an invariant that does not hold is raised by name, and a zero count resolves it', async () => {
+  const db = rec();
+  const out = await incidents.sync(db, {
+    invariants: { ok: false, total: 3, unavailable: 0, checks: { reserved_without_one_paid_reservation: { count: 3, ids: [] }, orphan_payment: { count: 0, ids: [] } } }
+  });
+  assert.ok(out.raised.includes('invariant:reserved_without_one_paid_reservation'), out.raised.join(','));
+  assert.ok(out.resolved.includes('invariant:orphan_payment'));
+});
+
+test('an invariant that could not be checked resolves nothing', async () => {
+  const db = rec();
+  const out = await incidents.sync(db, {
+    invariants: { ok: false, total: 0, unavailable: 2, unavailable_checks: ['a', 'b'], checks: { orphan_payment: { count: 0, ids: [] } } }
+  });
+  assert.ok(out.raised.includes('invariant:unavailable'), 'the inability to check is itself the incident');
+  assert.deepEqual(out.resolved, [], 'and it is not evidence that anything got better');
+});
+
+test('a missing incidents table does not throw, and does not pretend to have worked', async () => {
+  const db = { raw: async () => { throw new Error('relation "incidents" does not exist'); }, rest: async () => [] };
+  const out = await incidents.sync(db, { staleness: { available: true, jobs: { expire: { state: 'failed' } } } });
+  assert.equal(out.failed, 1);
+  assert.deepEqual(out.raised, [], 'nothing was recorded, and it says so');
+});
+
+test('the open list says when it is cut short', async () => {
+  const many = n => ({ raw: async () => Array.from({ length: n }, (_, i) => ({ kind: 'job', subject: 'j' + i, state: 'open', raised_count: 1 })), rest: async () => [] });
+  const full = await incidents.openIncidents(many(5), { limit: 10 });
+  assert.equal(full.items.length, 5);
+  assert.equal(full.truncated, false);
+  const cut = await incidents.openIncidents(many(11), { limit: 10 });
+  assert.equal(cut.items.length, 10);
+  assert.equal(cut.truncated, true, 'a list cut at the limit with no word about it reads as "that is all of them"');
+});
+
+test('every kind of incident is in the registry, with what a human does about it', () => {
+  for (const kind of ['job', 'invariant', 'db']) {
+    assert.equal(typeof incidents.KINDS[kind], 'string', kind);
+    assert.ok(incidents.KINDS[kind].length > 10);
+  }
+});
+
+/* ---------- the beacon is where it is wired ---------- */
+function fakeDb({ rows = [], invariantsBroken = false } = {}) {
+  const tables = { profiles: [{ pi_uid: 'u-owner', username: 'owner', role: 'admin' }], listings: [], reservations: [], payments: [] };
+  const raw = async (sql) => {
+    const q = String(sql).replace(/\s+/g, ' ');
+    if (/^\s*(set|reset) /i.test(q)) return [];
+    if (/select 1 as ok/.test(q)) return [{ ok: 1 }];
+    if (/from job_run_log/.test(q) && /min\(ran_at\)/.test(q)) return [{ first_at: new Date(Date.now() - 30 * DAY).toISOString() }];
+    if (/from job_run_log/.test(q)) return rows;
+    if (/from job_runs/.test(q)) return [];
+    if (/count\(\*\)/.test(q)) return [{ n: invariantsBroken ? 2 : 0, ids: ['x'] }];
+    return [];
+  };
+  return { configured: () => true, rest: async (m, t) => tables[t] || [], raw, tables };
+}
+
+function loadHealth(db) {
+  const dbPath = require.resolve('../api/_db.js');
+  require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: db, children: [], paths: [] };
+  for (const m of ['../api/health.js', '../api/_jobs.js']) delete require.cache[require.resolve(m)];
+  return require('../api/health.js');
+}
+const res = () => ({ c: 200, body: null, headers: {}, status(c) { this.c = c; return this; }, json(j) { this.body = j; return this; }, setHeader(k, v) { this.headers[k.toLowerCase()] = v; } });
+
+test('the beacon records an incident for the check that failed, through the real handler', async () => {
+  // A cron that last ran four days ago, and last succeeded then: the jobs check is red, so an incident must exist.
+  const old = new Date(Date.now() - 4 * DAY).toISOString();
+  const db = fakeDb({ rows: [{ job: 'expire', source: 'cron', last_at: old, last_ok_at: old, last_was_ok: true, runs: 3 }] });
+  const health = loadHealth(db);
+  const r = res();
+  await health({ method: 'GET', url: '/api/health', query: { beacon: '1', nonce: 'n' }, headers: { authorization: 'Bearer ' + issue({ uid: 'u-owner', username: 'owner' }) } }, r);
+  assert.equal(r.body.checks.jobs, 'fail', JSON.stringify(r.body));
+  const inserts = db.calls ? [] : null;
+  assert.ok(r.body.incidents && r.body.incidents.raised >= 1, 'the failure was recorded: ' + JSON.stringify(r.body.incidents));
+});

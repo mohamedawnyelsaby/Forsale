@@ -10,6 +10,15 @@ const log = require('./_log');
 const { CONFIG } = require('./_beacon_config');
 
 const STATES = ['open', 'acknowledged', 'resolved'];
+const why = e => String((e && e.message) || e).slice(0, 120);
+
+// Every kind of incident this code can raise, and what a human does about it. A registry rather than a string in five
+// places: a console that lists kinds from here cannot show one nobody knows how to fix, and a new kind is one line.
+const KINDS = {
+  job: 'a job has not finished a cron run when it should have',
+  invariant: 'a money invariant does not hold',
+  db: 'the database did not answer'
+};
 const clean = v => String(v == null ? '' : v).slice(0, 200);
 
 // Raise, or bump. `now` is passed in so a test can move the clock without waiting for it.
@@ -73,16 +82,58 @@ async function resolve(db, { kind, subject = '', now = new Date() } = {}) {
 }
 
 // Everything that is still wrong. A resolved incident is history, not a problem.
-async function openIncidents(db) {
+// The flag matters: a list cut at the limit with no word about it reads as "that is all of them".
+async function openIncidents(db, { limit = 100 } = {}) {
+  const n = Math.max(1, Math.min(500, Number(limit) || 100));
   const rows = await db.raw(
     `select kind, subject, state, first_raised_at, last_raised_at, raised_count, note, acknowledged_at, acknowledged_by
-       from incidents where state <> 'resolved' order by last_raised_at desc limit 100`
+       from incidents where state <> 'resolved' order by last_raised_at desc limit ${n + 1}`
   );
-  return (Array.isArray(rows) ? rows : []).map(r => ({
+  const all = (Array.isArray(rows) ? rows : []).map(r => ({
     kind: r.kind, subject: r.subject, state: r.state, raised_count: Number(r.raised_count) || 0,
     first_raised_at: r.first_raised_at, last_raised_at: r.last_raised_at,
     note: r.note || null, acknowledged_at: r.acknowledged_at || null, acknowledged_by: r.acknowledged_by || null
   }));
+  return { items: all.slice(0, n), truncated: all.length > n };
 }
 
-module.exports = { raise, acknowledge, resolve, openIncidents, STATES };
+// Bring the table in line with what the checks just found. This is the wiring: a failing check raises, a passing check
+// resolves, and 'unknown' does nothing at all - we did not ask, so we cannot say it is better.
+//
+// It never throws. An incidents table that does not exist yet must not turn the beacon red (the check itself is what
+// says red) and must not turn it green either; the failure is logged and counted.
+async function sync(db, { staleness = null, invariants = null, now = new Date() } = {}) {
+  const out = { raised: [], resolved: [], failed: 0 };
+  const doRaise = async (kind, subject, note) => {
+    try { await raise(db, { kind, subject, note, now }); out.raised.push(kind + ':' + subject); }
+    catch (e) { out.failed++; log.warn('incident_raise_failed', { kind, subject, error: why(e) }); }
+  };
+  const doResolve = async (kind, subject) => {
+    try { await resolve(db, { kind, subject, now }); out.resolved.push(kind + ':' + subject); }
+    catch (e) { out.failed++; log.warn('incident_resolve_failed', { kind, subject, error: why(e) }); }
+  };
+  if (staleness && staleness.available !== false && staleness.jobs) {
+    for (const name of Object.keys(staleness.jobs)) {
+      const st = staleness.jobs[name] && staleness.jobs[name].state;
+      if (st === 'failed' || st === 'overdue') await doRaise('job', name, st);
+      else if (st === 'ok') await doResolve('job', name);
+      // 'grace' is late and known, not a fault yet; 'never' on a fresh database is not a fault either.
+    }
+  }
+  if (invariants && typeof invariants === 'object') {
+    if (invariants.unavailable > 0) {
+      // An invariant we could not check is not a passing one, so nothing is resolved on its behalf.
+      await doRaise('invariant', 'unavailable', (invariants.unavailable_checks || []).slice(0, 10).join(','));
+    } else if (invariants.checks) {
+      for (const name of Object.keys(invariants.checks)) {
+        const c = invariants.checks[name];
+        if (!c || c.count == null) continue;
+        if (Number(c.count) > 0) await doRaise('invariant', name, 'count=' + Number(c.count));
+        else await doResolve('invariant', name);
+      }
+    }
+  }
+  return out;
+}
+
+module.exports = { raise, acknowledge, resolve, openIncidents, sync, STATES, KINDS };
