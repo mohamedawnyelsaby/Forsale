@@ -171,6 +171,7 @@ test('a job in grace is not ok: the bar is amber, never green, for a job that ha
   const health = load(fake({}, { cronRows: rows, firstCronAt: now() }));
   const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
   assert.equal(r.body.checks.jobs, 'unknown', JSON.stringify(r.body.checks));
+  assert.equal(r.body.jobs_reason, 'grace', 'and it says which amber this is: a job not yet due, nothing wrong');
   assert.equal(r.body.ok, false, 'a green bar over a job that has never run is the failure this exists to prevent');
   assert.equal(beacon.checkManifest(r.body, expected).ok, false);
 });
@@ -181,5 +182,20 @@ test('a lazy run cannot buy the jobs a grace period: with no cron row at all, no
   const health = load(fake({}, { cronRows: rows, firstCronAt: null }));
   const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
   assert.equal(r.body.checks.jobs, 'fail', 'never run is not grace: ' + JSON.stringify(r.body.checks));
+  assert.equal(r.body.jobs_reason, null, 'a failure is not an amber, so it carries no reason');
   assert.equal(r.body.ok, false);
+});
+
+test('a jobs check that could not be read says so, and the bar does not call it a job that has not run', async () => {
+  // The run log query throws: unreadable, which is a fault in the beacon, not a job waiting its turn.
+  const db = fake({}, { rawThrows: false });
+  const raw = db.raw;
+  db.raw = async (sql, p) => {
+    if (/job_run_log/.test(String(sql))) throw new Error('canceling statement due to statement timeout');
+    return raw(sql, p);
+  };
+  const health = load(db);
+  const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
+  assert.equal(r.body.checks.jobs, 'unknown');
+  assert.equal(r.body.jobs_reason, 'unreadable', JSON.stringify(r.body));
 });

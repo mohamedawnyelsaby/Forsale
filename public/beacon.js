@@ -62,8 +62,15 @@
   // The words the bar shows. Kept here, keyed by the page's language, so the default-red markup needs no data-i key
   // and the i18n audit test stays untouched.
   var TEXT = {
-    en: { red: 'Health not confirmed', green: 'All checks passed', amber: 'Some checks could not run', unchecked: 'Health not checked yet' },
-    ar: { red: 'الحالة غير مؤكدة', green: 'كل الفحوص سليمة', amber: 'بعض الفحوص لم تعمل', unchecked: 'لم يُفحص بعد' }
+    // The amber covers two different facts and says which: a job that is due but has not run yet is nothing wrong,
+    // a check that could not be read is something wrong with the beacon itself. One colour, two sentences - otherwise
+    // the owner learns the amber means nothing, which is the same disease as a green bar he learns to ignore.
+    en: { red: 'Health not confirmed', green: 'All checks passed', amber: 'Some checks could not run',
+          amberGrace: 'A job is due but has not run yet', amberUnreadable: 'The health checks could not be read',
+          unchecked: 'Health not checked yet' },
+    ar: { red: 'الحالة غير مؤكدة', green: 'كل الفحوص سليمة', amber: 'بعض الفحوص لم تعمل',
+          amberGrace: 'مهمة مستحقة لم تعمل بعد', amberUnreadable: 'تعذّرت قراءة الفحوص',
+          unchecked: 'لم يُفحص بعد' }
   };
 
   // Painting the bar. No framework, no innerHTML from anything that came off the wire: text only.
@@ -104,7 +111,9 @@
         var unknownOnly = answer.body && answer.body.checks && Object.keys(answer.body.checks).every(function (k) {
           return answer.body.checks[k] !== 'fail';
         });
-        paint(doc, unknownOnly ? 'amber' : 'red', unknownOnly ? 'amber' : 'red');
+        var reason = answer.body && answer.body.jobs_reason;
+        var amberKey = reason === 'grace' ? 'amberGrace' : 'amberUnreadable';
+        paint(doc, unknownOnly ? 'amber' : 'red', unknownOnly ? amberKey : 'red');
         return v;
       })
       .catch(function (e) {

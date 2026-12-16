@@ -158,3 +158,24 @@ test('logging in arms the bar: the beacon is fetched and the stripe does not sta
   assert.equal(typeof w.ForsaleToken, 'function', 'and the token it needs was already there');
   assert.notEqual(w.document.getElementById('beacon').getAttribute('data-state'), 'red', 'the bar left the unchecked state without a visibilitychange');
 });
+
+test('the two ambers say different things: a job not yet due is not a check that could not be read', async () => {
+  // One colour, two facts. If both read "some checks could not run", the owner learns the amber means nothing.
+  const answer = body => async () => ({ status: 200, json: async () => body });
+  const base = { ok: false, schema_version: 1, nonce: 'fixed', checks: { db: 'ok', jobs: 'unknown', invariants: 'ok' } };
+
+  const graceDoc = stubDoc();
+  await beacon.run({ doc: graceDoc, win: {}, token: 't', nonce: 'fixed', fetch: answer({ ...base, jobs_reason: 'grace' }) });
+  const unreadDoc = stubDoc();
+  await beacon.run({ doc: unreadDoc, win: {}, token: 't', nonce: 'fixed', fetch: answer({ ...base, jobs_reason: 'unreadable' }) });
+
+  assert.equal(graceDoc.el.attrs['data-state'], 'amber');
+  assert.equal(unreadDoc.el.attrs['data-state'], 'amber', 'the colour is the same');
+  assert.notEqual(graceDoc.label.textContent, unreadDoc.label.textContent, 'the words are not');
+  assert.equal(graceDoc.label.textContent, beacon.TEXT.en.amberGrace);
+  assert.equal(unreadDoc.label.textContent, beacon.TEXT.en.amberUnreadable);
+  // and the Arabic page says it in Arabic
+  const arDoc = stubDoc('ar');
+  await beacon.run({ doc: arDoc, win: {}, token: 't', nonce: 'fixed', fetch: answer({ ...base, jobs_reason: 'grace' }) });
+  assert.equal(arDoc.label.textContent, beacon.TEXT.ar.amberGrace);
+});

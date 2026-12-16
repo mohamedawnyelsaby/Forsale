@@ -51,6 +51,7 @@ module.exports = async (req, res) => {
     }
     const checks = { db: 'unknown', jobs: 'unknown', invariants: 'unknown' };
     let staleness = null, invariants = null;   // kept for the incidents, which record what the checks found
+    let jobsReason = null;                     // why the jobs check is not ok, when it is not
     // A live select 1, with a short statement timeout, so an outage is detected here rather than by a job that may
     // itself be dead. The timeout is set and reset on the pooled connection it borrows.
     try {
@@ -72,6 +73,9 @@ module.exports = async (req, res) => {
         // that has never once completed.
         checks.jobs = staleness.available === false ? 'unknown'
           : (staleness.stale.length ? 'fail' : ((staleness.grace && staleness.grace.length) ? 'unknown' : 'ok'));
+        // Two different facts share the amber, so the answer says which one it is: a job that has not had its turn
+        // yet (nothing is wrong) and a job that could not be checked (something is wrong with the beacon itself).
+        if (checks.jobs === 'unknown') jobsReason = staleness.available === false ? 'unreadable' : 'grace';
       } catch (e) {
         checks.jobs = 'unknown';
         log.warn('beacon', { check: 'jobs', error: String((e && e.message) || e).slice(0, 120) });
@@ -102,6 +106,7 @@ module.exports = async (req, res) => {
       schema_version: require('./_beacon_config').CONFIG.schema_version,
       nonce,
       checks,
+      jobs_reason: jobsReason,
       checked_at: new Date().toISOString(),
       incidents: incidents ? { raised: incidents.raised.length, resolved: incidents.resolved.length, failed: incidents.failed } : null
     });
