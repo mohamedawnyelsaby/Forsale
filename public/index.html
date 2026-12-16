@@ -1111,7 +1111,7 @@ function describeFilters(f){
 function showLink(u){
  let d=$('linkd');
  if(!d){d=document.createElement('dialog');d.id='linkd';d.style.width='min(460px,94vw)';d.style.padding='20px';
-  d.innerHTML=`<button class="x" aria-label="${T('close')}" onclick="this.closest('dialog').close()">✕</button><b style="display:block;margin:0 0 12px;padding-inline-end:28px">${esc(T('share'))}</b><input id="linkIn" readonly style="width:100%;box-sizing:border-box"><p class="note" style="margin:10px 0 0">${esc(T('copied'))}</p>`;
+  d.innerHTML=`<button class="x" aria-label="${T('close')}" onclick="this.closest('dialog').close()">✕</button><b style="display:block;margin:0 0 12px;padding-inline-end:28px">${esc(T('share'))}</b><textarea id="linkIn" readonly rows="2" dir="ltr" style="width:100%;box-sizing:border-box;resize:none;word-break:break-all;font:inherit;font-size:13px"></textarea><p class="note" style="margin:10px 0 0">${esc(T('copied'))}</p>`;
   document.body.appendChild(d)}
  const i=d.querySelector('#linkIn');i.value=u;d.showModal();try{i.focus();i.select()}catch(e){}}
 function syncSaveButton(){const b=$('saveSearch');if(!b)return;b.hidden=!(CFG.db&&user);b.textContent=T('saveSearch')}

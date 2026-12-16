@@ -85,6 +85,9 @@ test('J: a photo that will not load falls back instead of leaving a blank slide'
 
 test('I: a share that fails shows the link instead of doing nothing', () => {
   assert.match(html, /function showLink\(u\)/, 'there is a dialog for it');
+  // a long URL was clipped at the end of a one-line field: it wraps now, and reads left to right inside an RTL page
+  assert.match(html, /<textarea id="linkIn" readonly rows="2" dir="ltr"[^>]*word-break:break-all/, 'the link wraps instead of being cut off');
+  assert.doesNotMatch(html, /<input id="linkIn"/, 'and it is no longer a single-line field');
   assert.match(html, /catch\(e\)\{showLink\(u\)\}/, 'and the share failure path reaches it');
   assert.doesNotMatch(html, /navigator\.clipboard\.writeText\(u\);toast\(T\('copied'\)\)\}catch\(e\)\{\}\}/, 'the empty catch is gone');
 });
