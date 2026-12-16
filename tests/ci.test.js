@@ -94,3 +94,28 @@ test('a missing TEST_DATABASE_URL in CI fails loudly instead of skipping green',
     if (saved == null) delete process.env.TEST_DATABASE_URL; else process.env.TEST_DATABASE_URL = saved;
   }
 });
+
+test('H6: every hand-test step is one a person can perform and pass or fail on a phone', () => {
+  // The review's five defects, each one now an assertion so a later edit cannot quietly undo the correction:
+  // a stale year, no signed-in non-owner case, a refresh step that passed either way, an acknowledge step that needs an
+  // incident a healthy system does not have, and a CI-only step inside a numbered list the owner is meant to perform.
+  const md = fs.readFileSync(path.join(__dirname, '..', 'docs', 'beacon-hand-test.md'), 'utf8');
+
+  const m = md.match(/(\d{1,2}) (January|February|March|April|May|June|July|August|September|October|November|December) (\d{4})/);
+  assert.ok(m, 'the document carries a date');
+  const age = Math.abs(Date.now() - new Date(`${m[2]} ${m[1]}, ${m[3]}`).getTime());
+  assert.ok(age < 120 * 864e5, 'the date is not stale - a hand test four months old describes a page that may have moved: ' + m[0]);
+
+  assert.match(md, /second Pi account/, 'the signed-in non-owner case is a step, not an assumption');
+  assert.match(md, /signed-in\s+non-owner|حساب مسجّل الدخول ليس المالك/, 'and it says what that account must see');
+  assert.match(md, /time \*\*moved\*\*/i, 'the refresh step proves something: the recorded time must advance');
+  assert.match(md, /Do not create an incident by hand/, 'the acknowledge step says what to do when there is no incident');
+  assert.match(md, /لا تُنشئ بلاغًا بيدك/, 'and says it in Arabic too');
+
+  const steps = md.split(/^## /m).filter(b => /^\d\./.test(b));
+  assert.ok(steps.length >= 7, 'the numbered phone steps are all there: ' + steps.length);
+  for (const step of steps) {
+    assert.doesNotMatch(step, /runs in CI only|CI only|تُجرَّب في CI فقط/, 'a numbered step must be performable on a phone: ' + step.slice(0, 50));
+  }
+  assert.match(md, /## ما تغطيه الاختبارات وحدها/, 'and the automated-only coverage sits in its own section, outside the steps');
+});

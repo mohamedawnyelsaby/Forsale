@@ -1,7 +1,7 @@
 # فحص البيكون بيدك — Beacon hand test
 
-آخر تحديث: 16 ديسمبر 2025 · خمس دقائق على الهاتف، بلا أدوات مطوّرين.
-Last updated: 16 December 2025 · five minutes on your phone, no developer tools.
+آخر تحديث: 16 ديسمبر 2026 · خمس دقائق على الهاتف، بلا أدوات مطوّرين.
+Last updated: 16 December 2026 · five minutes on your phone, no developer tools.
 
 كل خطوة تقول ما تفعله وما يجب أن تراه. الحالات المعلّمة بـ **«الدليل الوحيد»** لا يستطيع أي اختبار آلي أن يثبتها،
 فهي الشيء الذي يجب أن تنظر إليه بعينك.
@@ -37,7 +37,27 @@ Sign in with your own account.
 
 > **الدليل الوحيد / only proof:** أن الصفحة الحقيقية على هاتفك تصل إلى الشريط الأخضر بجلسة حقيقية.
 
-## 3. الشريط يختفي عند الخروج — it disappears when you sign out
+## 3. حساب آخر مسجّل الدخول لا يرى شيئًا — a signed-in non-owner sees nothing
+
+**افعل / do:** إن كان لديك حساب Pi ثانٍ (حساب مشترٍ، أو حساب في عائلة)، سجّل الدخول به في نافذة خاصة.
+If you have a second Pi account - a buyer's account, or one belonging to someone in your family - sign in with it in a
+private window.
+
+**يجب أن ترى / you should see:** لا شريط إطلاقًا، ولا رسالة خطأ: الصفحة تبدو كأي صفحة عادية. الشريط للمالك وحده،
+والحساب المسجّل غير المالك يحصل على نفس الرد الذي تحصل عليه صفحة غير موجودة.
+
+No stripe at all, and no error message: the page looks ordinary. The bar belongs to the owner, and a signed-in
+non-owner gets the same answer a page that does not exist gets.
+
+**إن لم يكن لديك حساب ثانٍ / if you have no second account:** تخطَّ هذه الخطوة. الاختبارات الآلية تغطّي الحالة
+بحساب مشترٍ وحساب بائع وعضو شركة وملف شخصي محذوف، لكن لا شيء منها يثبت أن هاتفك أنت يفعلها.
+
+Skip this step. The automated tests cover the case for a buyer, a seller, a company member and a deleted profile, but
+none of them proves your own phone does it.
+
+> **الدليل الوحيد / only proof:** أن الشريط لا يظهر لحساب مسجّل الدخول ليس المالك، على هاتف حقيقي.
+
+## 4. الشريط يختفي عند الخروج — it disappears when you sign out
 
 **افعل / do:** اخرج من الحساب.
 Sign out.
@@ -45,15 +65,23 @@ Sign out.
 **يجب أن ترى / you should see:** الشريط يختفي، ولا يبقى أخضر. صفحة بلا جلسة لا تدّعي شيئًا.
 The stripe disappears and does not stay green. A page with no session claims nothing.
 
-## 4. الشريط يتحدّث عند العودة — it refreshes when you come back
+## 5. الشريط يتحدّث عند العودة — it refreshes when you come back
 
-**افعل / do:** اترك التبويب مفتوحًا، انتقل لتطبيق آخر دقيقة، ثم ارجع.
-Leave the tab open, switch to another app for a minute, come back.
+**افعل / do:** افتح لوحة المالك ← نظرة عامة، واقرأ وقت «آخر إجابة من البيكون في …». اترك التطبيق دقيقة، ثم ارجع
+إلى الصفحة الرئيسية، ثم افتح اللوحة مرة أخرى واقرأ الوقت نفسه.
 
-**يجب أن ترى / you should see:** الشريط يعيد الفحص (قد يتغيّر لونه إن تغيّرت الحالة).
-The bar checks again; the colour may change if the state did.
+Open Owner console → Overview and read "the beacon last answered at …". Leave the app for a minute, come back to the
+home page, then open the console again and read that time again.
 
-## 5. لوحة المالك تعرض البلاغات — the console lists incidents
+**يجب أن ترى / you should see:** الوقت **تغيّر** وأصبح أحدث. هذا هو الدليل: كل إجابة تُسجَّل، فالوقت الذي يتقدّم يعني
+أن الصفحة سألت من جديد بعد عودتك. لون الشريط قد يتغيّر أيضًا، لكن اللون وحده لا يثبت شيئًا هنا لأن الحالة قد تبقى
+سليمة.
+
+The time **moved** and is newer. That is the proof: every answer is recorded, so a time that advanced means the page
+asked again after you came back. The colour may change too, but the colour alone proves nothing here - a healthy state
+looks the same before and after.
+
+## 6. لوحة المالك تعرض البلاغات — the console lists incidents
 
 **افعل / do:** من القائمة: ⚙ لوحة المالك ← نظرة عامة.
 Menu: ⚙ Owner console → Overview.
@@ -69,39 +97,58 @@ Menu: ⚙ Owner console → Overview.
 
 > **الدليل الوحيد / only proof:** أن الأرقام على شاشتك تطابق ما تراه في القاعدة. الاختبارات تفحص الشكل، لا الرقم.
 
-## 6. زر «اطّلعت عليه» يعمل — the acknowledge button works
+## 7. زر «اطّلعت عليه» يعمل — the acknowledge button works
 
-**افعل / do:** إن كان هناك بلاغ مفتوح، اضغط **«اطّلعت عليه»**.
-If there is an open incident, press **Acknowledge**.
+**افعل / do:** إن كان هناك بلاغ مفتوح في القائمة، اضغط **«اطّلعت عليه»**.
+If there is an open incident in the list, press **Acknowledge**.
 
-**يجب أن ترى / you should see:** البلاغ يصبح «مُطّلع عليه، وما زال مفتوحًا» مع «لا تنبيه متكرر قبل …». لا يصبح
-«مُحلًّا»: الحل فقط عندما ينجح الفحص نفسه.
-It becomes "acknowledged, still open" with "no repeat notice until …". It does not become resolved: only a passing
-check resolves it.
+**إن لم يكن هناك بلاغ مفتوح / if the list is empty:** لا يوجد ما تطّلع عليه، وهذه خطوة لا تُنفَّذ اليوم — تخطَّها.
+**لا تُنشئ بلاغًا بيدك ولا تعطّل شيئًا لتجرّبها.** الحالة «مُطّلع عليه» مغطّاة باختبار آلي، وما يبقى لك أن تراه هو
+أن الزر لا يظهر إلا على البلاغ المفتوح.
 
-## 7. أرقام المال لا تكذب عند التعطّل — the money numbers admit failure
+There is nothing to acknowledge and this step cannot be performed today - skip it. **Do not create an incident by hand
+and do not break anything to try it.** The acknowledged state is covered by an automated test; what is left for your
+eyes is that the button only appears on an open incident.
 
-**افعل / do:** هذه لا تُجرَّب على الموقع الحيّ. تُجرَّب في CI فقط.
-This one is not done on the live site; it runs in CI only.
+**يجب أن ترى / you should see:** البلاغ يصبح «مُطّلع عليه، وما زال مفتوحًا» مع «ينتهي الاطّلاع في …». لا يصبح
+«مُحلًّا»: الحل فقط عندما ينجح الفحص نفسه. ولا يصلك تنبيه: لا بريد ولا إشعار ولا بوت — الشريط واللوحة هما الإشارة
+الوحيدة، وهذا مذكور في «ما لا يُراقَب».
 
-**يجب أن ترى / you should see:** في الاختبارات: عندما يتعذّر قراءة جدول المدفوعات، تظهر «تعذّرت القراءة» بدل صفر،
-وتظهر الفحوص التي لم تعمل بأسمائها.
-In the tests: when the payments table cannot be read, the console shows "could not be read" instead of a zero, and
-names the checks that did not run.
-
-> **الدليل الوحيد / only proof:** أن تعطيلًا حقيقيًا في الإنتاج يظهر هكذا. الاختبار يغطي الحالة، لا الحادثة.
+It becomes "acknowledged, still open" with "acknowledgement ends …". It does not become resolved: only a passing check
+resolves it. And no notice arrives: no email, no push, no bot - the bar and the console are the only signals, which is
+stated under "What is not watched".
 
 ---
+
+## ما تغطيه الاختبارات وحدها — what the automated tests cover instead
+
+ليست خطوات على الهاتف، ولا تُنفَّذ هنا. مذكورة حتى تعرف ما لا يراه فحصك اليدوي.
+These are not phone steps and are not performed here. They are listed so you know what your hand test does not see.
+
+- **أرقام المال عند التعطّل:** عندما يتعذّر قراءة جدول المدفوعات، تظهر «تعذّرت القراءة» بدل صفر، وتظهر الفحوص التي
+  لم تعمل بأسمائها. يُغطّى في CI على قاعدة بيانات حقيقية، لا على الموقع الحيّ.
+  **The money numbers under failure:** when the payments table cannot be read, the console shows "could not be read"
+  instead of a zero, and names the checks that did not run. Covered in CI against a real database, never on the live
+  site.
+- **البلاغات تُفتح وتُغلق:** فحص فاشل يرفع بلاغًا، وفحص ناجح يغلقه.
+  **Incidents open and close:** a failing check raises one, a passing check closes it.
+- **نبض البيكون:** أنه يُسجَّل لكل إجابة، وأن اللوحة تعرض «لم يجب البيكون منذ إنشاء قاعدة البيانات» حين لا يكون هناك
+  أي إجابة. خطوتك رقم 5 ترى النبض يتقدّم؛ الاختبار يرى الحالة التي لا نبض فيها إطلاقًا.
+  **The beacon heartbeat:** that it is recorded on every answer, and that the console says "no beacon has answered
+  since this database was created" when there is none. Your step 5 sees a heartbeat advance; the test sees the state
+  with no heartbeat at all.
 
 ## ما لا يغطيه هذا الفحص — what this test does not cover
 
 - ما يحدث داخل Pi بعد تسليم الدفع: غير مرئي من هنا.
 - متصفح يمنع السكربت: لا يستطيع الإبلاغ عن نفسه.
 - صفحتا الخصوصية والشروط: بلا شريط وبلا فحص.
+- لا تنبيهات: لا بريد ولا إشعار ولا بوت. ترى البلاغ عند فتحك التطبيق، لا قبله.
 
 - What happens inside Pi after a payment is handed over: not visible from here.
 - A browser that blocks the script: it cannot report on itself.
 - privacy.html and terms.html: no bar, no check.
+- No notifications: no email, no push, no bot. You see an incident when you open the app, and not before.
 
 هذه مذكورة أيضًا في «ما لا يُراقَب» داخل اللوحة، فلا تعتمد على هذه الصفحة وحدها.
 These are also listed under "What is not watched" in the console, so do not rely on this page alone.
