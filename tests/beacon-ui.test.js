@@ -144,7 +144,10 @@ test('the bar sticks above the app\'s own screens, so it cannot scroll away or h
   });
   const lbZ = Number((/#lb\{position:fixed;inset:0;z-index:(\d+)/.exec(html) || [])[1]);
   assert.ok(barZ > Math.max(...overlayZ), 'the bar is above every full-screen overlay: ' + barZ + ' vs ' + overlayZ.join(','));
-  assert.ok(barZ < lbZ, 'and below the photo lightbox, which is a modal the owner opened: ' + barZ + ' < ' + lbZ);
+  // The lightbox used to sit above the bar, so the health indicator vanished exactly while the owner was looking at the
+  // page. It is below the bar now, and padded by the bar's height, so it covers nothing.
+  assert.ok(barZ > lbZ, 'the bar stays above the photo lightbox: ' + barZ + ' > ' + lbZ);
+  assert.match(html, /#lb\{position:fixed;inset:0;z-index:\d+;padding-block-start:var\(--beacon-h/, 'and the lightbox makes room for it');
   // and it costs nothing when hidden: the overlays are padded by its height, which is 0 unless the bar is shown
   assert.match(css, /--beacon-h:\s*0px/, 'the height variable starts at zero');
   assert.match(css, /#dash, #adm, #pg \{ padding-block-start: var\(--beacon-h/, 'the overlays make room for it');

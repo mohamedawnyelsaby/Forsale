@@ -36,7 +36,7 @@ const ADM_LOAD={
 function admShell(tab){
  const tabs=ADM_TABS.map(k=>`<button class="chip ${k===tab?'on':''}" role="tab" aria-selected="${k===tab}" data-admtab="${k}">${esc(admTabLabel(k))}</button>`).join('');
  return `<div class="pgbar"><button class="ib" id="admBack" aria-label="${esc(T('back'))}">${lang==='ar'?'→':'←'}</button><b>${esc(T('admConsole'))}</b></div>`
-  +`<div class="dw"><div class="chips" role="tablist" aria-label="${esc(T('admConsole'))}" style="margin:0 0 16px">${tabs}</div><div id="admBody"><p class="note">${esc(T('thinking'))}</p></div></div>`;
+  +`<div class="dw"><div class="chips" role="tablist" aria-label="${esc(T('admConsole'))}" style="margin:0 0 16px">${tabs}</div><div id="admBody"><p class="note">${esc(T('loading'))}</p></div></div>`;
 }
 
 function closeAdm(){const el=$('adm');if(!el)return;el.classList.remove('on');el.innerHTML='';admTab=null;if(!window.curPg&&!$('dash').classList.contains('on'))document.body.style.overflow=''}
