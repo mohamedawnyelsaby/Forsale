@@ -183,3 +183,31 @@ test('an empty public catalogue offers the seller path and never renders a sampl
     assert.equal(d.querySelectorAll('#map .pin').length, 0);
   } finally { w.close(); }
 });
+
+test('property details keep working actions and do not offer unimplemented controls', async () => {
+  const { w, d, click } = boot();
+  try {
+    await wait(350);
+    click(d.querySelector('#grid .card'));
+    await wait(50);
+    const actions = [...d.querySelectorAll('#pg .buybox button')].map(b => b.textContent.trim());
+    assert.ok(actions.some(text => /Reserve with Pi/.test(text)));
+    assert.ok(actions.some(text => /Ask Marwan/.test(text)));
+    assert.ok(!actions.some(text => /Make an offer|Contact owner/.test(text)), actions.join(', '));
+  } finally { w.close(); }
+});
+
+test('similar listings prefer real photos and retain an illustration when there is no photo', async () => {
+  const ID3 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const { w, d, click } = boot({ listings: [row(ID1), row(ID2, { title: 'Photo Villa' }), row(ID3, { photos: [] })] });
+  try {
+    await wait(350);
+    click(d.querySelector('#grid .card'));
+    await wait(50);
+    const image = d.querySelector(`#pg .sim [data-id="${ID2}"] img`);
+    assert.equal(image?.src, PHOTO);
+    image.dispatchEvent(new w.Event('error'));
+    assert.ok(d.querySelector(`#pg .sim [data-id="${ID2}"] .ph svg`), 'a failed photo falls back to a scene');
+    assert.ok(d.querySelector(`#pg .sim [data-id="${ID3}"] .ph svg`));
+  } finally { w.close(); }
+});

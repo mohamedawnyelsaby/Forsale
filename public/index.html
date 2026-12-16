@@ -8,7 +8,7 @@
 <!-- The build stamp. It changes whenever this page changes, it is readable on a phone without devtools, and
      scripts/check-deploy.js fails when the deployed one is not the repo one. Two rounds were spent guessing
      whether the owner was looking at an old page; this is the number that answers it in one question. -->
-<meta name="forsale-build" content="2026-12-16.2">
+<meta name="forsale-build" content="2026-12-16.3">
 <meta name="description" content="Forsale: browse and reserve homes, villas and land from around the world, paid in Pi, with Marwan, your AI property advisor.">
 <meta property="og:title" content="Forsale — The world's homes, in Pi">
 <meta property="og:description" content="Forsale: browse and reserve homes, villas and land from around the world, paid in Pi, with Marwan, your AI property advisor.">
@@ -265,7 +265,7 @@ section{scroll-margin-top:76px}.chat{scroll-margin-top:86px}
 .addteam button{background:var(--btn);color:var(--btnink);border-radius:14px;padding:0 18px;font-weight:700}
 </style>
 </head>
-<body data-build="2026-12-16.2">
+<body data-build="2026-12-16.3">
 <link rel="stylesheet" href="/beacon.css">
 <!-- The owner's beacon: present in the HTML, red by default. It can only turn green when the page holds a live
      session and the endpoint proves every check. If the script never runs, this stays red - which is the point. -->
@@ -956,9 +956,9 @@ function showPg(id){id=String(id);const x=findL(id);if(!x){if(CFG.db&&/^[0-9a-f-
  <h3>${T('locn')}</h3>${x.lat!=null&&x.lng!=null?`<div class="geomap" id="pgMap"></div><div class="loc">📍 ${esc(x.c[lang])}</div>`:`<div class="map"><svg viewBox="0 0 600 210" preserveAspectRatio="xMidYMid slice"><rect width="600" height="210" fill="#FFF4E6"/>${Array.from({length:10},(_,i)=>`<line x1="${i*70}" y1="0" x2="${i*70-60}" y2="210" stroke="#FFE2C4" stroke-width="10"/>`).join('')}<path d="M0 150 Q150 90 300 130 T600 90" stroke="#BFE6F0" stroke-width="26" fill="none"/><circle cx="300" cy="100" r="28" fill="#E55B00" opacity=".18"/><path d="M300 118 l-14 -26 a16 16 0 1 1 28 0z" fill="#E55B00"/><circle cx="300" cy="88" r="6" fill="#fff"/></svg><div>📍 ${esc(x.c[lang])}${x.db?'':` · ${T('mapsoon')}`}</div></div>`}
  <h3>${T('seller')}</h3><div class="owner"><div style="width:48px;height:48px;border-radius:50%;background:var(--acc);color:var(--accink);display:grid;place-items:center;font-weight:800">${x.db&&x.seller?esc(x.seller.charAt(0).toUpperCase()):(x.demo?'@':'S')}</div><div><b>${own}</b>${x.sellerCompany&&x.sellerCompany.name?`<div class="loc">${esc(x.sellerCompany.name)}</div>`:''}${trust}</div></div>
  ${x.sellerCompany&&x.sellerCompany.name?`<div class="note" role="note" style="margin-top:10px">${coBadge(x)}<div style="margin-top:4px">${esc(T('coExplain'))}</div></div>`:''}</div>
- <aside class="pgside"><div class="buybox"><div class="price">${fmt(x.p)} <span>π</span></div>${buy}<div class="note" style="margin:8px 0 12px">${x.db?`${T('resFee')} ${CFG.reserve} π · ${T('resNote')}`:T('sampleNote')}${CFG.demo?`<div class="note" style="margin-top:6px">${esc(T('demoPayNote'))}</div>`:''}</div><button class="btn" style="background:var(--acc);color:var(--accink)" id="askBtn">✦ ${T('askm')}</button><button class="btn" style="background:var(--sec);color:var(--ink)" onclick="toast(T('soon'))">${T('offer')}</button><button class="btn" style="background:var(--sec);color:var(--ink)" onclick="toast(T('soon'))">${T('contact')}</button>${x.db?`<button class="btn" style="background:none;color:var(--mut);font-size:13px" onclick="report('${id}')">⚑ ${T('report')}</button>`:''}</div></aside></div>
+ <aside class="pgside"><div class="buybox"><div class="price">${fmt(x.p)} <span>π</span></div>${buy}<div class="note" style="margin:8px 0 12px">${x.db?`${T('resFee')} ${CFG.reserve} π · ${T('resNote')}`:T('sampleNote')}${CFG.demo?`<div class="note" style="margin-top:6px">${esc(T('demoPayNote'))}</div>`:''}</div><button class="btn" style="background:var(--acc);color:var(--accink)" id="askBtn">✦ ${T('askm')}</button>${x.db?`<button class="btn" style="background:none;color:var(--mut);font-size:13px" onclick="report('${id}')">⚑ ${T('report')}</button>`:''}</div></aside></div>
  ${x.db?`<p class="note" style="margin:10px 0 0">${esc(T('refundPolicy'))}</p>`:''}
- <h3 class="serif" style="font-size:26px;margin:36px 0 14px">${T('similar')}</h3><div class="sim">${sim.map(v=>`<article class="card" data-id="${v.id}" tabindex="0" aria-label="${esc(v.t[lang])}"><div class="ph">${scene(v,400,260,'s'+id+'_'+v.id)}</div><div class="cb"><div class="price">${priceTag(v)}</div><h3>${esc(v.t[lang])}</h3><div class="loc">📍 ${esc(v.c[lang])}</div></div></article>`).join('')}</div></div>
+ <h3 class="serif" style="font-size:26px;margin:36px 0 14px">${T('similar')}</h3><div class="sim">${sim.map(v=>`<article class="card" data-id="${v.id}" tabindex="0" aria-label="${esc(v.t[lang])}"><div class="ph">${v.photos&&v.photos[0]?`<img src="${esc(v.photos[0])}" alt="${esc(v.t[lang])}" loading="lazy" onerror="this.outerHTML=scene(findL(this.closest('article').dataset.id))">`:scene(v,400,260,'s'+id+'_'+v.id)}</div><div class="cb"><div class="price">${priceTag(v)}</div><h3>${esc(v.t[lang])}</h3><div class="loc">📍 ${esc(v.c[lang])}</div></div></article>`).join('')}</div></div>
  <div class="pgcta"><div class="price">${fmt(x.p)} <span>π</span></div><button class="ib ai" id="ctaAsk" aria-label="${T('askm')}">✦</button>${buy}</div>`;
  const g=q=>$('pg').querySelector(q),trk=g('#trk'),th=[...$('pg').querySelectorAll('#thumbs button')],dir=document.documentElement.dir==='rtl'?-1:1;
  const sbBtn=g('#sampleBtn');if(sbBtn)sbBtn.onclick=()=>toast(T('sampleBuy'));
