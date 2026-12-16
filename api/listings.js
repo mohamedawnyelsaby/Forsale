@@ -196,7 +196,10 @@ module.exports = wrap(async (req, res) => {
     const body = { ...o, owner_uid: user.uid, posted_by: user.uid, company_uid, status: 'pending_payment' };
     if (o.photos && o.photos.length && await photoFlag(o.photos, user.uid)) body.needs_review = true;
     const row = (await db.rest('POST', 'listings', { body, prefer: 'return=representation' }))[0];
-    return res.status(201).json(pub(row, true));
+    // insert ... returning * carries no profiles or company embed, so the shape a create answered with had an empty
+    // seller and a null company while the read path had both. Answer through the same read; fall back to the row.
+    const shaped = await F.rows(db, `id=eq.${row.id}`).then(r => r[0]).catch(() => null);
+    return res.status(201).json(pub(shaped || row, true));
   }
 
   if (req.method === 'PATCH' || req.method === 'DELETE') {
@@ -222,7 +225,8 @@ module.exports = wrap(async (req, res) => {
     if (o.photos && o.photos.length && await photoFlag(o.photos, user.uid)) o.needs_review = true;
     o.updated_at = new Date().toISOString();
     const row = (await db.rest('PATCH', 'listings', { query: `id=eq.${id}`, body: o, prefer: 'return=representation' }))[0];
-    return res.json(pub(row, true));
+    const shaped = await F.rows(db, `id=eq.${id}`).then(r => r[0]).catch(() => null);
+    return res.json(pub(shaped || row, true));
   }
   throw httpErr(405, 'method not allowed');
 });
