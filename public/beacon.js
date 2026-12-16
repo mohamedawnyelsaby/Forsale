@@ -118,10 +118,15 @@
         return res.json().catch(function () { return null; }).then(function (body) { return { status: res.status, body: body }; });
       })
       .then(function (answer) {
-        if (Number(answer.status) === 404) {
-          // Not the owner: there is no bar on this page, and nothing to say about it.
+        // Three answers say nothing about the system's health, so there is no bar to show for them: 404 is "not the
+        // owner", 401 is a session that has expired (a buyer's page, or the owner's tab left open overnight), and 429
+        // is the 60/min ceiling on this endpoint - which the owner trips himself while tapping around his console.
+        // Painting a red stripe for any of those is a false alarm about our health, and a false alarm is how the one
+        // that matters gets ignored.
+        var quiet = Number(answer.status);
+        if (quiet === 404 || quiet === 401 || quiet === 429) {
           conceal(doc);
-          return { green: false, reasons: ['not the owner'] };
+          return { green: false, reasons: [quiet === 404 ? 'not the owner' : 'no reading: HTTP ' + quiet] };
         }
         reveal(doc);
         var v = verdict({ status: answer.status, body: answer.body, expected: expected, stale: false });

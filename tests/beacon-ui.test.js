@@ -104,6 +104,30 @@ test('a good answer turns it green, a dead database leaves it red, and unknown a
   assert.equal(downDoc.el.attrs['data-state'], 'red', 'a beacon that cannot be reached is not green either');
 });
 
+test('H1: a 401 conceals the bar - a session that expired overnight is not a health reading', async () => {
+  const doc = stubDoc();
+  const out = await beacon.run({ doc, win: {}, token: 'stale', nonce: 'fixed', fetch: async () => ({ status: 401, json: async () => ({ ok: false, error: 'unauthorized' }) }) });
+  assert.equal(out.green, false);
+  assert.equal(doc.el.attrs['hidden'], '', 'concealed: an expired session learns nothing about our health');
+  assert.equal(doc.el.attrs['data-state'], undefined, 'and nothing is painted on it');
+});
+
+test('H1: a 429 conceals the bar - tripping the rate limit is not a health reading', async () => {
+  const doc = stubDoc();
+  const out = await beacon.run({ doc, win: {}, token: 't', nonce: 'fixed', fetch: async () => ({ status: 429, json: async () => ({ error: 'too many requests' }) }) });
+  assert.equal(out.green, false);
+  assert.equal(doc.el.attrs['hidden'], '', 'concealed: the 60/min ceiling is not a reading, and the owner taps around his own console');
+  assert.equal(doc.el.attrs['data-state'], undefined);
+});
+
+test('H1: a 500 still reveals and paints red - concealment is only for answers that are not readings', async () => {
+  const doc = stubDoc();
+  const out = await beacon.run({ doc, win: {}, token: 't', nonce: 'fixed', fetch: async () => ({ status: 500, json: async () => ({ error: 'boom' }) }) });
+  assert.equal(out.green, false);
+  assert.equal(doc.el.attrs['hidden'], undefined, 'a server that answered badly is a reading, and it is shown');
+  assert.equal(doc.el.attrs['data-state'], 'red');
+});
+
 test('a page with no bar is not armed at all', () => {
   const doc = { getElementById: () => null, documentElement: { lang: 'en' }, addEventListener() {} };
   assert.equal(beacon.start({}, doc), false, 'start() reports that there is nothing to arm');
