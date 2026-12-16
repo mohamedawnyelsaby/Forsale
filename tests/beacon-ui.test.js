@@ -102,3 +102,59 @@ test('a page with no bar is not armed at all', () => {
   const doc = { getElementById: () => null, documentElement: { lang: 'en' }, addEventListener() {} };
   assert.equal(beacon.start({}, doc), false, 'start() reports that there is nothing to arm');
 });
+
+/* ---------- B2: the bar is armed where the token is born ---------- */
+// The reviewer's finding: beacon.js runs at DOMContentLoaded, before any session exists, paints red "not checked yet"
+// and returns. Nothing called ForsaleBeaconCheck() after login, so the owner saw a permanent red stripe on every
+// visit and no incident row was ever written on a normal page load.
+//
+// This drives the real page: index.html in jsdom, the real connect() path through the app's own hash navigation, and
+// the real beacon.js. The only stubs are the network and the Pi SDK.
+const { JSDOM } = require('jsdom');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+// The beacon script is inlined the way admin.js is inlined in the console tests: jsdom does not fetch external
+// scripts, so a <script src> would never run and the test would pass by measuring nothing.
+const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
+  .replace('<script src="/beacon.js"></script>', '<script>' + fs.readFileSync(path.join(root, 'beacon.js'), 'utf8') + '</script>');
+
+function loadPage() {
+  return new JSDOM(indexHtml, {
+    runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://x.test/',
+    beforeParse(w) {
+      w.matchMedia = () => ({ matches: false });
+      w.scrollTo = () => {};
+      w.Element.prototype.scrollIntoView = () => {};
+      w.Element.prototype.scrollTo = () => {};
+      w.__asked = [];
+      w.fetch = async url => {
+        const u = String(url);
+        w.__asked.push(u);
+        let body = {};
+        if (u.includes('api/config')) body = { db: true, fee: 1, reserve: 5, prices: { 1: 650, 2: 480, 3: 120, 4: 250, 5: 720, 6: 90 }, sandbox: false };
+        else if (u.includes('api/login')) body = { sessionToken: 'tok-0123456789abcdef', user: { uid: 'u1', username: 'tester' } };
+        else if (u.includes('beacon=1')) body = { ok: true, schema_version: 1, nonce: '', checks: { db: 'ok', jobs: 'ok', invariants: 'ok' } };
+        else if (u.includes('what=me')) body = { profile: { account_role: 'seller' }, admin: true, company: null, memberships: [] };
+        else if (u.includes('what=admin-overview')) body = { days: 14, totals: {}, per_day: [], invariants: { ok: true, total: 0, checks: {} }, jobs: { available: true, stale: [], jobs: {} }, incidents: { items: [], truncated: false } };
+        return { ok: true, json: async () => body, text: async () => JSON.stringify(body) };
+      };
+      w.Pi = { init() {}, authenticate: async () => ({ accessToken: 'pi-access-0123456789', user: { username: 'tester' } }), createPayment() {} };
+    }
+  }).window;
+}
+
+test('logging in arms the bar: the beacon is fetched and the stripe does not stay red', async () => {
+  const w = loadPage();
+  await wait(200);
+  // Before login the bar is the markup: red, and not checked.
+  assert.equal(w.document.getElementById('beacon').getAttribute('data-state'), 'red');
+
+  // The app's own login path. connect() is the function the page calls when a person logs in; it is what sets the
+  // token, and the fix is that the beacon is armed in the same breath.
+  await w.eval("connect(false)");
+  await wait(600);
+
+  const asked = w.__asked.filter(u => /beacon=1/.test(u));
+  assert.ok(asked.length >= 1, 'the beacon was fetched after login, not only on a tab switch: ' + w.__asked.join(', '));
+  assert.equal(typeof w.ForsaleToken, 'function', 'and the token it needs was already there');
+  assert.notEqual(w.document.getElementById('beacon').getAttribute('data-state'), 'red', 'the bar left the unchecked state without a visibilitychange');
+});
