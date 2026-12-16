@@ -75,7 +75,7 @@ test('/api/health reports which optional migrations are present, for a caller wi
       assert.match(sql, /information_schema\.columns/, 'columns are asked about');
       assert.match(sql, /information_schema\.tables/, 'tables are asked about');
       assert.match(sql, /current_schema\(\)/, 'scoped to the current schema');
-      return [{ geo: true, badge: false, deleted_at: true, reservations: true, messages: true, photo_hashes: true, ai_cache: true, saved_searches: true, events: false, rate_hits: true }];
+      return [{ geo: true, badge: false, deleted_at: true, reservations: true, messages: true, photo_hashes: true, ai_cache: true, saved_searches: true, events: false, rate_hits: true, beacon_runs: false }];
     }
   };
   const dbPath = require.resolve('../api/_db.js');
@@ -94,6 +94,10 @@ test('/api/health reports which optional migrations are present, for a caller wi
   for (const k of ['geo', 'badge', 'deleted_at', 'reservations', 'messages', 'photo_hashes', 'ai_cache', 'saved_searches', 'events', 'rate_hits']) {
     assert.equal(typeof r.body.schema[k], 'boolean', `${k} is a boolean`);
   }
+  // H5: the heartbeat table is part of the probe. A dropped beacon_runs otherwise reads as "no page has ever asked",
+  // which is a claim about the owner's behaviour when the truth is that the record is missing.
+  assert.ok('beacon_runs' in r.body.schema, 'beacon_runs is asked about, not assumed present');
+  assert.equal(typeof r.body.schema.beacon_runs, 'boolean');
 });
 
 test('a failing schema probe reports unavailable and never breaks the health answer', async () => {

@@ -23,7 +23,12 @@ const FEATURES = {
   // T1 and T2. Both degrade quietly by design (the jobs still run, the beacon still answers), which is exactly why
   // their absence has to be visible here rather than inferred from a missing feature.
   job_run_log: { from: 'information_schema.tables', where: "table_name = 'job_run_log'" },
-  incidents: { from: 'information_schema.tables', where: "table_name = 'incidents'" }
+  incidents: { from: 'information_schema.tables', where: "table_name = 'incidents'" },
+  // H5. beacon_runs is the heartbeat: the table that says when a page last asked. Without it in this probe, a dropped
+  // table reads as a fact about the world - "no beacon has answered since this database was created" - when the truth
+  // is that the record is gone. The beacon still answers without it (recordBeacon swallows its own errors), which is
+  // exactly why its absence has to be visible here rather than inferred from a missing feature.
+  beacon_runs: { from: 'information_schema.tables', where: "table_name = 'beacon_runs'" }
 };
 
 const sql = () => 'select ' + Object.entries(FEATURES)
