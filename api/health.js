@@ -53,12 +53,32 @@ module.exports = async (req, res) => {
     // The bar is the owner's. Anyone else gets the same answer a route that does not exist gives - 404 with the same
     // body - so the endpoint is not discoverable by a buyer who guesses at it, and there is one owner test in the
     // codebase rather than two that can drift.
+    // The line between "we asked and the answer is no" and "we could not ask": only the first is a 404. The page
+    // conceals the bar on a 404 by design, so answering 404 when the profiles read threw, or when a valid session has
+    // no profile row at all, left the owner with no health indication during the one failure this endpoint exists to
+    // report. Those two answer 503 with db 'fail' and the checks it never asked 'unknown', the shape this endpoint had
+    // before the owner gate, and the bar goes red. A red bar for a buyer during an outage is harmless: the site is
+    // visibly broken at that moment.
     let isOwner = false;
+    let ownerUnknown = false;
     try {
       const rows = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${encodeURIComponent(me.uid)}&select=role` });
-      isOwner = Boolean(rows[0] && rows[0].role === 'admin');
+      if (!Array.isArray(rows) || rows.length === 0) ownerUnknown = true;
+      else isOwner = rows[0].role === 'admin';
     } catch (e) {
+      ownerUnknown = true;
       log.warn('beacon', { check: 'owner', error: String((e && e.message) || e).slice(0, 120) });
+    }
+    if (ownerUnknown) {
+      return res.status(503).json({
+        ok: false,
+        schema_version: require('./_beacon_config').CONFIG.schema_version,
+        nonce,
+        checks: { db: 'fail', jobs: 'unknown', invariants: 'unknown' },
+        jobs_reason: null,
+        checked_at: new Date().toISOString(),
+        incidents: null
+      });
     }
     // 401 for no session, 404 for a session that is not the owner, and the difference is deliberate: an anonymous
     // caller learns only that this needs a session, which is true of every route behind login, while a signed-in buyer
@@ -74,10 +94,6 @@ module.exports = async (req, res) => {
     let jobsReason = null;                     // why the jobs check is not ok, when it is not
     // A live select 1, with a short statement timeout, so an outage is detected here rather than by a job that may
     // itself be dead. The timeout is set and reset on the pooled connection it borrows.
-    // The timeout is set with `set local` inside one transaction, so it dies with that transaction and its connection
-    // goes back to the pool as it was. Setting it with a plain `set` and resetting it later was two pool.query calls
-    // on a pool: with two overlapping invocations the set and the reset landed on different connections, and the one
-    // that kept the 2s cut the next unrelated query on it - an invariant check, runDaily, the console overview.
     // The timeout is set with `set local` inside one transaction, so it dies with that transaction and its connection
     // goes back to the pool as it was. Setting it with a plain `set` and resetting it later was two pool.query calls
     // on a pool: with two overlapping invocations the set and the reset landed on different connections, and the one

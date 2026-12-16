@@ -46,11 +46,13 @@ test('a stale schema version or a nonce that is not echoed is red', () => {
 /* ---------- the endpoint, through the real handler ---------- */
 // cronRows: what the staleness query sees. firstCronAt: what min(ran_at) where source = 'cron' returns - null means
 // no cron has ever run, which is the state a lazy page load must not be able to disguise.
-function fake(seed = {}, { rawThrows = false, cronRows = null, firstCronAt = null } = {}) {
+function fake(seed = {}, { rawThrows = false, cronRows = null, firstCronAt = null, profileThrows = false } = {}) {
   const beaconWrites = [];
   const tables = { profiles: [{ pi_uid: 'u-owner', username: 'owner', role: 'admin' }], listings: [], reservations: [], payments: [], job_run_log: [], ...seed };
   const rest = async (method, table, { query = '' } = {}) => {
     if (method !== 'GET') return [];
+    // A database outage: the profiles read is the first thing the beacon asks, and it is the one that cannot answer.
+    if (table === 'profiles' && profileThrows) throw new Error('the database is not answering');
     const rows = tables[table] || [];
     if (table === 'profiles') return rows;
     return rows;
@@ -266,4 +268,59 @@ test('without a session the beacon is still 401, and a session that is not the o
   const health = load(fake());
   const anon = await get(health, { beacon: '1', nonce: 'n-1' });
   assert.equal(anon.c, 401);
+});
+
+// N1: "we asked and the answer is no" is a 404. "We could not ask" is not. The bar vanishes on a 404 by design, so a
+// 404 for an unanswerable owner check leaves the owner's page with no health indication during the one failure this
+// endpoint exists to report.
+const stubDoc = () => {
+  const label = { textContent: '' };
+  const el = {
+    attrs: {},
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    querySelector() { return label; }
+  };
+  return { el, label, getElementById: () => el, documentElement: { lang: 'en' }, addEventListener() {} };
+};
+
+test('N1: the owner read throws - 503 with db:fail and the other two unknown, and the owner sees a red bar, not a blank space', async () => {
+  const health = load(fake({}, { profileThrows: true }));
+  const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
+
+  assert.equal(r.c, 503, 'we could not ask, so this is not the non-owner 404: ' + JSON.stringify(r.body));
+  assert.equal(r.body.ok, false);
+  assert.equal(r.body.checks.db, 'fail', 'the check that could not be answered is the one that failed');
+  assert.equal(r.body.checks.jobs, 'unknown', 'we never asked the jobs');
+  assert.equal(r.body.checks.invariants, 'unknown', 'and never asked the invariants');
+  assert.equal(r.body.nonce, 'n-1', 'the nonce is still echoed, so the page can judge the answer');
+
+  // The assertion the whole finding is about: the page reveals the bar and paints it red. Concealed would be the
+  // regression - the owner opening his page during an outage and seeing nothing at all.
+  const doc = stubDoc();
+  await beacon.run({ doc, win: {}, token: 't', nonce: 'n-1', fetch: async () => ({ status: r.c, json: async () => r.body }) });
+  assert.equal(doc.el.attrs.hidden, undefined, 'the bar is shown during an outage, not concealed');
+  assert.equal(doc.el.attrs['data-state'], 'red', 'and it is red');
+});
+
+test('N1: a valid session whose profile row is missing - 503 with db:fail, not the non-owner 404', async () => {
+  const health = load(fake({ profiles: [] }));
+  const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
+
+  assert.equal(r.c, 503, 'the read answered but the row it should have found is gone: ' + JSON.stringify(r.body));
+  assert.equal(r.body.checks.db, 'fail');
+  assert.equal(r.body.checks.jobs, 'unknown');
+  assert.equal(r.body.checks.invariants, 'unknown');
+});
+
+test('N1: the owner read succeeds and the role is not admin - 404, unchanged', async () => {
+  const health = load(fake({ profiles: [{ pi_uid: 'u-owner', username: 'owner', role: 'user' }] }));
+  const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
+
+  assert.equal(r.c, 404, 'we asked and the answer is no: ' + JSON.stringify(r.body));
+  assert.deepEqual(r.body, { error: 'not found' }, 'the same body a missing route gives');
+  // and the page conceals on it, which is the reason a 404 must never stand in for "could not ask"
+  const doc = stubDoc();
+  await beacon.run({ doc, win: {}, token: 't', nonce: 'n-1', fetch: async () => ({ status: r.c, json: async () => r.body }) });
+  assert.equal(doc.el.attrs.hidden, '', 'not the owner: nothing on the page');
 });
