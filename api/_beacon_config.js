@@ -29,8 +29,10 @@ const CONFIG = {
   // platform's own lateness room without hiding a missed day.
   overdue_factor: 1.5,
 
-  // A job that has never run is not an alarm on day one. The grace period is measured from the first row in the run
-  // log, never from "the job has not run yet", so it cannot hide a job that died later: it expires with the clock.
+  // Grace covers a job whose turn has not come yet, in the window after the FIRST CRON RUN. It is measured from the
+  // first row with source = 'cron', never from a lazy run (a page load writes those) and never from "the job has not
+  // run yet": a job with no cron row at all reads 'never', which is an alarm, not grace. The window expires with the
+  // clock, so it cannot hide a job that died later.
   grace_ms: 48 * HOUR,
 
   // How long an incident stays quiet after it is acknowledged before it may raise again.

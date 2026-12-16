@@ -293,8 +293,11 @@ const STALE_MS = 36 * 3600e3;   // the cron is daily: a day and a half of silenc
 // Never a uid, a key or a txid: an error message is scrubbed the same way a log line is.
 const why = e => log.clean(String((e && e.message) || e || '').slice(0, 300)) || null;
 
-async function recordRun(db, job, { ok = true, count = null, error = null, source } = {}) {
+async function recordRun(db, job, { ok, count = null, error = null, source } = {}) {
   if (!JOBS.includes(String(job))) return { recorded: false, reason: 'unknown job' };
+  // The outcome is not defaulted either. A caller that forgot it would write a clean run - the same hole as a
+  // forgotten source, and the same answer: refuse and say why.
+  if (typeof ok !== 'boolean') return { recorded: false, reason: 'ok must be true or false' };
   // The source is not optional and not defaulted: a page-load caller that forgot it would write cron evidence, which
   // is the exact bug this log exists to prevent. Anything that is not 'cron' or 'lazy' is refused.
   if (source !== 'cron' && source !== 'lazy') return { recorded: false, reason: 'source must be cron or lazy' };
@@ -369,13 +372,17 @@ async function jobStaleness(db, { now = Date.now(), config = CONFIG } = {}) {
     }, { at: null, ok: null });
     let state;
     if (lastCronAt == null) state = young ? 'grace' : 'never';
-    else if (lastCronAt > now + FUTURE) state = 'failed';             // a future run is a clock we cannot trust
+    // A write dated in the future is not evidence of anything: not of a run, and not of a clean one. The skew
+    // tolerance above exists for deciding whether the log is young, and is deliberately NOT applied here - a minute
+    // of tolerance on the evidence is a minute in which a skewed row reads as a completed, clean run.
+    else if (lastCronAt > now) state = 'unknown';
     else if (latest.ok !== true) state = 'failed';                    // the latest cron run failed
     else if (lastOkAt == null) state = 'failed';
+    else if (lastOkAt > now) state = 'unknown';                       // a clean run we cannot date is not evidence either
     else if (now - lastOkAt > every * config.overdue_factor) state = 'overdue';
     else state = 'ok';
     const overdueMs = lastOkAt != null ? now - lastOkAt - every : null;
-    if (state === 'overdue' || state === 'failed' || state === 'never') stale.push(name);
+    if (state === 'overdue' || state === 'failed' || state === 'never' || state === 'unknown') stale.push(name);
     if (state === 'grace') grace.push(name);
     if (state === 'never') neverRan.push(name);
     jobs[name] = {

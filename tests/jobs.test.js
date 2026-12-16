@@ -513,7 +513,9 @@ test('a run dated in the future is not evidence of health, and cannot buy the sy
     { job: 'reconcile', ran_at: iso(5 * HOUR), source: 'cron', ok: true, count: 0, error: null }
   ] });
   const out = await load(future).jobs.jobStaleness(future);
-  assert.equal(out.jobs.expire.state, 'failed', 'a future timestamp is a clock we cannot trust, not a healthy job');
+  // 'unknown', not 'failed': a row we cannot date is not evidence of a dead cron either. What it must never be is
+  // evidence of a healthy one.
+  assert.equal(out.jobs.expire.state, 'unknown', 'a future timestamp is a clock we cannot trust, not a healthy job');
   assert.ok(out.stale.includes('expire'));
   // and the never-run jobs are NOT quietly promoted to grace by a future min(ran_at)
   assert.equal(out.jobs.alert.state, 'never', 'a future first row does not buy grace');
@@ -572,4 +574,26 @@ test('when the run log cannot be read, a job is unknown - never a tick from the 
   assert.notEqual(h.jobs.expire.state, 'ok');
   assert.equal(h.staleness_available, false, 'and it says the computation did not happen');
   assert.ok(h.stale.includes('expire'), 'unknown is not a clean job');
+});
+
+test('a run without an outcome is refused: a forgotten ok argument must not become a clean run', async () => {
+  const db = fake();
+  const { jobs } = load(db);
+  for (const missing of [{ source: 'cron' }, { source: 'cron', ok: 'true' }, { source: 'cron', ok: null }]) {
+    const r = await jobs.recordRun(db, 'expire', missing);
+    assert.equal(r.recorded, false, JSON.stringify(missing));
+    assert.equal(r.reason, 'ok must be true or false');
+  }
+  assert.equal((db.tables.job_run_log || []).length, 0, 'and nothing was written');
+  const good = await jobs.recordRun(db, 'expire', { ok: false, source: 'cron' });
+  assert.equal(good.recorded, true);
+});
+
+test('a clean run dated slightly in the future is not evidence either', async () => {
+  // 30 seconds of skew: inside the tolerance used for deciding whether the log is young, and outside what may be read
+  // as a completed, clean run.
+  const db = fake({ job_run_log: [{ job: 'expire', ran_at: iso(30e3), source: 'cron', ok: true, count: 0, error: null }] });
+  const out = await load(db).jobs.jobStaleness(db);
+  assert.equal(out.jobs.expire.state, 'unknown', JSON.stringify(out.jobs.expire));
+  assert.ok(out.stale.includes('expire'), 'and it is not counted as clean');
 });
