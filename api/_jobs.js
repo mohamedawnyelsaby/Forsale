@@ -211,13 +211,19 @@ async function checkInvariants(db, { sample = 10 } = {}) {
     // listing came of it - the one state where the buyer paid and the product never existed. Detection only: this
     // never repairs, never refunds and never touches the row. A repair here would be a guess about which of the two
     // halves failed, and the console's retry and the owner's refund are how a human settles it.
+    // "Bought nothing" means the thing it paid for does not EXIST, not that it exists in a different state. A listing
+    // fee whose listing was later sold, hidden, flagged or deleted still bought a listing; a listing fee on a listing
+    // that is still pending_payment is a different fault, and completed_listing_fee_still_pending already names it.
+    // Testing both halves for both kinds made every sold listing read as a payment that bought nothing - on the first
+    // real sale - and double counted the pending case.
+    // "Bought nothing" means the thing it paid for is either absent or no longer standing in its favour. A listing
+    // that exists in ANY state was bought - sold, hidden, flagged and deleted included, because the fee bought the
+    // listing and what happened to it afterwards belongs to the checks that own those states. A reservation that
+    // expired is the opposite case: the row exists but it stopped standing, so the money bought nothing.
     q('paid_not_fulfilled', `select count(*)::int as n, (array_agg(p.pi_payment_id))${slice} as ids from payments p
         where p.status = 'completed'
-          and p.kind in ('reservation','listing_fee')
           and not exists (select 1 from reservations r where r.payment_id = p.pi_payment_id)
-          and not exists (select 1 from listings l
-                           where l.id::text = p.listing_ref
-                             and l.status in ('active','reserved'))`)
+          and not exists (select 1 from listings l where l.id::text = p.listing_ref and l.status in ('active','reserved'))`)
   ]);
 
   const checks = {

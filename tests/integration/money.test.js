@@ -369,3 +369,66 @@ test('T6: a payment recorded as paid that bought nothing is detected, and nothin
     assert.equal(res.rows[0].n, 0, 'and it did not invent the missing half');
   } finally { await c.end(); }
 });
+
+test('N2/N3: a listing fee bought a listing in ANY state - active, reserved, sold, hidden, flagged, deleted', { skip: h.SKIP }, async () => {
+  const { c, db, jobs } = await fresh();
+  try {
+    await h.profile(db, 'seller-n2');
+    for (const [i, status] of ['active', 'reserved', 'sold', 'hidden', 'flagged', 'deleted'].entries()) {
+      const lid = h.UUID(920 + i);
+      await h.listing(db, lid, 'seller-n2', 'active');
+      await c.query('update listings set status = $2 where id = $1', [lid, status]);
+      await c.query(`insert into payments (pi_payment_id, uid, amount, status, kind, listing_ref, created_at)
+                     values ($1, 'seller-n2', 1, 'completed', 'listing_fee', $2, now())`, ['n2-' + status, lid]);
+    }
+    const inv = await jobs.checkInvariants(db);
+    assert.equal(inv.checks.paid_not_fulfilled.count, 0, 'six listings exist, so six fees bought something: '
+      + JSON.stringify(inv.checks.paid_not_fulfilled));
+  } finally { await c.end(); }
+});
+
+test('N2/N3: a listing fee on a listing that never published is not double counted', { skip: h.SKIP }, async () => {
+  const { c, db, jobs } = await fresh();
+  try {
+    await h.profile(db, 'seller-n3');
+    const lid = h.UUID(930);
+    await h.listing(db, lid, 'seller-n3', 'pending_payment');
+    await c.query(`insert into payments (pi_payment_id, uid, amount, status, kind, listing_ref, created_at)
+                   values ('n3-pending', 'seller-n3', 1, 'completed', 'listing_fee', $1, now())`, [lid]);
+    const inv = await jobs.checkInvariants(db);
+    assert.equal(inv.checks.completed_listing_fee_still_pending.count, 1, 'the check that owns this state names it');
+    assert.equal(inv.checks.paid_not_fulfilled.count, 0, 'and it is not also "paid for nothing"');
+  } finally { await c.end(); }
+});
+
+test('N2/N3: a listing fee with no listing at all, and a reservation payment per reservation status', { skip: h.SKIP }, async () => {
+  const { c, db, jobs } = await fresh();
+  try {
+    await h.profile(db, 'buyer-n3');
+    // a fee whose listing does not exist: the money bought nothing
+    await c.query(`insert into payments (pi_payment_id, uid, amount, status, kind, listing_ref, created_at)
+                   values ('n3-missing', 'buyer-n3', 1, 'completed', 'listing_fee', $1, now())`, [h.UUID(940)]);
+    // reservation payments: paid and confirmed stand, expired and cancelled do not, a missing row does not
+    for (const [i, st] of ['paid', 'confirmed', 'expired', 'cancelled'].entries()) {
+      const lid = h.UUID(950 + i);
+      await h.listing(db, lid, 'buyer-n3', 'active');
+      const pid = 'n3-res-' + st;
+      await c.query(`insert into payments (pi_payment_id, uid, amount, status, kind, listing_ref, created_at)
+                     values ($1, 'buyer-n3', 5, 'completed', 'reservation', $2, now())`, [pid, lid]);
+      await c.query(`insert into reservations (listing_id, buyer_uid, payment_id, status, expires_at)
+                     values ($1, 'buyer-n3', $2, $3, now() + interval '1 day')`, [lid, pid, st]);
+    }
+    await c.query(`insert into payments (pi_payment_id, uid, amount, status, kind, listing_ref, created_at)
+                   values ('n3-res-none', 'buyer-n3', 5, 'completed', 'reservation', $1, now())`, [h.UUID(960)]);
+
+    const inv = await jobs.checkInvariants(db);
+    // n3-missing, n3-res-expired, n3-res-cancelled, n3-res-none = 4
+    assert.equal(inv.checks.paid_not_fulfilled.count, 4, JSON.stringify(inv.checks.paid_not_fulfilled));
+    for (const id of ['n3-missing', 'n3-res-expired', 'n3-res-cancelled', 'n3-res-none']) {
+      assert.ok(inv.checks.paid_not_fulfilled.ids.includes(id), id + ' is named');
+    }
+    for (const id of ['n3-res-paid', 'n3-res-confirmed']) {
+      assert.equal(inv.checks.paid_not_fulfilled.ids.includes(id), false, id + ' bought a live reservation');
+    }
+  } finally { await c.end(); }
+});
