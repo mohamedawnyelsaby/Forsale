@@ -456,9 +456,14 @@ async function jobHealth(db, { now = Date.now() } = {}) {
     const isStale = state === 'overdue' || state === 'failed' || state === 'never' || state === 'unknown';
     if (isStale) stale.push(name);
     if (state === 'never') neverRan.push(name);
+    // The date beside the state comes from the same evidence as the state: the append-only log. The job_runs row is
+    // written by the job itself and can be touched by a lazy page load, so it printed "last ran today" for a cron that
+    // had been dead for forty hours while the state beside it correctly said stale.
+    const fromLog = computed || null;
     jobs[name] = {
       state,
-      last_ok_at: lastOk,
+      last_cron_at: fromLog ? (fromLog.last_cron_at || null) : null,
+      last_ok_at: fromLog ? (fromLog.last_clean_at || null) : null,
       last_count: r && r.last_count != null ? Number(r.last_count) : null,
       last_error: (r && r.last_error) || null,
       last_error_at: (r && r.last_error_at) || null,

@@ -633,3 +633,18 @@ test('the beacon heartbeat writes at most once per window, and a beacon row is n
   assert.equal(st.jobs.expire.state, 'never', 'a beacon heartbeat is not a cron run');
   assert.equal((db.tables.job_run_log || []).length, 0, 'nothing was written to the job log');
 });
+
+test('D6: the date beside the state comes from the log, not from the row a lazy run can write', async () => {
+  // job_runs says expire ran clean two hours ago (written by a page load); the log says the last CRON run was 40h ago.
+  // The state is computed from the log and correctly reads overdue - and the date next to it used to say "two hours
+  // ago", which is the stored flag this design exists to distrust.
+  const db = fake({
+    job_run_log: [{ job: 'expire', ran_at: iso(-40 * HOUR), source: 'cron', ok: true, count: 0, error: null },
+                  { job: 'expire', ran_at: iso(-2 * HOUR), source: 'lazy', ok: true, count: 0, error: null }],
+    job_runs: [{ job: 'expire', last_ok_at: iso(-2 * HOUR), last_error: null, last_error_at: null, last_count: 3 }]
+  });
+  const h = await load(db).jobs.jobHealth(db);
+  assert.equal(h.jobs.expire.state, 'overdue');
+  assert.equal(h.jobs.expire.last_ok_at, iso(-40 * HOUR), 'the date is the last clean CRON run: ' + h.jobs.expire.last_ok_at);
+  assert.notEqual(h.jobs.expire.last_ok_at, iso(-2 * HOUR), 'not the row the lazy run wrote');
+});
