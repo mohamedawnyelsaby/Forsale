@@ -95,7 +95,13 @@ test('H: the reserved badge is not on the side of the save heart', () => {
 });
 
 test('K: the dashboard title is readable at 390', () => {
-  assert.match(html, /@media\(max-width:430px\)[\s\S]*?\.pgbar b\{font-size:14px;white-space:normal/, 'it wraps instead of ellipsising to "Seller ..."');
+  // Scoped by id on purpose: the base .pgbar b rule comes later in the sheet, so a bare .pgbar b inside the media query
+  // lost the cascade and the title stayed nowrap. The browser check is what caught it; this is what keeps it caught.
+  assert.match(html, /@media\(max-width:430px\)[\s\S]*?#dash \.pgbar b[^}]*font-size:14px;white-space:normal/, 'it wraps instead of ellipsising to "Seller ..."');
+  const base = html.indexOf('.pgbar b{flex:1;overflow:hidden');
+  const media = html.indexOf('#dash .pgbar b,');
+  assert.ok(base >= 0 && media >= 0, 'both rules are present');
+  assert.ok(media < base, 'and the narrow-screen rule wins by specificity, not by position');
 });
 
 test('L: the photo-remove control is at least 32px', () => {
