@@ -69,3 +69,15 @@ test('one upload yields a full image, a 400px thumbnail and a hash of the full o
   const other = await variants(await jpeg(3001, 2000));
   assert.notEqual(other.hash, out.hash, 'a different image does not');
 });
+
+test('a transparent PNG comes back on white, not on black', async () => {
+  // PNG is an accepted input and JPEG has no alpha, so a transparent logo arrived with a black box around it. Nothing
+  // flattened the alpha before the re-encode; every pixel of a fully transparent image came out 0,0,0.
+  const clear = await sharp({ create: { width: 100, height: 100, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
+  const out = await normalize(clear);
+  const { data } = await sharp(out).raw().toBuffer({ resolveWithObject: true });
+  assert.equal(data[0], 255, 'red is white');
+  assert.equal(data[1], 255, 'green is white');
+  assert.equal(data[2], 255, 'blue is white');
+  assert.equal((await sharp(out).metadata()).format, 'jpeg', 'and the output is a JPEG');
+});

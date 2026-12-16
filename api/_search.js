@@ -122,7 +122,11 @@ async function search(rawQuery) {
     return {
       values,
       sql: `select id, owner_uid, posted_by, company_uid, title, city, type, price_pi, beds, baths, area,
-                   description, amenities, photos, status, created_at, lat, lng
+                   description, amenities, photos, status, created_at, lat, lng,
+                   -- the cursor at full precision: node-postgres hands created_at back as a Date, which stops at
+                   -- milliseconds, so a cursor built from it is earlier than the row it names and every row sharing
+                   -- that microsecond - any multi-row insert, since now() is the transaction time - was skipped
+                   to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_cursor
               from listings
              where ${where.join(' and ')}
              order by ${s.order}
@@ -139,10 +143,13 @@ async function search(rawQuery) {
   const hasMore = rows.length > p.limit;
   const page = hasMore ? rows.slice(0, p.limit) : rows;
   const last = page[page.length - 1];
+  // the cursor is read from created_cursor, then the helper column leaves the rows: it is ours, not the visitor's
+  const cursor = last && s.key === 'created_at' ? (last.created_cursor || last.created_at) : null;
+  for (const r of page) delete r.created_cursor;
   return {
     listings: page,
     // no total: a count over the whole table is the query that makes a search page slow exactly when it is busy
-    next: hasMore && last ? b64({ s: p.sort, k: s.key === 'created_at' ? last.created_at : Number(last.price_pi), i: last.id }) : null
+    next: hasMore && last ? b64({ s: p.sort, k: s.key === 'created_at' ? cursor : Number(last.price_pi), i: last.id }) : null
   };
 }
 

@@ -23,6 +23,8 @@ async function normalize(buf) {
   if (!INPUTS.includes(String(meta.format))) throw httpErr(400, 'only JPEG, PNG or WebP photos are accepted');
   try {
     return await sharp(buf, { limitInputPixels: MAX_PIXELS }).rotate()
+      // JPEG has no alpha: without this a transparent PNG (a company logo, most of them) is composited onto black.
+      .flatten({ background: '#ffffff' })
       .resize({ width: FULL_W, withoutEnlargement: true })
       .jpeg({ quality: QUALITY, mozjpeg: true }).toBuffer();
   } catch (e) { throw httpErr(400, 'that photo could not be processed'); }
