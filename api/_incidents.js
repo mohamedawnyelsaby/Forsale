@@ -85,10 +85,10 @@ async function resolve(db, { kind, subject = '', now = new Date() } = {}) {
       returning *`,
     [clean(kind), subjectKey(subject), at, rearm]
   );
-  if (Array.isArray(rows) && rows[0]) return rows[0];
-  // already resolved: say what is there rather than failing, so a repeated passing check is not an error
-  const again = await db.raw('select * from incidents where kind = $1 and subject = $2', [clean(kind), subjectKey(subject)]);
-  return (Array.isArray(again) && again[0]) || null;
+  // Nothing matched: there is no incident for this subject, or it is already resolved. Either way this is not an
+  // error and there is nothing to report - and no second statement to find out. The follow-up select here ran twelve
+  // times on every healthy beacon call, every one of them matching nothing.
+  return (Array.isArray(rows) && rows[0]) || null;
 }
 
 // Everything that is still wrong. A resolved incident is history, not a problem.

@@ -194,3 +194,14 @@ test("sync records a fault, not a state: 'unknown' and 'grace' raise nothing", a
   assert.deepEqual(out.raised, [], 'neither is a fault: unknown means the read failed, grace means the turn has not come');
   assert.deepEqual(out.resolved, [], 'and neither resolves anything either');
 });
+
+test('R7: a resolve that matches nothing is one statement, not two', async () => {
+  // The follow-up select ran for every passing check on every beacon call - twelve statements per page load, all of
+  // them matching nothing, on the hot path.
+  const calls = [];
+  const db = { raw: async (sql, params) => { calls.push(String(sql).replace(/\s+/g, ' ').trim()); return []; }, rest: async () => [] };
+  const out = await incidents.resolve(db, { kind: 'job', subject: 'expire' });
+  assert.equal(out, null, 'nothing to report, and no error');
+  assert.equal(calls.length, 1, 'one statement: ' + calls.join(' | '));
+  assert.match(calls[0], /^update incidents/);
+});
