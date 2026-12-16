@@ -34,82 +34,86 @@ async function mustRead(db, what, query) {
 async function blockers(db, uid) {
   const live = await mustRead(db, 'reservations', `buyer_uid=eq.${enc(uid)}&status=in.(paid,confirmed)&select=id&limit=1`);
   const owed = await mustRead(db, 'payments', `uid=eq.${enc(uid)}&status=in.(approved,unapplied,refund_due)&select=pi_payment_id&limit=1`);
-  // A live reservation on one of MY listings. Scoped to my listings, in pages, until one is found or there are no
-  // more: a single page with a cap is the bug this replaces, because past the cap a seller's own reservation falls
-  // outside it and the deletion goes through with money on the table.
+  // Read only listings owned by the account or assigned to its company. Scan
+  // both scopes by id and fail closed if the bounded check cannot finish.
   let selling = false;
-  // Keyset paging by id, not offset: the translator has no offset, and a cap on a single page is the bug this
-  // replaces - past the cap a seller's own reservation falls outside the page and the deletion goes through with
-  // money on the table. The bound is a runaway guard, not a limit on how many listings are checked.
-  let after = null;
-  for (let page = 0; page < 200 && !selling; page++) {
-    const mine = await mustRead(db, 'listings',
-      `owner_uid=eq.${enc(uid)}&select=id&order=id&limit=100${after ? `&id=gt.${enc(after)}` : ''}`);
-    if (!mine.length) break;
-    const hit = await mustRead(db, 'reservations',
-      `listing_id=in.(${mine.map(l => enc(l.id)).join(',')})&status=in.(paid,confirmed)&select=id&limit=1`);
-    selling = hit.length > 0;
-    if (mine.length < 100) break;
-    after = mine[mine.length - 1].id;
+  for (const field of ['owner_uid', 'company_uid']) {
+    let after = null;
+    for (let page = 0; page < 200 && !selling; page++) {
+      const mine = await mustRead(db, 'listings',
+        `${field}=eq.${enc(uid)}&select=id&order=id&limit=100${after ? `&id=gt.${enc(after)}` : ''}`);
+      if (!mine.length) break;
+      const hit = await mustRead(db, 'reservations',
+        `listing_id=in.(${mine.map(l => enc(l.id)).join(',')})&status=in.(paid,confirmed)&select=id&limit=1`);
+      selling = hit.length > 0;
+      if (selling || mine.length < 100) break;
+      if (page === 199) throw httpErr(503, 'could not finish checking your listings; nothing was deleted');
+      after = mine[mine.length - 1].id;
+    }
+    if (selling) break;
   }
+
   return { reservation: live.length > 0, payment: owed.length > 0, selling };
 }
 
 async function deleteAccount(db, user, body) {
   const uid = String(user.uid);   // the session, never the body
   const typed = String((body && body.confirm) || '').replace(/\s+/g, ' ').trim();
-  const rows = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=pi_uid,username,company_name,deleted_at` });
-  const p = rows[0];
-  if (!p) throw httpErr(404, 'no such account');
-  if (p.deleted_at) return { ok: true, already: true };   // idempotent: asking twice is not an error
-  if (!typed || typed !== String(p.username || '')) throw httpErr(400, 'type your username to confirm');
+  return db.tx(async t => {
+    await t.raw('select pi_uid from profiles where pi_uid = $1 for update', [uid]);
+    const rows = await t.rest('GET', 'profiles', { query: `pi_uid=eq.${enc(uid)}&select=pi_uid,username,company_name,deleted_at` });
+    const p = rows[0];
+    if (!p) throw httpErr(404, 'no such account');
+    if (p.deleted_at) return { ok: true, already: true };
+    if (!typed || typed !== String(p.username || '')) throw httpErr(400, 'type your username to confirm');
 
-  const block = await blockers(db, uid);
-  if (block.reservation) throw httpErr(409, 'you have a reservation in progress, so the account cannot be deleted yet');
-  if (block.payment) throw httpErr(409, 'a payment of yours is still being settled, so the account cannot be deleted yet');
-  if (block.selling) throw httpErr(409, 'you have a reservation on one of your listings, so the account cannot be deleted yet');
+    // Serialize with the payment path, which updates the listing before it can
+    // insert a reservation. Check the gate after taking the locks.
+    await t.raw('select id from listings where owner_uid = $1 or company_uid = $1 order by id for update', [uid]);
+    const block = await blockers(t, uid);
+    if (block.reservation) throw httpErr(409, 'you have a reservation in progress, so the account cannot be deleted yet');
+    if (block.payment) throw httpErr(409, 'a payment of yours is still being settled, so the account cannot be deleted yet');
+    if (block.selling) throw httpErr(409, 'you have a reservation on one of your listings, so the account cannot be deleted yet');
 
-  // the photos go first: if storage refuses, nothing else is touched and the person can try again
-  const listings = await db.rest('GET', 'listings', { query: `owner_uid=eq.${enc(uid)}&select=id,photos&limit=500` }).catch(e => { log.warn('read_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }); return []; });
-  let photos = 0, photoErrors = 0;
-  let base = '';
-  try { base = db.publicUrl(''); } catch (e) { base = ''; }
-  for (const l of listings) {
-    for (const url of (l.photos || [])) {
-      if (!base || !String(url).startsWith(base)) continue;
-      const key = String(url).slice(base.length);
-      for (const path of [key, key.replace(/\.jpg$/, '-t.jpg')]) {
-        try { await db.remove(path); photos++; } catch (e) { photoErrors++; }
+    // This step still checks the most recent 500 personal listings. The
+    // company cleanup must not use listing URLs as evidence it owns a member's files.
+    const listings = await mustRead(t, 'listings', `owner_uid=eq.${enc(uid)}&select=id,photos&order=created_at.desc&limit=500`);
+    const urls = listings.flatMap(l => l.photos || []);
+    const keys = new Set();
+    if (urls.length) {
+      const base = db.publicUrl('');
+      for (const url of urls) {
+        if (!String(url).startsWith(base + uid + '/')) continue;
+        const key = String(url).slice(base.length);
+        keys.add(key);
+        keys.add(key.replace(/\.jpg$/, '-t.jpg'));
       }
     }
-  }
-  if (photoErrors) {
-    // partial deletion would be worse than none: the person can retry, and nothing else has changed yet
-    throw httpErr(502, 'some photos could not be removed, so nothing was deleted; please try again');
-  }
+    for (const key of keys) {
+      try { await db.remove(key); }
+      catch (e) { throw httpErr(502, 'some photo files could not be removed; your account and listing records were not changed'); }
+    }
 
-  // the rows that carry the person
-  // The text goes with the photos: a description is where people leave a phone number or an address, and it is the
-  // column the full-text index is built from. The row stays (a reservation points at it) but it says nothing.
-  await db.rest('PATCH', 'listings', { query: `owner_uid=eq.${enc(uid)}`, body: { status: 'deleted', photos: [], title: TOMBSTONE, description: '' } });
-  await db.rest('PATCH', 'messages', { query: `sender_uid=eq.${enc(uid)}`, body: { body: TOMBSTONE } }).catch(e => log.warn('write_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }));
-  await db.rest('DELETE', 'company_members', { query: `member_uid=eq.${enc(uid)}` }).catch(e => log.warn('write_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }));
-  // Both directions of a team row: the memberships they held, and the team of the company they were. The second one
-  // used to stay behind, so a deleted company kept its team - rows about the person, still attached to their uid.
-  await db.rest('DELETE', 'company_members', { query: `company_uid=eq.${enc(uid)}` }).catch(e => log.warn('write_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }));
-  // Their saved searches (a map of where they were looking and what they could afford) and their read marks.
-  await db.rest('DELETE', 'saved_searches', { query: `uid=eq.${enc(uid)}` }).catch(e => log.warn('write_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }));
-  await db.rest('DELETE', 'reservation_reads', { query: `uid=eq.${enc(uid)}` }).catch(e => log.warn('write_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }));
-  await db.rest('DELETE', 'photo_hashes', { query: `owner_uid=eq.${enc(uid)}` }).catch(e => log.warn('write_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }));
-  // payments and admin_audit are deliberately untouched: one is the ledger, the other is the platform's record of
-  // what an admin did. Neither holds a name, a phone, an address or a photo key.
-  const upd = await db.rest('PATCH', 'profiles', {
-    query: `pi_uid=eq.${enc(uid)}`,
-    body: { username: null, company_name: null, deleted_at: new Date().toISOString() },
-    prefer: 'return=representation'
+    // Payments and admin history remain. All account and listing writes either
+    // commit together or roll back; object storage is not part of that transaction.
+    const clear = { status: 'deleted', photos: [], title: TOMBSTONE, description: '', lat: null, lng: null };
+    const erase = query => t.rest('PATCH', 'listings', { query, body: clear, prefer: 'return=representation' });
+    const erasedOwn = await erase(`owner_uid=eq.${enc(uid)}`);
+    const erasedCompany = await erase(`company_uid=eq.${enc(uid)}&owner_uid=neq.${enc(uid)}`);
+    await t.rest('PATCH', 'messages', { query: `sender_uid=eq.${enc(uid)}`, body: { body: TOMBSTONE } });
+    await t.rest('DELETE', 'company_members', { query: `member_uid=eq.${enc(uid)}` });
+    await t.rest('DELETE', 'company_members', { query: `company_uid=eq.${enc(uid)}` });
+    await t.rest('DELETE', 'saved_searches', { query: `uid=eq.${enc(uid)}` });
+    await t.rest('DELETE', 'reservation_reads', { query: `uid=eq.${enc(uid)}` });
+    await t.rest('DELETE', 'photo_hashes', { query: `owner_uid=eq.${enc(uid)}` });
+    const upd = await t.rest('PATCH', 'profiles', {
+      query: `pi_uid=eq.${enc(uid)}`,
+      body: { username: null, company_name: null, deleted_at: new Date().toISOString() },
+      prefer: 'return=representation'
+    });
+    if (!upd || !upd.length) throw httpErr(502, 'nothing was changed');
+    return { ok: true, photos_removed: keys.size, listings: erasedOwn.length + erasedCompany.length };
   });
-  if (!upd || !upd.length) throw httpErr(502, 'nothing was changed');
-  return { ok: true, photos_removed: photos, listings: listings.length };
 }
 
 // Export the named categories only. Photos are links, not bytes, and seller

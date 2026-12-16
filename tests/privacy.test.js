@@ -62,7 +62,7 @@ function fake(seed = {}) {
     throw new Error('unsupported ' + method);
   };
   return {
-    configured: () => true, rest, raw: async () => [], tables, calls, removed,
+    configured: () => true, rest, raw: async () => [], async tx(f) { return f(this); }, tables, calls, removed,
     publicUrl: p => STORAGE + String(p || ''),
     remove: async path => { removed.push(path); }
   };

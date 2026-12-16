@@ -24,7 +24,7 @@ global.fetch = async (url, o) => {
 
 const UID = 'u-seller-1';
 const BASE = 'https://br-example-abc.neon.tech/listing-photos/';
-const PHOTOS = [BASE + 'u-seller-1/a.jpg', BASE + 'u-seller-1/b.jpg'];
+const PHOTOS = [BASE + 'u-seller-1/a.jpg', BASE + 'u-seller-1/b.jpg', BASE + 'different-owner/c.jpg'];
 
 function fakeDb() {
   const state = {
@@ -54,7 +54,7 @@ function fakeDb() {
     if (method === 'DELETE') { for (let i = rows.length - 1; i >= 0; i--) if (hit(rows[i])) rows.splice(i, 1); return []; }
     return [];
   };
-  require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: { ...real, rest, publicUrl: real.publicUrl, remove: real.remove } };
+  require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: { ...real, rest, raw: async () => [], async tx(f) { return f(this); }, publicUrl: real.publicUrl, remove: real.remove } };
   return state;
 }
 
