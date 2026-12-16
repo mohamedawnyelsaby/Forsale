@@ -48,7 +48,10 @@ function page(admin, companies) {
           reconcile: { state: 'unknown', stale: true, never_ran: false, last_ok_at: '2026-12-13T00:00:00Z' },
           alert: { state: 'ok', stale: false, never_ran: false, last_ok_at: null, last_count: 3 } } } };
       else if (u.includes('what=admin-funnel')) body = { days: ['2026-12-14'], names: ['view'], counts: { '2026-12-14': { view: 6 } }, total: 6 };
-      return { ok: true, json: async () => body, text: async () => JSON.stringify(body) };
+      if (u.includes('api/my') && String(w.__lastBody || '').includes('admin-incident-ack')) {
+        incidentsFixture = { items: [{ kind: 'job', subject: 'expire', state: 'acknowledged', raised_count: 4, last_raised_at: '2026-12-14T00:00:00Z', rearm_after: '2026-12-14T15:00:00Z', note: 'overdue' }], truncated: false, last_beacon_at: '2026-12-14T09:20:00Z' };
+      }
+      return { status: 200, ok: true, json: async () => body, text: async () => JSON.stringify(body) };
     };
     w.Pi = { init() {}, authenticate: async () => ({ accessToken: 'pi-access-0123456789', user: { username: 'tester' } }), createPayment() {} };
   } }).window;
@@ -441,4 +444,19 @@ test('an empty incident list is an empty table, not a statement that nothing is 
     assert.match(t, /The beacon last answered at|آخر إجابة من البيكون في/, 'and it carries the age: a fresh empty list and a stale one are different facts');
     assert.doesNotMatch(t, /No beacon has answered since/, 'this database has answered');
   } finally { incidentsFixture = null; }
+});
+
+test('the open incident carries an acknowledge button, and pressing it posts the acknowledgement', async () => {
+  const w = page(true, []);
+  await wait(150); await open(w, 'overview');
+  const btn = w.document.querySelector('#adm [data-act="ackIncident"]');
+  assert.ok(btn, 'the open incident has a button');
+  assert.equal(btn.dataset.kind, 'job');
+  assert.equal(btn.dataset.subject, 'expire');
+  const before = (w.__asked || []).length;
+  btn.click();
+  await wait(300);
+  const posted = (w.__asked || []).slice(before).join(' ');
+  assert.match(posted, /api\/my/, 'it talks to the app');
+  assert.match(w.document.querySelector('#adm').textContent, /acknowledged, still open|مُطّلع عليه/, 'and the row reads as acknowledged afterwards');
 });

@@ -205,3 +205,13 @@ test('R7: a resolve that matches nothing is one statement, not two', async () =>
   assert.equal(calls.length, 1, 'one statement: ' + calls.join(' | '));
   assert.match(calls[0], /^update incidents/);
 });
+
+test('finding 9: acknowledge records the quiet window on the row, so it is visible without reading the code', async () => {
+  const calls = [];
+  const db = { raw: async (sql, params) => { calls.push({ sql: String(sql).replace(/\s+/g, ' ').trim(), params }); return [{ kind: params[0], subject: params[1], state: 'acknowledged', rearm_after: params[4] }]; }, rest: async () => [] };
+  const now = new Date('2026-12-16T10:00:00Z');
+  const row = await incidents.acknowledge(db, { kind: 'job', subject: 'expire', by: 'owner', now });
+  assert.match(calls[0].sql, /rearm_after = \$5/, 'the window is written on the row');
+  assert.equal(new Date(row.rearm_after).getTime() - now.getTime(), require('../api/_beacon_config').CONFIG.rearm_ms,
+    'and it is the configured window from the moment of acknowledgement');
+});

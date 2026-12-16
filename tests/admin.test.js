@@ -667,3 +667,40 @@ test('D2: a count that could not be read is null, not zero, and it is named', as
   assert.ok(r.body.unreadable.includes('payments'), r.body.unreadable.join(','));
   assert.ok(r.body.unreadable.includes('refunds_due'));
 });
+
+test('finding 9: the owner can acknowledge an incident, and only the owner', async () => {
+  // The route exists because a state the console renders and nothing can produce is a state that gets rendered wrongly.
+  const calls = [];
+  const tables = { profiles: [{ pi_uid: ADMIN, role: 'admin', username: 'owner' }, { pi_uid: 'u-someone', role: 'user' }], admin_audit: [] };
+  const pick = (t, opts = {}) => {
+    const rows = tables[t] || [];
+    const uid = (/pi_uid=eq\.([^&]+)/.exec(String((opts && opts.query) || '')) || [])[1];
+    return uid ? rows.filter(r => r.pi_uid === decodeURIComponent(uid)) : rows;
+  };
+  const row = { kind: 'job', subject: 'expire', state: 'acknowledged', acknowledged_at: '2026-12-16T10:00:00Z', rearm_after: '2026-12-16T16:00:00Z' };
+  const db = {
+    raw: async (sql) => { calls.push(String(sql).replace(/\s+/g, ' ').trim()); return [row]; },
+    rest: async (m, t, opts) => { calls.push('rest ' + m + ' ' + t); return pick(t, opts); },
+    tx: async fn => fn({
+      raw: async (sql) => { calls.push(String(sql).replace(/\s+/g, ' ').trim()); return [row]; },
+      rest: async (m, t, opts) => { calls.push('rest ' + m + ' ' + t); return pick(t, opts); }
+    })
+  };
+  const adminMod = require('../api/_my_admin.js');
+
+  // A buyer is refused by the module's own owner check, and nothing is written for them.
+  await assert.rejects(() => adminMod.adminAckIncident(db, { uid: 'u-someone' }, { kind: 'job', subject: 'expire' }),
+    e => e.status === 403, 'a buyer cannot acknowledge');
+  assert.equal(calls.some(q => /update incidents/.test(q)), false, 'and nothing was written for them');
+
+  const out = await adminMod.adminAckIncident(db, { uid: ADMIN, username: 'owner' }, { kind: 'job', subject: 'expire' });
+  assert.equal(out.incident.state, 'acknowledged');
+  assert.equal(out.incident.rearm_after, '2026-12-16T16:00:00Z', 'the quiet window comes back in the answer, so the console can show it');
+  assert.ok(calls.some(q => /^update incidents set state = 'acknowledged'/.test(q)), 'the row was updated');
+  assert.ok(calls.some(q => /rest POST admin_audit/.test(q)), 'with its audit row, in the same transaction');
+  // and the page can reach it
+  const my = require('fs').readFileSync(require('path').join(__dirname, '..', 'api', 'my.js'), 'utf8');
+  assert.match(my, /action === 'admin-incident-ack'/, 'the action is wired on the my route');
+});
+
+

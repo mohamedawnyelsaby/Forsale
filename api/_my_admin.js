@@ -237,6 +237,23 @@ const byDay = (rows, key = 'n') => Object.fromEntries((rows || []).map(r => [Str
 const byStatus = rows => Object.fromEntries((rows || []).map(r => [String(r.status || r.name), Number(r.n) || 0]));
 const total = rows => (rows && rows[0] ? Number(rows[0].n) || 0 : 0);
 
+// The owner says "I have seen this". It does not resolve anything: only a passing check does that. The route exists
+// because a state the console can render and nothing can produce is a state that will be rendered wrongly.
+async function adminAckIncident(db, user, body = {}) {
+  await requireAdmin(db, user);
+  const kind = String(body.kind || '').trim();
+  const subject = String(body.subject || '').trim();
+  if (!kind || !subject) throw httpErr(400, 'kind and subject are required');
+  // One transaction, with its audit row, like every other mutation on this surface: an action nobody can find in the
+  // log afterwards is an action that cannot be reviewed.
+  return db.tx(async t => {
+    const row = await require('./_incidents').acknowledge(t, { kind, subject, by: user.username || user.uid || 'owner' });
+    if (!row) throw httpErr(404, 'no open incident for that kind and subject');
+    await auditIn(t, user.uid, 'incident-ack', kind + ':' + subject, 'acknowledged');
+    return { ok: true, incident: { kind: row.kind, subject: row.subject, state: row.state, acknowledged_at: row.acknowledged_at, rearm_after: row.rearm_after } };
+  });
+}
+
 async function adminOverview(db, user) {
   await requireAdmin(db, user);
   const since = sinceIso();
@@ -604,7 +621,7 @@ async function funnel(db, user) {
   return { days: [...days].sort(), names: [...names].sort(), counts, total: all };
 }
 
-module.exports = { funnel,
+module.exports = { adminAckIncident, funnel,
   adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, paymentRetry,
   verify, unverify, suspendUser, unsuspendUser, adminUsers, adminAudit, requireAdmin, setVerified, setSuspended, NOTE_MIN, NOTE_MAX
 };

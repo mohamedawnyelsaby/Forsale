@@ -102,7 +102,10 @@ function incidentsBlock(inc){
  const rows=items.map(i=>{
   const state=i.state==='acknowledged'?T('incAck'):T('incOpen');
   const when=day(i.last_raised_at)+(i.raised_count>1?' · ×'+i.raised_count:'')+(i.note?' · '+i.note:'');
-  return `<div class="mrow"><div class="av">${i.state==='acknowledged'?'◐':'⚠'}</div><div style="flex:1"><b>${esc(i.kind)} · ${esc(i.subject)}</b><small>${esc(state+' · '+when)}</small></div></div>`;
+  // The quiet window is on the row, so the owner can see when this will speak again without reading the code.
+  const quiet=i.state==='acknowledged'&&i.rearm_after?' · '+T('incQuietUntil')+' '+stamp(i.rearm_after):'';
+  const ack=i.state==='open'?`<button data-act="ackIncident" data-kind="${esc(i.kind)}" data-subject="${esc(i.subject)}">${esc(T('incAckBtn'))}</button>`:'';
+  return `<div class="mrow"><div class="av">${i.state==='acknowledged'?'◐':'⚠'}</div><div style="flex:1"><b>${esc(i.kind)} · ${esc(i.subject)}</b><small>${esc(state+' · '+when+quiet)}</small></div>${ack}</div>`;
  }).join('');
  return head+rows+(inc.truncated?`<p class="note">${esc(T('ovIncidentTruncated'))}</p>`:'');
 }
@@ -277,6 +280,13 @@ function admBind(){
    return;
   }
   const tabBtn=e.target.closest('[data-admtab]');
+  const ackBtn=e.target.closest&&e.target.closest('[data-act="ackIncident"]');
+  if(ackBtn){
+   e.preventDefault();
+   const body={kind:ackBtn.dataset.kind,subject:ackBtn.dataset.subject};
+   try{await api('/api/my',{method:'POST',body:{action:'admin-incident-ack',...body}});admData[admTab]=undefined;await admRefresh();toast(T('admDone'))}catch(err){toast(err.message||T('err'))}
+   return;
+  }
   if(tabBtn){const t=tabBtn.dataset.admtab;if(t===admTab)return;admTab=t;admPending=null;el.innerHTML=admShell(t);return renderAdm(t)}
   const act=e.target.closest('[data-aact]');if(!act)return;
   const a=act.dataset.aact;

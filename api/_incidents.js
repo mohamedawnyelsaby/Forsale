@@ -66,11 +66,15 @@ async function raise(db, { kind, subject = '', note = null, now = new Date() } =
 // A human has seen it. That is all it means: the state is still wrong and the bar is still red.
 async function acknowledge(db, { kind, subject = '', by = null, now = new Date() } = {}) {
   const at = now instanceof Date ? now.toISOString() : String(now);
+  // The quiet window is written onto the row, not kept in the code: "when does this speak again" has to be readable
+  // from the incident itself, or the only way to know is to read the source, and a test cannot fail for the right
+  // reason. A repeat raise still reopens/bumps the row - the window governs notification, not truth.
+  const quietUntil = new Date(new Date(at).getTime() + CONFIG.rearm_ms).toISOString();
   const rows = await db.raw(
-    `update incidents set state = 'acknowledged', acknowledged_at = $3, acknowledged_by = $4
+    `update incidents set state = 'acknowledged', acknowledged_at = $3, acknowledged_by = $4, rearm_after = $5
       where kind = $1 and subject = $2 and state = 'open'
       returning *`,
-    [clean(kind), subjectKey(subject), at, by == null ? null : clean(by)]
+    [clean(kind), subjectKey(subject), at, by == null ? null : clean(by), quietUntil]
   );
   return (Array.isArray(rows) && rows[0]) || null;
 }
@@ -96,13 +100,14 @@ async function resolve(db, { kind, subject = '', now = new Date() } = {}) {
 async function openIncidents(db, { limit = 100 } = {}) {
   const n = Math.max(1, Math.min(500, Number(limit) || 100));
   const rows = await db.raw(
-    `select kind, subject, state, first_raised_at, last_raised_at, raised_count, note, acknowledged_at, acknowledged_by
+    `select kind, subject, state, first_raised_at, last_raised_at, raised_count, note, acknowledged_at, acknowledged_by, rearm_after
        from incidents where state <> 'resolved' order by last_raised_at desc limit ${n + 1}`
   );
   const all = (Array.isArray(rows) ? rows : []).map(r => ({
     kind: r.kind, subject: r.subject, state: r.state, raised_count: Number(r.raised_count) || 0,
     first_raised_at: r.first_raised_at, last_raised_at: r.last_raised_at,
-    note: r.note || null, acknowledged_at: r.acknowledged_at || null, acknowledged_by: r.acknowledged_by || null
+    note: r.note || null, acknowledged_at: r.acknowledged_at || null, acknowledged_by: r.acknowledged_by || null,
+    rearm_after: r.rearm_after || null
   }));
   return { items: all.slice(0, n), truncated: all.length > n };
 }

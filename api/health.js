@@ -60,6 +60,9 @@ module.exports = async (req, res) => {
     } catch (e) {
       log.warn('beacon', { check: 'owner', error: String((e && e.message) || e).slice(0, 120) });
     }
+    // 401 for no session, 404 for a session that is not the owner, and the difference is deliberate: an anonymous
+    // caller learns only that this needs a session, which is true of every route behind login, while a signed-in buyer
+    // gets the same answer as a route that does not exist. Do not "fix" this into one status without reading that.
     if (!isOwner) return res.status(404).json({ error: 'not found' });
     // And a ceiling, because this endpoint runs eight money counts and the incident bookkeeping on every call.
     try {
