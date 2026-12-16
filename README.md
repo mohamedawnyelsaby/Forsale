@@ -119,6 +119,11 @@ Two things worth knowing before you debug one:
 
 - They run **one at a time** (`--test-concurrency=1`). Every test starts from an empty schema, and two of them doing
   DDL at once deadlocked on the first CI run. Concurrency there is a correctness setting, not a speed one.
+- **A schema mutation proves nothing unless the schema is dropped first.** The schema is applied with
+  `create table if not exists`, so changing `db/schema.sql` and re-running the suite leaves the OLD table in place and
+  the mutation silently does nothing. Drop first (`drop schema public cascade; create schema public;`), then apply, or
+  the "mutation fails the test" claim is false. This was hit for real while mutating the incidents table: removing
+  `unique (kind, subject)` passed until the schema was dropped.
 - A rejected write is reported by the test helpers as the table, the columns in the body and the Postgres code. That
   wrapper exists because the first three CI failures were undiagnosable from a log that only said "database rejected
   the request".
