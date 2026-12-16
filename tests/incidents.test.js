@@ -152,3 +152,17 @@ test('a job that never ran is an incident, not a quiet state', async () => {
   assert.ok(out.raised.includes('job:expire'), out.raised.join(','));
   assert.ok(!out.raised.some(k => k.includes('alert')), 'grace stays quiet: the cron is running, the turn has not come');
 });
+
+test('D7: the unavailable incident closes when every check runs again', async () => {
+  // It was raised and nothing ever resolved it, because sync only resolved the eight named checks. The owner repaired
+  // the database, the bar went green, and the list kept a permanent open incident.
+  const db = rec();
+  const broken = await incidents.sync(db, {
+    invariants: { ok: false, total: 0, unavailable: 2, unavailable_checks: ['a', 'b'], checks: {} }
+  });
+  assert.ok(broken.raised.includes('invariant:unavailable'));
+  const repaired = await incidents.sync(db, {
+    invariants: { ok: true, total: 0, unavailable: 0, unavailable_checks: [], checks: { orphan_payment: { count: 0, ids: [] } } }
+  });
+  assert.ok(repaired.resolved.includes('invariant:unavailable'), repaired.resolved.join(','));
+});

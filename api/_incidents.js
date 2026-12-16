@@ -136,7 +136,12 @@ async function sync(db, { staleness = null, invariants = null, now = new Date() 
     if (invariants.unavailable > 0) {
       // An invariant we could not check is not a passing one, so nothing is resolved on its behalf.
       await doRaise('invariant', 'unavailable', (invariants.unavailable_checks || []).slice(0, 10).join(','));
-    } else if (invariants.checks) {
+    } else {
+      // And when every check runs again, that incident closes: an incident no repair can close is how the owner learns
+      // to stop reading the list.
+      await doResolve('invariant', 'unavailable');
+    }
+    if (invariants.unavailable === 0 && invariants.checks) {
       for (const name of Object.keys(invariants.checks)) {
         const c = invariants.checks[name];
         if (!c || c.count == null) continue;
