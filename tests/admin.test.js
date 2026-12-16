@@ -335,7 +335,7 @@ test('the overview counts in the database, and every number is labelled', async 
   // else on this page must be a count.
   const counts = db.rawCalls.filter(c => !/from job_run/.test(c.text) && !/information_schema/.test(c.text)
     && !/from incidents/.test(c.text) && !/from beacon_runs/.test(c.text));
-  assert.equal(counts.length, 14, 'six counts for the window and eight for the invariants');
+  assert.equal(counts.length, 15, 'six counts for the window and nine for the invariants');
   for (const c of counts) assert.match(c.text, /group by|count\(\*\)/i, 'a count is not a read: ' + c.text.slice(0, 60));
   const beats = db.rawCalls.filter(c => /from job_runs\b/.test(c.text));
   assert.equal(beats.length, 1, 'the heartbeat is one read, not one per job');

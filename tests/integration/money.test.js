@@ -14,7 +14,7 @@ const R = h.UUID;
 // each check RAN.
 function expectAllChecksRan(inv, where) {
   assert.equal(inv.unavailable, 0, `${where}: checks that could not run: ${JSON.stringify(inv.unavailable_checks)}`);
-  assert.equal(Object.keys(inv.checks || {}).length, 8, `${where}: all eight checks are reported`);
+  assert.equal(Object.keys(inv.checks || {}).length, 9, `${where}: all nine checks are reported`);
 }
 
 // Each test starts from an empty schema and the app's own modules pointed at the test database.
@@ -259,7 +259,7 @@ test('a suspended seller\'s listings are not on offer in search', { skip: h.SKIP
   } finally { await c.end(); }
 });
 
-test('all eight invariant checks run against a real database, not just report zero', { skip: h.SKIP }, async () => {
+test('all nine invariant checks run against a real database, not just report zero', { skip: h.SKIP }, async () => {
   // The test that would have caught the fourth check: it joins listings.id (uuid) to payments.listing_ref (text), so
   // PostgreSQL refuses to plan it and the check had never run - silently a zero before P0-2, an anonymous
   // "unavailable: 1" after. Naming the checks is what makes this assertable.
@@ -273,6 +273,7 @@ test('all eight invariant checks run against a real database, not just report ze
       'completed_listing_fee_still_pending',
       'completed_reservation_without_reservation',
       'open_reservation_payment_not_completed',
+      'paid_not_fulfilled',
       'paid_reservation_on_unreserved_listing',
       'refund_due_older_than_7d',
       'reserved_without_one_paid_reservation',
@@ -341,5 +342,30 @@ test('job staleness is computed from the run log on a real database', { skip: h.
     await jobs.recordRun(db, 'expire', { ok: true, count: 0, source: 'lazy' });
     const stillOverdue = await jobs.jobStaleness(db, { now: Date.now() + 40 * 3600e3 });
     assert.equal(stillOverdue.jobs.expire.state, 'overdue', 'and a page-load run does not reset it');
+  } finally { await c.end(); }
+});
+
+test('T6: a payment recorded as paid that bought nothing is detected, and nothing is repaired', { skip: h.SKIP }, async () => {
+  const { c, db, jobs } = await fresh();
+  try {
+    // A completed payment with no reservation and no published listing: the money is gone and nothing came of it.
+    await h.profile(db, 'buyer-t6');
+    const pid = 't6-pay-0001';
+    await c.query(
+      `insert into payments (pi_payment_id, uid, amount, status, kind, listing_ref, created_at)
+       values ($1, 'buyer-t6', 5, 'completed', 'reservation', $2, now())`,
+      [pid, h.UUID(900)]
+    );
+    const before = (await c.query('select status, note from payments where pi_payment_id = $1', [pid])).rows[0];
+
+    const inv = await jobs.checkInvariants(db);
+    assert.equal(inv.checks.paid_not_fulfilled.count >= 1, true, JSON.stringify(inv.checks.paid_not_fulfilled));
+    assert.ok(inv.checks.paid_not_fulfilled.ids.includes(pid), 'and it names the payment');
+
+    // Detection only: the row is exactly as it was, and no reservation appeared.
+    const after = (await c.query('select status, note from payments where pi_payment_id = $1', [pid])).rows[0];
+    assert.deepEqual(after, before, 'the check did not repair, refund or relabel anything');
+    const res = await c.query('select count(*)::int as n from reservations where payment_id = $1', [pid]);
+    assert.equal(res.rows[0].n, 0, 'and it did not invent the missing half');
   } finally { await c.end(); }
 });

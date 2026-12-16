@@ -170,7 +170,7 @@ async function checkInvariants(db, { sample = 10 } = {}) {
   const slice = `[1:${Math.max(1, Math.min(50, sample))}]`;
   const check = r => ({ count: Number(r.n) || 0, ids: (r.ids || []).filter(Boolean) });
 
-  const [reserved, openRes, noRow, pending, owed, approved, suspendedSelling, paidUnreserved] = await Promise.all([
+  const [reserved, openRes, noRow, pending, owed, approved, suspendedSelling, paidUnreserved, paidNotFulfilled] = await Promise.all([
     // 1. a home marked reserved must have exactly one paid reservation
     q('reserved_without_one_paid_reservation', `select count(*)::int as n, (array_agg(l.id))${slice} as ids from listings l
         where l.status = 'reserved'
@@ -206,7 +206,18 @@ async function checkInvariants(db, { sample = 10 } = {}) {
         from reservations r
         join listings l on l.id = r.listing_id
         where r.status = 'paid' and l.status <> 'reserved'
-          and r.buyer_uid <> all($1::text[])`, [require('./_own').DEMO_UIDS])
+          and r.buyer_uid <> all($1::text[])`, [require('./_own').DEMO_UIDS]),
+    // 9. T6: a payment recorded as paid that bought nothing. Its money is gone and no reservation and no published
+    // listing came of it - the one state where the buyer paid and the product never existed. Detection only: this
+    // never repairs, never refunds and never touches the row. A repair here would be a guess about which of the two
+    // halves failed, and the console's retry and the owner's refund are how a human settles it.
+    q('paid_not_fulfilled', `select count(*)::int as n, (array_agg(p.pi_payment_id))${slice} as ids from payments p
+        where p.status = 'completed'
+          and p.kind in ('reservation','listing_fee')
+          and not exists (select 1 from reservations r where r.payment_id = p.pi_payment_id)
+          and not exists (select 1 from listings l
+                           where l.id::text = p.listing_ref
+                             and l.status in ('active','reserved'))`)
   ]);
 
   const checks = {
@@ -217,7 +228,8 @@ async function checkInvariants(db, { sample = 10 } = {}) {
     refund_due_older_than_7d: check(owed),
     approved_older_than_1h: check(approved),
     suspended_user_with_active_listings: check(suspendedSelling),
-    paid_reservation_on_unreserved_listing: check(paidUnreserved)
+    paid_reservation_on_unreserved_listing: check(paidUnreserved),
+    paid_not_fulfilled: check(paidNotFulfilled)
   };
   const total = Object.values(checks).reduce((n, c) => n + c.count, 0);
   // ok is false when a check could not run: 'we could not ask' is not 'the money is fine'.

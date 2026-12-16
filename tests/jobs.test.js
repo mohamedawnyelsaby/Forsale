@@ -410,7 +410,8 @@ test('a check that cannot run is named, not just counted', async () => {
   // on, so each failure is named now.
   const db = fake();
   const oneBroken = { ...db, raw: async (sql, params) => {
-    if (/listing_ref/.test(String(sql))) throw new Error('operator does not exist: uuid = text');
+    // the fourth check only: two checks read listing_ref now, so the marker has to be something only this one uses
+    if (/l\.status = 'pending_payment'/.test(String(sql))) throw new Error('operator does not exist: uuid = text');
     return db.raw(sql, params);
   } };
   const { jobs } = load(db);
