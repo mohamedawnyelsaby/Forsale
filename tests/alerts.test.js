@@ -207,7 +207,7 @@ test('the Arabic label of a max-price filter cannot say the opposite of the filt
   assert.ok(arArm.includes('\u062d\u062a\u0649'), 'Arabic says it in words');
 });
 
-test('a city typed in lower case reads as a proper noun on screen, and is stored as typed', () => {
+test('a city in a legacy saved search reads as a proper noun without modifying the stored value', () => {
   const fs = require('node:fs'), path = require('node:path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   const m = /const titleCase=(v=>[^\n]+);/.exec(html);
@@ -219,7 +219,7 @@ test('a city typed in lower case reads as a proper noun on screen, and is stored
   assert.equal(titleCase('\u0627\u0644\u0642\u0627\u0647\u0631\u0629'), '\u0627\u0644\u0642\u0627\u0647\u0631\u0629', 'Arabic is untouched');
   // displayed titled, stored as typed
   assert.match(html, /if\(f\.city\)parts\.push\(titleCase\(f\.city\)\)/);
-  assert.match(html, /if\(q\)f\.city=q;/);
+  assert.match(html, /f\.city\?\{city:f\.city\}:/, 'reopening a legacy filter preserves its original city text');
 });
 
 test('a write that failed is not reported as a missing search', async () => {

@@ -14,7 +14,7 @@ function boot(listingsResponse) {
     w.fetch = async u => {
       const p = String(u), ok = d => ({ ok: true, status: 200, json: async () => d });
       if (p.includes('/api/config')) return ok({ db: true, show_samples: false, reserve_pi: 5, listing_fee_pi: 1, sandbox: true, prices: {} });
-      if (p.includes('/api/listings')) return listingsResponse(ok);
+      if (p.includes('/api/listings')) return listingsResponse(ok, new URL(p, w.location.origin).searchParams);
       return ok({});
     };
   } }).window;
@@ -52,4 +52,32 @@ test('the note is translated, not English in the Arabic build', async () => {
   assert.equal(note.hidden, false);
   assert.doesNotMatch(note.textContent, /Could not load/);
   assert.match(note.textContent, /تعذّر التحميل/);
+});
+
+test('search sends general text, renders a description match and reopens legacy city searches', async () => {
+  const requests = [];
+  const match = { id: 'matching-listing', title: 'Riverbank Duplex', city: 'Cairo', description: 'Private courtyard',
+    type: 'apt', price_pi: 120, beds: 2, baths: 1, area: 90, status: 'active', photos: [] };
+  const w = boot((ok, query) => {
+    requests.push(query);
+    return ok({ listings: query.get('q') === 'private courtyard' ? [match] : [] });
+  });
+  try {
+    await wait(100);
+    const input = w.document.getElementById('q');
+    input.value = 'private courtyard';
+    input.dispatchEvent(new w.Event('input'));
+    w.document.getElementById('go').click();
+    await wait(100);
+    assert.equal(requests.at(-1).get('q'), 'private courtyard');
+    assert.equal(requests.at(-1).has('city'), false);
+    assert.match(w.document.getElementById('grid').textContent, /Riverbank Duplex/);
+    assert.equal(w.currentFilters().q, 'private courtyard');
+
+    w.applyFilters({ city: 'cair' });
+    await wait(100);
+    assert.equal(requests.at(-1).get('city'), 'cair');
+    assert.equal(requests.at(-1).has('q'), false);
+    assert.equal(w.currentFilters().city, 'cair');
+  } finally { w.close(); }
 });
