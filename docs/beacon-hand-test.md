@@ -1,7 +1,9 @@
 # فحص البيكون بيدك — Beacon hand test
 
-آخر تحديث: 16 ديسمبر 2026 · خمس دقائق على الهاتف، بلا أدوات مطوّرين.
-Last updated: 16 December 2026 · five minutes on your phone, no developer tools.
+آخر تحديث: 16 ديسمبر 2026 · خمس دقائق على الهاتف، بلا أدوات مطوّرين. تحتاج **Pi Browser** مثبّتًا على الهاتف:
+تسجيل الدخول إلى Forsale لا يعمل في متصفح عادي.
+Last updated: 16 December 2026 · five minutes on your phone, no developer tools. You need **Pi Browser** installed on
+the phone: signing in to Forsale does not work in an ordinary browser.
 
 كل خطوة تقول ما تفعله وما يجب أن تراه. الحالات المعلّمة بـ **«الدليل الوحيد»** لا يستطيع أي اختبار آلي أن يثبتها،
 فهي الشيء الذي يجب أن تنظر إليه بعينك.
@@ -12,8 +14,10 @@ test, so they are the ones that need your eyes.
 
 ## 1. الشريط لا يظهر للزائر — the bar is not shown to a visitor
 
-**افعل / do:** افتح `forsale-homes.vercel.app` في نافذة خاصة (بلا تسجيل دخول).
-Open the site in a private window, not signed in.
+**افعل / do:** افتح `forsale-homes.vercel.app` بلا تسجيل دخول: إمّا داخل **Pi Browser** قبل الضغط على «اربط Pi»،
+وإمّا في نافذة خاصة في متصفح عادي. كلاهما صحيح — المطلوب فقط ألّا تكون مسجّل الدخول.
+Open `forsale-homes.vercel.app` while not signed in: either inside **Pi Browser** before tapping Connect Pi, or in a
+private window of an ordinary browser. Both are valid - all that matters is that you are not signed in.
 
 **يجب أن ترى / you should see:** لا شريط صحة في أعلى الصفحة. لا أحمر ولا كهرماني.
 No health stripe at the top of the page, red or amber.
@@ -23,8 +27,13 @@ No health stripe at the top of the page, red or amber.
 
 ## 2. الشريط يظهر لك أنت — the bar appears for you
 
-**افعل / do:** سجّل الدخول بحسابك نفسه.
-Sign in with your own account.
+**افعل / do:** افتح الرابط داخل **Pi Browser** واضغط «اربط Pi» بحسابك نفسه. تسجيل الدخول عبر Pi لا يعمل في متصفح
+عادي: إن فتحت الرابط في متصفح عادي فسترى «اربط محفظة Pi أولًا (افتح من متصفح Pi)» بدل تسجيل الدخول، وهذه ليست مشكلة في
+حسابك.
+
+Open the link inside **Pi Browser** and tap Connect Pi with your own account. Pi sign-in does not work in an ordinary
+browser: if you open the link in one, you will see "Connect Pi first (open in Pi Browser)" instead of a sign-in - that is
+not a problem with your account.
 
 **يجب أن ترى / you should see:** شريط رفيع ظهر بعد تسجيل الدخول:
 - **أخضر** «كل الفحوص سليمة» إذا كان كل شيء سليمًا.

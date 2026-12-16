@@ -109,6 +109,18 @@ test('H6: every hand-test step is one a person can perform and pass or fail on a
   assert.match(md, /second Pi account/, 'the signed-in non-owner case is a step, not an assumption');
   assert.match(md, /signed-in\s+non-owner|حساب مسجّل الدخول ليس المالك/, 'and it says what that account must see');
   assert.match(md, /time \*\*moved\*\*/i, 'the refresh step proves something: the recorded time must advance');
+  // E1: the one step that proves the feature was unreachable as written - "sign in with your own account" never said
+  // where, and Pi sign-in does not work in an ordinary browser. Pi Browser has to be named in the header, in step 1 and
+  // in step 2, in both languages, or the owner is stuck at the step that matters.
+  assert.match(md, /need \*\*Pi Browser\*\* installed|تحتاج \*\*Pi Browser\*\*/i, 'the header says Pi Browser is needed');
+  const stepBlocks = md.split(/^## /m);
+  const step1 = stepBlocks.find(b => /^1\./.test(b)) || '';
+  const step2 = stepBlocks.find(b => /^2\./.test(b)) || '';
+  assert.ok((step1.match(/Pi Browser/g) || []).length >= 2, 'step 1 names Pi Browser in both languages');
+  assert.ok((step2.match(/Pi Browser/g) || []).length >= 2, 'step 2 names Pi Browser in both languages');
+  assert.match(step2, /Connect Pi|اربط Pi/, 'and says to tap Connect Pi inside it');
+  assert.match(step2, /does not work in an ordinary\s+browser/, 'and why: Pi sign-in needs Pi Browser');
+  assert.match(step2, /لا يعمل في متصفح\s+عادي/, 'and says it in Arabic too');
   assert.match(md, /send me a screenshot straight away/i, 'D2: a red or amber bar tells him what to do, not only what it means');
   assert.match(md, /أرسل لي لقطة شاشة/, 'and says it in Arabic too');
   assert.match(md, /Do not create an incident by hand/, 'the acknowledge step says what to do when there is no incident');
