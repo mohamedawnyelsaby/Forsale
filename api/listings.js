@@ -4,6 +4,7 @@ const { requireUser, optionalUser, requireActive, isSuspended } = require('./_au
 const { wrap, httpErr, enc, UUID } = require('./_util');
 const { canManage, companyOf, isMember, NOT_DEMO, DEMO_UIDS } = require('./_own');
 const F = require('./_fields');
+const { publicPoint } = require('./_geo');
 
 const TYPES = ['apt', 'villa', 'com', 'land'];
 const AMENITIES = ['elev', 'sec', 'park', 'view', 'smart', 'pool', 'sea', 'garden', 'balc', 'ac', 'road', 'util'];
@@ -15,15 +16,14 @@ const FIELDS = F.FULL;
 // A public page carries it rounded to three decimals, about 110 metres: enough to show the neighbourhood, too
 // coarse to walk to a particular door. The person who posted the listing, and the company that owns it, get the
 // value as it was stored, because they are the ones who placed it.
-const round3 = v => { const n = Number(v); return Math.round(n * 1000) / 1000 };
 const pointOrNull = v => (v === null || v === undefined || v === '' ? null : Number(v));
 
 const pub = (r, precise) => ({
   id: r.id, title: r.title, city: r.city, type: r.type, price_pi: Number(r.price_pi), beds: r.beds, baths: r.baths,
   area: Number(r.area), description: r.description, amenities: r.amenities || [], photos: r.photos || [], status: r.status,
   seller: (r.owner && r.owner.username) || '', created_at: r.created_at,
-  lat: precise ? pointOrNull(r.lat) : (r.lat == null ? null : round3(r.lat)),
-  lng: precise ? pointOrNull(r.lng) : (r.lng == null ? null : round3(r.lng)),
+  lat: precise ? pointOrNull(r.lat) : publicPoint(r.lat),
+  lng: precise ? pointOrNull(r.lng) : publicPoint(r.lng),
   // the company behind a listing, and nothing more about it than its name and its badge
   seller_company: F.companyOf(r)
 });

@@ -371,6 +371,10 @@ begin
   end if;
 end $$;
 
+-- Match the coarse coordinates used by public map and saved-search queries.
+create index if not exists listings_public_point
+  on listings (round(lat::numeric, 3), round(lng::numeric, 3)) where lat is not null;
+
 /* ---------- The application role ----------
    The app connects as its own role, which is NOT the owner of these tables and therefore cannot change this
    schema. It needs the grants below to read and write, and it needs them again after every new table is added

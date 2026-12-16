@@ -5,6 +5,7 @@
 // express. Every value is a parameter. The only strings that reach the SQL text come from the SORTS table below,
 // chosen by name, never from the request.
 const db = require('./_db');
+const { publicPointSql } = require('./_geo');
 const { DEMO_UIDS } = require('./_own');
 
 const MAX_LIMIT = 50;
@@ -82,8 +83,8 @@ function filterWhere(p, withSuspension = suspensionKnown) {
   if (p.bbox) {
     // a listing with no point is not in any box: it is left out rather than shown at 0,0 in the Gulf of Guinea
     values.push(p.bbox.s, p.bbox.n, p.bbox.w, p.bbox.e);
-    where.push(`(lat is not null and lat between $${values.length - 3}::numeric and $${values.length - 2}::numeric`
-      + ` and lng between $${values.length - 1}::numeric and $${values.length}::numeric)`);
+    where.push(`(lat is not null and ${publicPointSql('lat')} between $${values.length - 3}::numeric and $${values.length - 2}::numeric`
+      + ` and ${publicPointSql('lng')} between $${values.length - 1}::numeric and $${values.length}::numeric)`);
   }
   return { values, where };
 }

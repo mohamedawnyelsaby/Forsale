@@ -140,16 +140,17 @@ test('a listing with no point reports null, not zero', async () => {
 /* ---------- the bounding box ---------- */
 function searchDb(rows) {
   const calls = [];
+  const { publicPoint } = require('../api/_geo');
   const raw = async (sql, values) => {
     calls.push({ sql: String(sql), values: values || [] });
     // read the four box parameters out of the SQL the module actually built, then apply them to the rows
-    const m = /lat between \$(\d+)::numeric and \$(\d+)::numeric and lng between \$(\d+)::numeric and \$(\d+)::numeric/.exec(String(sql));
+    const m = /round\(lat::numeric, 3\) between \$(\d+)::numeric and \$(\d+)::numeric and round\(lng::numeric, 3\) between \$(\d+)::numeric and \$(\d+)::numeric/.exec(String(sql));
     const v = values || [];
     const demo = v[1] || [];
     const status = v[0] || [];
     return rows.filter(r => status.includes(r.status) && !demo.includes(String(r.owner_uid)))
-      .filter(r => !m || (r.lat != null && Number(r.lat) >= Number(v[m[1] - 1]) && Number(r.lat) <= Number(v[m[2] - 1])
-        && Number(r.lng) >= Number(v[m[3] - 1]) && Number(r.lng) <= Number(v[m[4] - 1])));
+      .filter(r => !m || (r.lat != null && publicPoint(r.lat) >= Number(v[m[1] - 1]) && publicPoint(r.lat) <= Number(v[m[2] - 1])
+        && publicPoint(r.lng) >= Number(v[m[3] - 1]) && publicPoint(r.lng) <= Number(v[m[4] - 1])));
   };
   return { configured: () => true, raw, calls };
 }
@@ -194,7 +195,7 @@ test('a box that is not four numbers inside the world is dropped, not applied as
   const { search } = searchModule(db);
   const out = await search({ bbox: '31.5,30,31,30.5' });
   assert.equal(out.listings.length, 1, 'an inverted box filters nothing rather than everything');
-  assert.equal(/lat between/.test(db.calls[db.calls.length - 1].sql), false);
+  assert.equal(/round\(lat::numeric, 3\) between/.test(db.calls[db.calls.length - 1].sql), false);
 });
 
 // A map whose tiles never arrive used to leave a blank rectangle: Leaflet loads fine, the tile requests fail, and
