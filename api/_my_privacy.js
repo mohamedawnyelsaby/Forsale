@@ -112,38 +112,54 @@ async function deleteAccount(db, user, body) {
   return { ok: true, photos_removed: photos, listings: listings.length };
 }
 
-// Everything the caller's own account holds, and nothing about anyone else. Photos are links, not bytes.
+// Export the named categories only. Photos are links, not bytes, and seller
+// reservation entries omit the other party's account and payment identifiers.
+const EXPORT_ROWS = 500;
+const EXPORT_MESSAGES = 1000;
+const EXPORT_PROFILE = 'pi_uid,username,role,created_at,last_seen,account_role,company_name,company_verified,company_verified_at,suspended_at,deleted_at';
+
 async function exportData(db, user) {
   const uid = String(user.uid);
-  // A section that could not be read is a section the export does not contain, and saying so is the difference
-  // between a partial answer and a false one: an export that silently omits half your account reads as complete.
-  const missing = [];
-  const one = async (table, query) => {
+  const missing = [], truncated = [];
+  const read = async (name, get, max) => {
     try {
-      return await db.rest('GET', table, { query });
+      const rows = await get();
+      if (!Array.isArray(rows)) throw new Error('invalid export response');
+      if (max != null && rows.length > max) { truncated.push(name); return rows.slice(0, max); }
+      return rows;
     } catch (e) {
-      log.warn('read_failed', { where: '_my_privacy', what: 'export', table, error: String((e && e.message) || e).slice(0, 120) });
-      missing.push(table);
+      log.warn('read_failed', { where: '_my_privacy', what: 'export', table: name, error: String((e && e.message) || e).slice(0, 120) });
+      missing.push(name);
       return [];
     }
   };
-  const [profile, listings, reservations, payments, memberships, messages] = await Promise.all([
-    one('profiles', `pi_uid=eq.${enc(uid)}&select=*`),
-    one('listings', `owner_uid=eq.${enc(uid)}&select=*&order=created_at.desc&limit=500`),
-    one('reservations', `buyer_uid=eq.${enc(uid)}&select=*&order=created_at.desc&limit=500`),
-    one('payments', `uid=eq.${enc(uid)}&select=*&order=created_at.desc&limit=500`),
+  const one = (table, query, max) => read(table, () => db.rest('GET', table, { query: max == null ? query : `${query}&limit=${max+1}` }), max);
+  const [profile, listings, reservations, sellerReservations, payments, memberships, savedSearches, messages] = await Promise.all([
+    one('profiles', `pi_uid=eq.${enc(uid)}&select=${EXPORT_PROFILE}`),
+    one('listings', `owner_uid=eq.${enc(uid)}&select=*&order=created_at.desc`, EXPORT_ROWS),
+    one('reservations', `buyer_uid=eq.${enc(uid)}&select=*&order=created_at.desc`, EXPORT_ROWS),
+    read('seller_reservations', () => db.raw(`select r.id, r.listing_id, r.status, r.created_at, r.expires_at, r.resolved_at
+        from reservations r join listings l on l.id = r.listing_id
+        where l.owner_uid = $1 or l.company_uid = $1
+        order by r.created_at desc, r.id desc limit $2`, [uid, EXPORT_ROWS + 1]), EXPORT_ROWS),
+    one('payments', `uid=eq.${enc(uid)}&select=*&order=created_at.desc`, EXPORT_ROWS),
     one('company_members', `member_uid=eq.${enc(uid)}&select=*`),
-    one('messages', `sender_uid=eq.${enc(uid)}&select=*&order=created_at.desc&limit=1000`)
+    one('saved_searches', `uid=eq.${enc(uid)}&select=*`),
+    one('messages', `sender_uid=eq.${enc(uid)}&select=*&order=created_at.desc`, EXPORT_MESSAGES)
   ]);
+  missing.sort(); truncated.sort();
+  const gaps = [];
+  if (missing.length) gaps.push('unreadable sections: ' + missing.join(', '));
+  if (truncated.length) gaps.push('sections over the export limit: ' + truncated.join(', '));
   return {
     exported_at: new Date().toISOString(),
     account: profile[0] || null,
-    listings, reservations, payments, memberships, messages,
-    complete: missing.length === 0,
-    missing,
-    note: missing.length
-      ? 'This export is incomplete: ' + missing.join(', ') + ' could not be read, so those sections are empty here. Try again before relying on it.'
-      : 'This is everything tied to your own account. Payment records are kept after deletion as a financial record, without your name.'
+    listings, reservations, seller_reservations: sellerReservations, payments, memberships, saved_searches: savedSearches, messages,
+    complete: gaps.length === 0,
+    missing, truncated,
+    note: gaps.length
+      ? 'This export is incomplete (' + gaps.join('; ') + ').'
+      : 'This export contains the listed sections. Payment records are kept after deletion as a financial record.'
   };
 }
 
