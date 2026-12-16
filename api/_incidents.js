@@ -33,7 +33,7 @@ function subjectKey(v) {
 const KINDS = {
   job: 'a job has not finished a cron run when it should have',
   invariant: 'a money invariant does not hold',
-  db: 'the database did not answer'
+  paid_not_fulfilled: 'a payment recorded as paid that bought nothing'
 };
 const clean = v => String(v == null ? '' : v).slice(0, 200);
 
@@ -160,4 +160,36 @@ async function sync(db, { staleness = null, invariants = null, now = new Date() 
   return out;
 }
 
-module.exports = { raise, acknowledge, resolve, openIncidents, sync, subjectKey, STATES, KINDS };
+// T7. Every class of thing that can be wrong is either detected by a check or declared blind, in both languages, and
+// the console renders the list. A class with neither is a silent hole: the owner reads an empty incident list and
+// concludes nothing is wrong, when the truth is that nothing is watching.
+//
+// `detected_by` names the check that would catch it. `blind` says plainly what this system cannot see. One of the two
+// must be present for every class, and the test fails the build when a class has neither.
+const BLIND_SPOTS = [
+  { class: 'money_invariants', detected_by: 'the nine money checks', en: 'Checked every beacon call and every daily run.', ar: 'تُفحص مع كل نداء بيكون وكل تشغيل يومي.' },
+  { class: 'job_heartbeats', detected_by: 'job_run_log staleness', en: 'A job that has not run when it should is an incident.', ar: 'المهمة التي لم تعمل في وقتها تُصبح بلاغًا.' },
+  { class: 'paid_not_fulfilled', detected_by: 'the daily scan', en: 'A payment that bought nothing is recorded and never repaired.', ar: 'الدفع الذي لم يشترِ شيئًا يُسجَّل ولا يُصلَح تلقائيًا.' },
+  {
+    class: 'inside_pi',
+    blind: true,
+    en: 'What happens inside Pi after we hand over a payment is not visible here. We see Pi\'s record when we ask for it, and nothing between our requests.',
+    ar: 'ما يحدث داخل Pi بعد تسليم الدفع غير مرئي من هنا. نرى سجل Pi عند السؤال فقط، ولا نرى ما بين الطلبات.'
+  },
+  {
+    class: 'browser_client',
+    blind: true,
+    en: 'A page that never loads, or a browser that blocks our script, cannot report on itself. The bar is the only signal, and it only exists for the owner.',
+    ar: 'الصفحة التي لا تُحمَّل، أو المتصفح الذي يمنع سكربتنا، لا يستطيع الإبلاغ عن نفسه. الشريط هو الإشارة الوحيدة، وهو للمالك فقط.'
+  },
+  {
+    class: 'legal_pages',
+    blind: true,
+    en: 'privacy.html and terms.html carry no bar and no check: there is no session there to authorise one.',
+    ar: 'صفحتا الخصوصية والشروط بلا شريط وبلا فحص: لا توجد جلسة هناك تُصرّح بذلك.'
+  }
+];
+
+function blindSpots() { return BLIND_SPOTS.map(b => ({ ...b })); }
+
+module.exports = { raise, acknowledge, resolve, openIncidents, sync, subjectKey, blindSpots, BLIND_SPOTS, STATES, KINDS };

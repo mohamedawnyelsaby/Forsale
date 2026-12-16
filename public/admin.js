@@ -110,6 +110,21 @@ function incidentsBlock(inc){
  return head+rows+(inc.truncated?`<p class="note">${esc(T('ovIncidentTruncated'))}</p>`:'');
 }
 
+// What the beacon cannot see. Stated in the owner's own languages, because a list of what is checked is half the
+// picture and the missing half is where a surprise comes from.
+function blindSpotsBlock(list){
+ const head=`<h3 class="serif" style="font-size:20px;margin:24px 0 10px">${esc(T('ovBlind'))}</h3>`;
+ if(!Array.isArray(list)||!list.length) return head+`<p class="note">${esc(T('admNoCounts'))}</p>`;
+ const ar=(document.documentElement.lang||'en').slice(0,2)==='ar';
+ const rows=list.map(b=>{
+  const text=ar?(b.ar||b.en):b.en;
+  const mark=b.detected_by?'✓':'?';
+  const tail=b.detected_by?(' · '+T('ovDetectedBy')+' '+b.detected_by):(' · '+T('ovBlindDeclared'));
+  return `<div class="mrow"><div class="av">${mark}</div><div style="flex:1"><b>${esc(String(b.class).replace(/_/g,' '))}</b><small>${esc(text+tail)}</small></div></div>`;
+ }).join('');
+ return head+rows;
+}
+
 // What this database is missing. The code degrades without these tables, which is why their absence must be said out
 // loud here rather than discovered as "the bar never turns green".
 function schemaBlock(sc){
@@ -183,6 +198,7 @@ const ADM_RENDER={
    +stat('!',T('ovFlagged'),d.flagged_open||0)
    +stat('↩',T('ovRefunds'),d.refunds_due||0)
    +incidentsBlock(d.incidents)
+   +blindSpotsBlock(d.blind_spots)
    +schemaBlock(d.schema)
    +invBlock(d.invariants)
    +jobBlock(d.jobs)

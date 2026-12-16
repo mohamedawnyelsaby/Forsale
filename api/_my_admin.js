@@ -313,6 +313,9 @@ async function adminOverview(db, user) {
     jobs: jobs || null,
     schema: schema || null,
     incidents: incidents ? { ...incidents, last_beacon_at: lastBeacon } : null,
+    // What this system cannot see, stated rather than implied. A console that lists only what it checked invites the
+    // owner to believe the rest is fine.
+    blind_spots: require('./_incidents').blindSpots(),
     totals: {
       accounts: accounts ? Object.values(newAccounts).reduce((a, b) => a + b, 0) : null,
       listings: listings ? Object.values(newListings).reduce((a, b) => a + b, 0) : null,

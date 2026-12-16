@@ -71,7 +71,7 @@ test('the open list says when it is cut short', async () => {
 });
 
 test('every kind of incident is in the registry, with what a human does about it', () => {
-  for (const kind of ['job', 'invariant', 'db']) {
+  for (const kind of ['job', 'invariant', 'paid_not_fulfilled']) {
     assert.equal(typeof incidents.KINDS[kind], 'string', kind);
     assert.ok(incidents.KINDS[kind].length > 10);
   }
