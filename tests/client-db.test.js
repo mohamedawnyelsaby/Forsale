@@ -211,3 +211,15 @@ test('similar listings prefer real photos and retain an illustration when there 
     assert.ok(d.querySelector(`#pg .sim [data-id="${ID3}"] .ph svg`));
   } finally { w.close(); }
 });
+
+test('a real listing with missing details does not masquerade as a sample or invent a description', async () => {
+  const { w, d, click } = boot({ listings:[row(ID1,{ seller:'', description:'', photos:[] })] });
+  try {
+    await wait(350); click(d.querySelector('#grid .card')); await wait(50);
+    const details=d.getElementById('pg').textContent;
+    assert.match(details,/Seller name not shown/);
+    assert.match(details,/No listing photos yet/);
+    assert.match(details,/No description was provided/);
+    assert.doesNotMatch(details,/Sample owner|Bright 95/);
+  } finally { w.close(); }
+});
