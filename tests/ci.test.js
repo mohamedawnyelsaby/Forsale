@@ -76,3 +76,21 @@ test('T8: the owner hand test exists, is bilingual, and marks what only he can p
   const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
   assert.match(readme, /beacon-hand-test\.md/, 'and the README points at it, so it is found');
 });
+
+test('a missing TEST_DATABASE_URL in CI fails loudly instead of skipping green', () => {
+  // A green CI run that never touched a database is the failure this rule exists for. The decision is made from the
+  // environment, not from the URL being absent, so a developer's laptop still skips politely and CI does not.
+  const saved = process.env.TEST_DATABASE_URL;
+  process.env.TEST_DATABASE_URL = 'postgresql://placeholder/for-module-load';
+  try {
+    const { skipReason } = require('./integration/helpers.js');
+    assert.equal(skipReason({ TEST_DATABASE_URL: 'postgresql://real' }), false, 'a URL means the tests run');
+    assert.match(String(skipReason({})), /TEST_DATABASE_URL is not set/, 'a laptop skips with a reason that says so');
+    assert.throws(() => skipReason({ CI: 'true' }), /looks like CI/, 'CI with no URL is an error, not a skip');
+    assert.throws(() => skipReason({ GITHUB_ACTIONS: 'true' }), /looks like CI/);
+    assert.throws(() => skipReason({ CONTINUOUS_INTEGRATION: 'true' }), /looks like CI/);
+    assert.match(String(skipReason({ CI: 'false' })), /TEST_DATABASE_URL is not set/, 'CI=false is not CI');
+  } finally {
+    if (saved == null) delete process.env.TEST_DATABASE_URL; else process.env.TEST_DATABASE_URL = saved;
+  }
+});

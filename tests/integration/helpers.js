@@ -10,7 +10,22 @@ const path = require('path');
 const url = () => String(process.env.TEST_DATABASE_URL || '').trim();
 
 // The message a skipped test prints. It names what is missing and where to get it, so "skipped" never reads as "passed".
-const SKIP = url() ? false : 'TEST_DATABASE_URL is not set: the real-database tests are skipped (they need PostgreSQL 16; CI runs them against a postgres:16 service container)';
+//
+// Except in CI, where a skip is not a skip: a CI run that never touches a database prints the same green as one that
+// tested every money path, and that is the failure nobody sees. So the environment decides, not the absence of a URL -
+// an environment that says CI and has no URL gets an error, loudly, at load.
+function skipReason(env = process.env) {
+  if (String(env.TEST_DATABASE_URL || '').trim()) return false;
+  const ci = String(env.CI || '').toLowerCase() === 'true'
+    || String(env.GITHUB_ACTIONS || '').toLowerCase() === 'true'
+    || String(env.CONTINUOUS_INTEGRATION || '').toLowerCase() === 'true';
+  if (ci) {
+    throw new Error('TEST_DATABASE_URL is not set, but this environment looks like CI (CI/GITHUB_ACTIONS). '
+      + 'A skipped real-database suite is not a passing one: point TEST_DATABASE_URL at the postgres:16 service container.');
+  }
+  return 'TEST_DATABASE_URL is not set: the real-database tests are skipped (they need PostgreSQL 16; CI runs them against a postgres:16 service container)';
+}
+const SKIP = skipReason();
 
 const schemaPath = path.join(__dirname, '..', '..', 'db', 'schema.sql');
 const schemaSql = () => fs.readFileSync(schemaPath, 'utf8');
@@ -136,4 +151,4 @@ async function payment(db, id, uid, kind, listingRef, status = 'approved', extra
 
 const UUID = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-module.exports = { url, SKIP, client, app, applySchema, rebuild, catalog, reset, schemaSql, iso, profile, listing, payment, UUID };
+module.exports = { url, skipReason, SKIP, client, app, applySchema, rebuild, catalog, reset, schemaSql, iso, profile, listing, payment, UUID };
