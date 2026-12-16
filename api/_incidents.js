@@ -183,6 +183,12 @@ const BLIND_SPOTS = [
     ar: 'الصفحة التي لا تُحمَّل، أو المتصفح الذي يمنع سكربتنا، لا يستطيع الإبلاغ عن نفسه. الشريط هو الإشارة الوحيدة، وهو للمالك فقط.'
   },
   {
+    class: 'notifications',
+    blind: true,
+    en: 'Nothing sends a notice. There is no email, no push, no bot and no pager: the bar and the console are the only signals, so an incident is seen when the owner next opens the app and not before.',
+    ar: 'لا شيء يرسل تنبيهًا: لا بريد ولا إشعار ولا بوت ولا جهاز تنبيه. الشريط واللوحة هما الإشارتان الوحيدتان، فيُرى البلاغ عند فتح المالك للتطبيق في المرة التالية وليس قبلها.'
+  },
+  {
     class: 'legal_pages',
     blind: true,
     en: 'privacy.html and terms.html carry no bar and no check: there is no session there to authorise one.',

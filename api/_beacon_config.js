@@ -35,7 +35,9 @@ const CONFIG = {
   // clock, so it cannot hide a job that died later.
   grace_ms: 48 * HOUR,
 
-  // How long an incident stays quiet after it is acknowledged before it may raise again.
+  // How long an acknowledgement stands before the console says it has lapsed. Nothing sends a notice in this app -
+  // the bar and the console are the only signals - so this is a label on the row, not a promise of a message, and it
+  // never changes what is true: a failing check is open and red whatever the window says.
   rearm_ms: 6 * HOUR,
 
   // The staleness the owner accepts as a result of the MVP's poll policy: if he does not open the app, the bar says

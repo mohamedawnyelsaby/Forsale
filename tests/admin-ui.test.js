@@ -460,3 +460,14 @@ test('the open incident carries an acknowledge button, and pressing it posts the
   assert.match(posted, /api\/my/, 'it talks to the app');
   assert.match(w.document.querySelector('#adm').textContent, /acknowledged, still open|مُطّلع عليه/, 'and the row reads as acknowledged afterwards');
 });
+
+test('H3: nothing promises a notice, because nothing sends one', () => {
+  // The acknowledged row read "no repeat notice until <time>". Nothing in this app sends a notice - the beacon's
+  // constraints forbid email, push, bots and pagers - so that sentence promised a message that could never arrive,
+  // and an owner who trusted it would wait instead of opening the app.
+  const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.doesNotMatch(html, /no repeat notice/i, 'the English label must not promise a message');
+  assert.doesNotMatch(html, /لا تنبيه متكرر/, 'and neither must the Arabic one');
+  assert.match(html, /incQuietUntil:'acknowledgement ends'/);
+  assert.match(html, /incQuietUntil:'ينتهي الاطّلاع في'/);
+});

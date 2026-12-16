@@ -102,7 +102,9 @@ function incidentsBlock(inc){
  const rows=items.map(i=>{
   const state=i.state==='acknowledged'?T('incAck'):T('incOpen');
   const when=day(i.last_raised_at)+(i.raised_count>1?' · ×'+i.raised_count:'')+(i.note?' · '+i.note:'');
-  // The quiet window is on the row, so the owner can see when this will speak again without reading the code.
+  // The window is on the row so the owner can see when the acknowledgement lapses without reading the code. It is
+  // not a promise of a message: nothing in this app sends one - no email, no push, no bot - so the bar and this page
+  // are the only signals, and acknowledging changes nothing about either.
   const quiet=i.state==='acknowledged'&&i.rearm_after?' · '+T('incQuietUntil')+' '+stamp(i.rearm_after):'';
   const ack=i.state==='open'?`<button data-act="ackIncident" data-kind="${esc(i.kind)}" data-subject="${esc(i.subject)}">${esc(T('incAckBtn'))}</button>`:'';
   return `<div class="mrow"><div class="av">${i.state==='acknowledged'?'◐':'⚠'}</div><div style="flex:1"><b>${esc(i.kind)} · ${esc(i.subject)}</b><small>${esc(state+' · '+when+quiet)}</small></div>${ack}</div>`;

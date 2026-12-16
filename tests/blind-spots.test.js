@@ -47,3 +47,12 @@ test('the ten money checks are all named as detected, not left implied', () => {
     'paid_not_fulfilled', 'unapplied_older_than_1h'];
   assert.equal(names.length, 10);
 });
+
+test('the absence of notifications is declared, not left to be inferred', () => {
+  const list = incidents.blindSpots();
+  const n = list.find(b => b.class === 'notifications');
+  assert.ok(n, 'a class names it: nothing sends a notice');
+  assert.equal(n.blind, true);
+  assert.match(n.en, /no email|nothing sends/i);
+  assert.ok(n.ar && n.ar.length > 20);
+});
