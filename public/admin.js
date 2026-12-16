@@ -91,14 +91,15 @@ function incidentsBlock(inc){
  // null means the table could not be read. That is not "none": it is a gap, and it says so.
  if(!inc) return head+`<p class="note">${esc(T('ovIncidentUnreadable'))}</p>`;
  const items=inc.items||[];
+ // The heartbeat is a fact about the beacon, not about this list, so it is shown either way. Rendering it only when the
+ // list was empty hid it on every database where something was already wrong - which is exactly when the owner needs
+ // to know the beacon is still answering, and the only thing that makes the hand test's refresh step provable.
+ const at=inc.last_beacon_at?stamp(inc.last_beacon_at):null;
+ const heartbeat=`<p class="note">${at?esc(T('ovIncidentAsOf'))+' '+esc(at):esc(T('ovIncidentNever'))}</p>`;
  // An empty table is not a fact about the world: it is an empty table. Saying "nothing is wrong" from it is how the
  // console told the owner everything was fine next to a red bar over a cron that had never been configured.
- if(!items.length) {
-  // With the age: a list that is empty because nothing is wrong and one that is empty because no page has asked in two
-  // days are different facts, and only the time can tell them apart.
-  const at=inc.last_beacon_at?stamp(inc.last_beacon_at):null;
-  return head+`<p class="note">${esc(T('ovIncidentNone'))}${at?' '+esc(T('ovIncidentAsOf'))+' '+esc(at):' '+esc(T('ovIncidentNever'))}</p>`;
- }
+ if(!items.length) return head+`<p class="note">${esc(T('ovIncidentNone'))}</p>`+heartbeat;
+
  const rows=items.map(i=>{
   const state=i.state==='acknowledged'?T('incAck'):T('incOpen');
   const when=day(i.last_raised_at)+(i.raised_count>1?' · ×'+i.raised_count:'')+(i.note?' · '+i.note:'');
@@ -109,7 +110,7 @@ function incidentsBlock(inc){
   const ack=i.state==='open'?`<button data-act="ackIncident" data-kind="${esc(i.kind)}" data-subject="${esc(i.subject)}">${esc(T('incAckBtn'))}</button>`:'';
   return `<div class="mrow"><div class="av">${i.state==='acknowledged'?'◐':'⚠'}</div><div style="flex:1"><b>${esc(i.kind)} · ${esc(i.subject)}</b><small>${esc(state+' · '+when+quiet)}</small></div>${ack}</div>`;
  }).join('');
- return head+rows+(inc.truncated?`<p class="note">${esc(T('ovIncidentTruncated'))}</p>`:'');
+ return head+rows+(inc.truncated?`<p class="note">${esc(T('ovIncidentTruncated'))}</p>`:'')+heartbeat;
 }
 
 // What the beacon cannot see. Stated in the owner's own languages, because a list of what is checked is half the

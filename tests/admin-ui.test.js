@@ -431,6 +431,18 @@ test('a job whose run log could not be read says so, instead of showing a tick o
   assert.match(t, /no run recorded|لا تشغيل مسجّل/, 'a job with no date says so: ' + t.slice(-300));
 });
 
+test('D1: the heartbeat is shown whether or not an incident is open', async () => {
+  // The heartbeat used to render only inside the empty-list branch, so it vanished on every database where something
+  // was already wrong - the state the owner is most likely to be in when he runs the hand test, and the only thing
+  // that makes its refresh step provable.
+  const w = page(true, []);
+  await wait(150); await open(w, 'overview');
+  const t = view(w);
+  assert.match(t, /job · expire/, 'an incident is open in this fixture');
+  assert.match(t, /The beacon last answered at|آخر إجابة من البيكون في/, 'and the heartbeat is still on the page: ' + t.slice(0, 400));
+  assert.match(t, /2026-12-14/, 'with its time');
+});
+
 test('an empty incident list is an empty table, not a statement that nothing is wrong', async () => {
   // The page that said "Nothing is wrong right now" beside a red bar over a cron that never ran.
   incidentsFixture = { items: [], truncated: false, last_beacon_at: '2026-12-14T09:20:00Z' };
