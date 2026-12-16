@@ -16,7 +16,8 @@
     "smoke:prod": "node scripts/smoke-prod.js",
     "admin:make": "node scripts/make-admin.js",
     "check:mainnet": "node scripts/check-mainnet.js",
-    "test:integration": "node --test --test-concurrency=1 --test-force-exit tests/integration/*.test.js"
+    "test:integration": "node --test --test-concurrency=1 --test-force-exit tests/integration/*.test.js",
+    "check:deploy": "node scripts/check-deploy.js"
   },
   "engines": {
     "node": "26.x"
