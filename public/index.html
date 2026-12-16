@@ -5,6 +5,10 @@
 <script>(function(){try{var l=localStorage.getItem("fs-lang")||((navigator.language||"").toLowerCase().indexOf("ar")===0?"ar":"en"),t=localStorage.getItem("fs-theme2")||"light",d=document.documentElement;d.lang=l;d.dir=l==="ar"?"rtl":"ltr";d.dataset.theme=t}catch(e){}})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
+<!-- The build stamp. It changes whenever this page changes, it is readable on a phone without devtools, and
+     scripts/check-deploy.js fails when the deployed one is not the repo one. Two rounds were spent guessing
+     whether the owner was looking at an old page; this is the number that answers it in one question. -->
+<meta name="forsale-build" content="2026-12-16.1">
 <meta name="description" content="Forsale: browse and reserve homes, villas and land from around the world, paid in Pi, with Marwan, your AI property advisor.">
 <meta property="og:title" content="Forsale — The world's homes, in Pi">
 <meta property="og:description" content="Forsale: browse and reserve homes, villas and land from around the world, paid in Pi, with Marwan, your AI property advisor.">
@@ -258,7 +262,7 @@ section{scroll-margin-top:76px}.chat{scroll-margin-top:86px}
 .addteam button{background:var(--btn);color:var(--btnink);border-radius:14px;padding:0 18px;font-weight:700}
 </style>
 </head>
-<body>
+<body data-build="2026-12-16.1">
 <link rel="stylesheet" href="/beacon.css">
 <!-- The owner's beacon: present in the HTML, red by default. It can only turn green when the page holds a live
      session and the endpoint proves every check. If the script never runs, this stays red - which is the point. -->

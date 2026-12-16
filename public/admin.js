@@ -193,7 +193,10 @@ const ADM_RENDER={
   const dayRows=(d.per_day||[]).slice().reverse().map(x=>`<div class="mrow"><div class="av">📅</div><div style="flex:1"><b>${esc(x.day)}</b><small>${esc(T('ovAccounts'))} ${esc(String(x.accounts))} · ${esc(T('ovListings'))} ${esc(String(x.listings))}</small></div></div>`).join('');
   // When the checks were computed, next to the checks themselves. A number with no time on it is a claim about now.
   const checkedAt=(d.invariants&&d.invariants.checked_at)||(d.jobs&&d.jobs.checked_at)||null;
-  return `<h3 class="serif" style="font-size:24px;margin:0 0 6px">${esc(T('admOverview'))}</h3><p class="note" style="margin:0 0 14px">${esc(T('ovWindow'))}${checkedAt?' · '+esc(T('ovCheckedAt'))+' '+esc(stamp(checkedAt)):''}</p>`
+  // The build the page was served from, so "nothing changed" can be answered with a number instead of a guess. It is
+  // the same string check-deploy.js compares against the repo.
+  const build = (typeof document !== 'undefined' && document.body && document.body.dataset && document.body.dataset.build) || '';
+  return `<h3 class="serif" style="font-size:24px;margin:0 0 6px">${esc(T('admOverview'))}</h3><p class="note" style="margin:0 0 14px">${esc(T('ovWindow'))}${checkedAt?' · '+esc(T('ovCheckedAt'))+' '+esc(stamp(checkedAt)):''}${build?' · build '+esc(build):''}</p>`
    +stat('👤',T('ovAccounts'),t.accounts||0)
    +stat('🏠',T('ovListings'),t.listings||0)
    +`<div class="mrow"><div class="av">π</div><div style="flex:1"><b>${esc(T('ovPayments'))}</b><small>${chips(d.payments_by_status)}</small></div></div>`

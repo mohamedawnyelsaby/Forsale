@@ -61,6 +61,22 @@ function cacheProblems(headersByPath) {
   return out;
 }
 
+// The build stamp the page carries. Two rounds were spent guessing whether the owner was looking at an old page; this
+// is the one string that answers it, and it is displayed in the console so it can be read off a phone.
+function buildStamp(html) {
+  const meta = /<meta\s+name="forsale-build"\s+content="([^"]*)"/i.exec(String(html));
+  const body = /<body[^>]*\sdata-build="([^"]*)"/i.exec(String(html));
+  return { meta: meta ? meta[1] : null, body: body ? body[1] : null };
+}
+function stampProblem(deployedHtml, repoHtml) {
+  const d = buildStamp(deployedHtml), r = buildStamp(repoHtml);
+  if (!r.meta) return 'the repo page carries no build stamp';
+  if (!d.meta) return 'the served page carries no build stamp (repo: ' + r.meta + ')';
+  if (d.meta !== r.meta) return 'served build ' + d.meta + ' is not the repo build ' + r.meta;
+  if (d.body !== d.meta) return 'the page disagrees with itself: meta ' + d.meta + ', body ' + d.body;
+  return null;
+}
+
 // The deploy is current when the bytes the server sends are the bytes in the repo. Static files are served as-is, so a
 // difference means the deployment is behind the commit - which is the state that hides a fix that was already merged.
 function normalise(text) { return String(text).replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '').trim(); }
@@ -107,6 +123,10 @@ async function main() {
     '/beacon.css': fs.readFileSync(path.join(ROOT, 'public', 'beacon.css'), 'utf8')
   };
   const deployed = { '/index.html': html, '/beacon.js': js, '/beacon.css': (pages['/beacon.css'] && pages['/beacon.css'].body) || '' };
+  const stamp = html ? stampProblem(html, repo['/index.html']) : 'no page to read a stamp from';
+  if (stamp) problems.push('build: ' + stamp);
+  else ok.push('build: ' + buildStamp(html).meta + ' served and matching the repo');
+
   const stale = staleFiles(deployed, repo);
   if (stale.length) problems.push('deploy: the server is serving a different ' + stale.join(', ') + ' from the repo - the deployment is behind this commit');
   else ok.push('deploy: index.html, beacon.js and beacon.css match the repo byte for byte');
@@ -118,6 +138,6 @@ async function main() {
   process.exit(problems.length ? 1 : 0);
 }
 
-module.exports = { entryPointsUsedBy, entryPointsDefinedBy, missingEntryPoints, cacheProblems, staleFiles, normalise, NO_STORE_PATHS };
+module.exports = { entryPointsUsedBy, entryPointsDefinedBy, missingEntryPoints, cacheProblems, staleFiles, normalise, buildStamp, stampProblem, NO_STORE_PATHS };
 
 if (require.main === module) main().catch(e => { console.error('FAILED:', (e && e.message) || e); process.exit(1); });

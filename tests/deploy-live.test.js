@@ -5,7 +5,7 @@
 // asks the deployment itself, and - when LIVE_URL is set - runs it against the live URL.
 const test = require('node:test');
 const assert = require('node:assert');
-const { missingEntryPoints, cacheProblems, staleFiles, entryPointsUsedBy } = require('../scripts/check-deploy.js');
+const { missingEntryPoints, cacheProblems, staleFiles, entryPointsUsedBy, buildStamp, stampProblem } = require('../scripts/check-deploy.js');
 
 const PAGE = '<div id="beacon" hidden></div><script src="/beacon.js"></script>'
   + '<script>window.ForsaleToken=function(){return A.token||null};window.ForsaleBeaconArm&&window.ForsaleBeaconArm()</script>';
@@ -54,4 +54,20 @@ test('the live deployment is wired', { skip: process.env.LIVE_URL ? false : 'set
   const path = require('path');
   const out = execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'check-deploy.js'), process.env.LIVE_URL], { encoding: 'utf8' });
   assert.match(out, /OK: the deployment is wired/, out);
+});
+
+test('the build stamp is how "nothing changed" becomes a number', () => {
+  const fs = require('fs'), path = require('path');
+  const repo = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const s = buildStamp(repo);
+  assert.ok(s.meta, 'the repo page carries a stamp: ' + JSON.stringify(s));
+  assert.equal(s.meta, s.body, 'and the body attribute agrees with the meta tag');
+  assert.equal(stampProblem(repo, repo), null, 'the deployed page matching the repo has no problem');
+
+  const older = repo
+    .replace(/(<meta name="forsale-build" content=")[^"]*(")/, '$12026-01-01.1$2')
+    .replace(/data-build="[^"]*"/, 'data-build="2026-01-01.1"');
+  const problem = stampProblem(older, repo);
+  assert.match(String(problem), /served build 2026-01-01\.1 is not the repo build/, 'an old deploy is named with both stamps: ' + problem);
+  assert.match(String(stampProblem('<html></html>', repo)), /carries no build stamp/, 'a page with no stamp is a problem, not a pass');
 });
