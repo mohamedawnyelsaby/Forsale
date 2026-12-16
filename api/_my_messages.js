@@ -89,9 +89,11 @@ async function reservationFor(db, user, id) {
 
 async function threadView(db, user, reservationId) {
   const { r } = await reservationFor(db, user, reservationId);
-  const rows = await db.rest('GET', 'messages', {
-    query: `reservation_id=eq.${enc(r.id)}&select=id,sender_uid,body,created_at&order=created_at.asc&limit=200`
-  });
+  // The newest 200, not the oldest 200: ordering ascending and cutting at 200 showed the start of a long
+  // conversation and hid everything after it, so the two people could no longer see what was just said to them.
+  const rows = (await db.rest('GET', 'messages', {
+    query: `reservation_id=eq.${enc(r.id)}&select=id,sender_uid,body,created_at&order=created_at.desc&limit=200`
+  })).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));   // the newest page, read top to bottom
   return {
     reservation_id: r.id,
     status: r.status,

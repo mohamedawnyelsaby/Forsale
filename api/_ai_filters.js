@@ -59,15 +59,26 @@ function parseJson(raw) {
   try { return JSON.parse(t.slice(i, j + 1)); } catch (e) { return null; }
 }
 
+// A provider that hangs is as bad as one that is down, and the chain is walked twice per request (once here, once
+// for the answer). This call gets a deadline of its own: the whole point of the filters is that losing them is
+// harmless - the answer falls back to the plain context - so the one thing it must never do is spend the request's
+// budget waiting. `within` bounds each attempt to what is left of the deadline.
+const within = (promise, ms) => new Promise((resolve, reject) => {
+  const t = setTimeout(() => reject(Object.assign(new Error('filter budget spent'), { code: 'deadline' })), Math.max(1, ms));
+  promise.then(v => { clearTimeout(t); resolve(v); }, e => { clearTimeout(t); reject(e); });
+});
+
 // Ask the provider chain for the JSON, then validate whatever came back. A provider that fails is not fatal: the
 // caller simply gets no filters and answers as it did before.
-async function understand(question, providers) {
+async function understand(question, providers, deadline = Date.now() + 8000) {
   const q = String(question || '').slice(0, 500).trim();
   if (!q) return { filters: {}, dropped: [], raw: null };
   let raw = null;
   for (const call of providers) {
+    const left = deadline - Date.now();
+    if (left <= 0) break;   // out of time: no filters, and the answer is built without them
     try {
-      const out = await call(`${INSTRUCTIONS}\n\nQuestion: ${q}`);
+      const out = await within(call(`${INSTRUCTIONS}\n\nQuestion: ${q}`), left);
       if (out) { raw = out; break; }
     } catch (e) { /* next provider */ }
   }

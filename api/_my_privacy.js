@@ -34,13 +34,25 @@ async function mustRead(db, what, query) {
 async function blockers(db, uid) {
   const live = await mustRead(db, 'reservations', `buyer_uid=eq.${enc(uid)}&status=in.(paid,confirmed)&select=id&limit=1`);
   const owed = await mustRead(db, 'payments', `uid=eq.${enc(uid)}&status=in.(approved,unapplied,refund_due)&select=pi_payment_id&limit=1`);
-  const mine = await mustRead(db, 'listings', `owner_uid=eq.${enc(uid)}&select=id&limit=500`);
-  const ids = (mine || []).map(l => String(l.id));
-  const owned = ids.length
-    ? await mustRead(db, 'reservations', `listing_id=in.(${ids.map(enc).join(',')})&status=in.(paid,confirmed)&select=id&limit=1`)
-    : [];
-  const selling = owned;
-  return { reservation: live.length > 0, payment: owed.length > 0, selling: selling.length > 0 };
+  // A live reservation on one of MY listings. Scoped to my listings, in pages, until one is found or there are no
+  // more: a single page with a cap is the bug this replaces, because past the cap a seller's own reservation falls
+  // outside it and the deletion goes through with money on the table.
+  let selling = false;
+  // Keyset paging by id, not offset: the translator has no offset, and a cap on a single page is the bug this
+  // replaces - past the cap a seller's own reservation falls outside the page and the deletion goes through with
+  // money on the table. The bound is a runaway guard, not a limit on how many listings are checked.
+  let after = null;
+  for (let page = 0; page < 200 && !selling; page++) {
+    const mine = await mustRead(db, 'listings',
+      `owner_uid=eq.${enc(uid)}&select=id&order=id&limit=100${after ? `&id=gt.${enc(after)}` : ''}`);
+    if (!mine.length) break;
+    const hit = await mustRead(db, 'reservations',
+      `listing_id=in.(${mine.map(l => enc(l.id)).join(',')})&status=in.(paid,confirmed)&select=id&limit=1`);
+    selling = hit.length > 0;
+    if (mine.length < 100) break;
+    after = mine[mine.length - 1].id;
+  }
+  return { reservation: live.length > 0, payment: owed.length > 0, selling };
 }
 
 async function deleteAccount(db, user, body) {
@@ -77,9 +89,17 @@ async function deleteAccount(db, user, body) {
   }
 
   // the rows that carry the person
-  await db.rest('PATCH', 'listings', { query: `owner_uid=eq.${enc(uid)}`, body: { status: 'deleted', photos: [] } });
+  // The text goes with the photos: a description is where people leave a phone number or an address, and it is the
+  // column the full-text index is built from. The row stays (a reservation points at it) but it says nothing.
+  await db.rest('PATCH', 'listings', { query: `owner_uid=eq.${enc(uid)}`, body: { status: 'deleted', photos: [], title: TOMBSTONE, description: '' } });
   await db.rest('PATCH', 'messages', { query: `sender_uid=eq.${enc(uid)}`, body: { body: TOMBSTONE } }).catch(e => log.warn('write_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }));
   await db.rest('DELETE', 'company_members', { query: `member_uid=eq.${enc(uid)}` }).catch(e => log.warn('write_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }));
+  // Both directions of a team row: the memberships they held, and the team of the company they were. The second one
+  // used to stay behind, so a deleted company kept its team - rows about the person, still attached to their uid.
+  await db.rest('DELETE', 'company_members', { query: `company_uid=eq.${enc(uid)}` }).catch(e => log.warn('write_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }));
+  // Their saved searches (a map of where they were looking and what they could afford) and their read marks.
+  await db.rest('DELETE', 'saved_searches', { query: `uid=eq.${enc(uid)}` }).catch(e => log.warn('write_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }));
+  await db.rest('DELETE', 'reservation_reads', { query: `uid=eq.${enc(uid)}` }).catch(e => log.warn('write_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }));
   await db.rest('DELETE', 'photo_hashes', { query: `owner_uid=eq.${enc(uid)}` }).catch(e => log.warn('write_failed', { where: '_my_privacy', error: String((e && e.message) || e).slice(0, 120) }));
   // payments and admin_audit are deliberately untouched: one is the ledger, the other is the platform's record of
   // what an admin did. Neither holds a name, a phone, an address or a photo key.

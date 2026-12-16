@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 
 const { validate, understand, parseJson } = require('../api/_ai_filters.js');
+const { ipKey } = require('../api/_util.js');
 
 /* ---------- what the model may and may not say ---------- */
 test('a well-formed reply becomes filters, and every field is the one the search accepts', () => {
@@ -103,7 +104,10 @@ test('the daily caps are checked, platform first and account second', async () =
   assert.equal(r.c, 429);
   assert.match(r.body.text, /today/);
   const keys = seen.map(s => s[0]);
-  assert.ok(keys.includes('ai-day:203.0.113.9'), 'counted by address when there is no uid');
+  // Counted by address when there is no uid - but under a one-way key, because the privacy page says the address
+  // itself is not stored and this table is storage.
+  assert.ok(keys.includes('ai-day:' + ipKey('203.0.113.9')), 'counted by address when there is no uid');
+  assert.ok(!keys.some(k => k.includes('203.0.113.9')), 'the address itself never becomes a key');
   assert.ok(keys.includes('ai-day-all'), 'and the platform ceiling is checked too');
   assert.ok(seen.filter(s => s[0].startsWith('ai-day')).every(s => s[2] === 86400), 'both are daily windows');
 });

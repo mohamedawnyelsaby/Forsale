@@ -1,6 +1,8 @@
 const { LISTINGS, cfg } = require('./_data');
 const db = require('./_db');
 const { limit } = require('./_limit');
+const { ipKey } = require('./_util');
+const { verify } = require('./_session');
 const { understand } = require('./_ai_filters');
 const crypto = require('crypto');
 const { UUID } = require('./_util');
@@ -15,6 +17,13 @@ const QUESTIONS_PER_HOUR = 20;
 const DAILY_CAP = () => Math.max(1, Number(process.env.AI_DAILY_CAP) || 2000);
 const USER_DAILY_CAP = () => Math.max(1, Number(process.env.AI_USER_DAILY_CAP) || 30);
 const CACHE_TTL_MS = 6 * 3600 * 1000;
+// One budget for the whole request. api/ai.js is deployed with maxDuration 30 (vercel.json) and the page gives up
+// at 32s, so the work has to fit in 25: the filter call gets at most 6 of it, and every provider attempt is capped
+// to what is left. Without this the chain was walked twice with no shared clock, and three slow providers spent 39
+// seconds before the answer was even asked for.
+const BUDGET_MS = 25000;
+const FILTER_MS = 6000;
+const remaining = deadline => Math.max(0, deadline - Date.now());
 const cacheKey = (lang, q) => crypto.createHash('sha256').update(`${lang}\n${String(q).toLowerCase().replace(/\s+/g, ' ').trim()}`).digest('hex');
 // fetch with a hard timeout so a slow provider can't eat the whole function time
 const tfetch = (u, o, ms) => fetch(u, { ...o, signal: AbortSignal.timeout(ms) });
@@ -69,23 +78,23 @@ const enrich = l => l && ({ ...l, 'price per square metre': l.area ? Math.round(
 const pub = l => { if (!l) return l; const { id, ...rest } = enrich(l); return rest; }; // never expose internal ids to the model
 const turns = h => (Array.isArray(h) ? h : []).slice(-6).map(x => `${x && x.r === 'assistant' ? 'Marwan' : 'User'}: ${String((x && x.t) || '').slice(0, 600)}`).join('\n');
 
-async function callAnthropic(user) {
+async function callAnthropic(user, cap) {
   const r = await tfetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 450, system: SYSTEM, messages: [{ role: 'user', content: user }] })
-  }, 12000);
+  }, Math.min(12000, cap || 12000));
   const d = await r.json();
   return (d.content || []).map(c => c.text || '').join('');
 }
 
 // ---- Gemini: model names change often, so discover them; try at most two candidates (fast lite first) ----
-async function geminiCandidates(key) {
+async function geminiCandidates(key, cap) {
   if (process.env.GEMINI_MODEL) return [process.env.GEMINI_MODEL];
   if (state.gemini) return [state.gemini];
   let names = [];
   try {
-    const r = await tfetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } }, 5000);
+    const r = await tfetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } }, Math.min(5000, cap || 5000));
     names = ((await r.json()).models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
       .map(m => m.name.replace('models/', '')).filter(n => /^gemini-[\d.]+-flash(-lite)?$/.test(n));
   } catch (e) { /* use aliases only */ }
@@ -94,10 +103,14 @@ async function geminiCandidates(key) {
   const lite = newest(names.filter(n => n.includes('lite'))), flash = newest(names.filter(n => !n.includes('lite')));
   return [...new Set([lite, flash, 'gemini-flash-lite-latest'].filter(Boolean))].slice(0, 2);
 }
-async function callGemini(user) {
+async function callGemini(user, cap) {
   const key = process.env.GEMINI_API_KEY;
+  // cap is the budget for the WHOLE function, not for each model: two models at seven seconds each is fourteen,
+  // and a caller that had nine seconds left would still be waiting at twenty.
+  const until = Date.now() + (cap || 7000);
+  const budget = () => Math.max(400, until - Date.now());
   let last;
-  for (const model of await geminiCandidates(key)) {
+  for (const model of await geminiCandidates(key, budget())) {
     const go = think => tfetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST', headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -105,7 +118,7 @@ async function callGemini(user) {
         contents: [{ role: 'user', parts: [{ text: user }] }],
         generationConfig: { maxOutputTokens: 1200, temperature: 0.6, ...(think ? { thinkingConfig: think } : {}) }
       })
-    }, 7000);
+    }, budget());
     // keep "thinking" minimal so answers come back fast; if the model rejects the setting, retry without it
     const think = /gemini-2\.5/.test(model) ? { thinkingBudget: 0 } : /gemini-3/.test(model) ? { thinkingLevel: 'low' } : null;
     try {
@@ -126,16 +139,18 @@ async function callGemini(user) {
 
 // ---- Groq: try the preferred models this account can actually use, remember the one that works ----
 const GROQ_PREF = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'meta-llama/llama-4-scout-17b-16e-instruct'];
-async function callGroq(user) {
+async function callGroq(user, cap) {
+  const until = Date.now() + (cap || 10000);
+  const budget = () => Math.max(400, until - Date.now());
   const base = 'https://api.groq.com/openai/v1';
   const auth = { Authorization: `Bearer ${process.env.GROQ_API_KEY}`, 'content-type': 'application/json' };
   const post = m => tfetch(`${base}/chat/completions`, { method: 'POST', headers: auth, body: JSON.stringify({
     model: m, temperature: 0.6, max_tokens: /gpt-oss/.test(m) ? 1200 : 450, ...(/gpt-oss/.test(m) ? { reasoning_effort: 'low' } : {}),
-    messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }] }) }, 10000);
+    messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }] }) }, budget());
   let order = process.env.GROQ_MODEL ? [process.env.GROQ_MODEL] : state.groq ? [state.groq] : null;
   if (!order) {
     let avail = null;
-    try { avail = ((await (await tfetch(`${base}/models`, { headers: auth }, 5000)).json()).data || []).map(x => x.id); } catch (e) { /* use defaults */ }
+    try { avail = ((await (await tfetch(`${base}/models`, { headers: auth }, budget())).json()).data || []).map(x => x.id); } catch (e) { /* use defaults */ }
     order = avail ? GROQ_PREF.filter(m => avail.includes(m)).concat(avail.filter(i => /llama|gpt-oss/i.test(i) && !/guard|safeguard|whisper|tts|compound/i.test(i) && !GROQ_PREF.includes(i))) : GROQ_PREF;
     if (!order.length) order = GROQ_PREF;
   }
@@ -150,6 +165,13 @@ async function callGroq(user) {
   throw last || new Error('no usable groq model');
 }
 
+// The signed session, if the caller has one. Read from our own token and nothing else: no database round trip, and
+// no field of the request body.
+const bearerUser = req => {
+  const m = /^Bearer\s+(\S{10,4000})$/.exec(((req && req.headers) || {}).authorization || '');
+  return m ? verify(m[1]) : null;
+};
+
 const PROVIDERS = { gemini: ['GEMINI_API_KEY', callGemini], groq: ['GROQ_API_KEY', callGroq], anthropic: ['ANTHROPIC_API_KEY', callAnthropic] };
 const cooldown = {}; // provider -> timestamp until which it is skipped after a rate-limit/error
 const chain = () => (process.env.AI_PROVIDERS || 'gemini,groq,anthropic').split(',').map(x => x.trim())
@@ -159,13 +181,16 @@ const handler = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ text: 'POST only' });
   const order = chain();
   if (!order.length) return res.status(503).json({ text: 'AI is not configured yet.' });
+  const deadline = Date.now() + BUDGET_MS;
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
-  if (!(await limit('ai:' + ip, QUESTIONS_PER_HOUR, 3600))) return res.status(429).json({ text: 'Too many questions for now. Please try again later.' });
-  // daily ceilings: one for the platform, one for whoever is asking. A signed-in account is counted by uid; anyone
-  // else by address, which is weaker but still bounds a single caller.
+  if (!(await limit('ai:' + ipKey(ip), QUESTIONS_PER_HOUR, 3600))) return res.status(429).json({ text: 'Too many questions for now. Please try again later.' });
+  // daily ceilings: one for the platform, one for whoever is asking. A signed-in account is counted by the uid in
+  // OUR signed session - never by a uid in the body, which the caller chooses and can change on every request,
+  // turning the per-account ceiling into no ceiling at all. Anyone else is counted by address, which is weaker but
+  // still bounds a single caller.
   const b = req.body || {};
-  const signedIn = await require('./_auth').optionalUser(req);
-  const who = signedIn ? String(signedIn.uid) : ip;   // never a uid from the body: it is not proof of anything
+  const signed = bearerUser(req);
+  const who = signed ? 'u:' + signed.uid : ipKey(ip);
   if (!(await limit('ai-day:' + who, USER_DAILY_CAP(), 86400))) return res.status(429).json({ text: 'You have reached today\'s question limit. Please come back tomorrow.' });
   if (!(await limit('ai-day-all', DAILY_CAP(), 86400))) return res.status(429).json({ text: 'Marwan has answered as many questions as he can today. Please try again tomorrow.' });
 
@@ -181,7 +206,8 @@ const handler = async (req, res) => {
     } catch (e) { console.error('[ai] cache read failed:', e.status || e.code || e.name); }
   }
   // the model narrows the search; validation decides what survives, and the search module builds the SQL
-  const parsed = await understand(String(b.q || ''), order.map(n => PROVIDERS[n][1]).filter(Boolean));
+  const parsed = await understand(String(b.q || ''), order.map(n => PROVIDERS[n][1]).filter(Boolean),
+    Math.min(deadline, Date.now() + FILTER_MS));
   const ctx = await context(b, parsed.filters);
   let focus = ctx.focus;
   if (!focus && b.listing && typeof b.listing === 'object') { // a listing the user just created in this session (demo mode)
@@ -197,8 +223,10 @@ const handler = async (req, res) => {
   const now = Date.now();
   const ready = order.filter(n => !(cooldown[n] > now));
   for (const name of (ready.length ? ready : order)) { // try healthy providers first; if all cooling down, try all
+    const left = remaining(deadline);
+    if (left < 1500) break;   // too little time to start another provider: answer with what is left, never hang
     try {
-      const text = await PROVIDERS[name][1](user);
+      const text = await PROVIDERS[name][1](user, left);
       if (text) {
         const answer = clean(text);
         if (ck && db.configured()) {

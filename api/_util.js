@@ -18,4 +18,22 @@ const wrap = fn => async (req, res) => {
 };
 const enc = encodeURIComponent;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-module.exports = { httpErr, wrap, enc, UUID };
+
+// A rate-limit key for a caller, derived from their address. The limiter needs a stable key per caller, not the
+// caller's address: the privacy page says the address is not stored, and the counter table is storage - a row keyed
+// "ai:203.0.113.9" is that person's address, sitting in the database until the bucket is swept. So an address
+// becomes a one-way value under the session secret before it is used as a key: the bucket still counts one caller's
+// requests together, and the table holds nothing that can be read back into an address. Without a secret there is
+// nothing to hash with, and a raw address is worse than no limit - but a deployment without one cannot sign anybody
+// in either (api/_session.js), so that case is a broken deployment, not a privacy choice.
+const crypto = require('crypto');
+function ipKey(ip) {
+  const raw = String(ip || 'unknown');
+  const secret = process.env.SESSION_SECRET || process.env.PI_NETWORK_API_KEY || process.env.PI_API_KEY || '';
+  // No secret (a test run, or a deployment that cannot sign anyone in anyway): still a hash, so no address is ever
+  // written down. It is unsalted there, which is weaker - but the promise on the page is about what is stored.
+  return 'ip:' + (secret
+    ? crypto.createHmac('sha256', secret).update('ratelimit:' + raw).digest('hex').slice(0, 32)
+    : crypto.createHash('sha256').update('ratelimit:' + raw).digest('hex').slice(0, 32));
+}
+module.exports = { httpErr, wrap, enc, UUID, ipKey };

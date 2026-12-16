@@ -2,6 +2,7 @@ const { cfg } = require('./_data');
 const db = require('./_db');
 const log = require('./_log');
 const { limit } = require('./_limit');
+const { ipKey } = require('./_util');
 
 // Public settings, and the place CSP reports land.
 //
@@ -81,7 +82,7 @@ async function report(req, res) {
   const ip = String(((req.headers || {})['x-forwarded-for'] || '')).split(',')[0].trim() || 'unknown';
   // Browsers retry and a broken page can report in a loop. Over the limit the report is dropped, not answered with
   // an error: the caller is a browser, and a 429 there would be noise, not information.
-  const allowed = await limit('csp:' + ip, 60, 600).catch(() => true);
+  const allowed = await limit('csp:' + ipKey(ip), 60, 600).catch(() => true);
   if (allowed) {
     const facts = factsOf(body);
     if (facts && (facts.directive || facts.blocked)) {
