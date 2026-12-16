@@ -134,6 +134,9 @@
       });
     }
     w.ForsaleBeaconCheck = function () { return run({ win: w, doc: d }); };
+    // Signing out must not leave the last verdict painted: a signed-out page reading "All checks passed" is a claim
+    // about a session that no longer exists.
+    w.ForsaleBeaconReset = function () { return paint(d, 'red', 'unchecked'); };
     return true;
   }
 

@@ -136,7 +136,10 @@ function jobBlock(j){
   // stored heartbeat.
   if(state==='unknown') return `<div class="mrow"><div class="av">?</div><div style="flex:1"><b>${esc(name)}</b><small>${esc(T('ovJobUnknown'))}</small></div></div>`;
   const mark=state==='ok'?'✓':(state==='grace'?'·':'⚠');
-  const when=state==='never'?T('ovJobNever'):T('ovJobOk')+' '+day(v.last_ok_at||v.last_cron_at)+(v.last_count!=null?' · '+v.last_count:'');
+  // jobHealth returns last_ok_at, not last_cron_at: reading a field the route never sends is how the console printed
+  // "last ran Invalid Date" for a job whose cron runs had all failed.
+  const at=v.last_ok_at||v.last_cron_at||null;
+  const when=state==='never'?T('ovJobNever'):(at?T('ovJobOk')+' '+day(at)+(v.last_count!=null?' · '+v.last_count:''):T('ovJobNoDate'));
   const flag=state==='grace'?' · '+T('ovJobGrace'):(state==='ok'?'':' · '+T('ovJobStale'));
   const err=v.last_error?' · '+T('ovJobError')+': '+v.last_error:'';
   return `<div class="mrow"><div class="av">${mark}</div><div style="flex:1"><b>${esc(name)}</b><small>${esc(when+flag+err)}</small></div></div>`;

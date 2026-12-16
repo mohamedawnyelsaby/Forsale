@@ -132,10 +132,13 @@ function loadPage() {
         let body = {};
         if (u.includes('api/config')) body = { db: true, fee: 1, reserve: 5, prices: { 1: 650, 2: 480, 3: 120, 4: 250, 5: 720, 6: 90 }, sandbox: false };
         else if (u.includes('api/login')) body = { sessionToken: 'tok-0123456789abcdef', user: { uid: 'u1', username: 'tester' } };
-        else if (u.includes('beacon=1')) body = { ok: true, schema_version: 1, nonce: '', checks: { db: 'ok', jobs: 'ok', invariants: 'ok' } };
+        // Echo the nonce the page sent, the way the endpoint does: with '' the page rightly rejects the answer and the
+        // bar goes amber, and a test asserting only "not red" would pass even if the beacon could never turn green.
+        else if (u.includes('beacon=1')) body = { ok: true, schema_version: 1, nonce: (u.match(/nonce=([^&]*)/) || [])[1] || '', checks: { db: 'ok', jobs: 'ok', invariants: 'ok' }, jobs_reason: null };
         else if (u.includes('what=me')) body = { profile: { account_role: 'seller' }, admin: true, company: null, memberships: [] };
         else if (u.includes('what=admin-overview')) body = { days: 14, totals: {}, per_day: [], invariants: { ok: true, total: 0, checks: {} }, jobs: { available: true, stale: [], jobs: {} }, incidents: { items: [], truncated: false } };
-        return { ok: true, json: async () => body, text: async () => JSON.stringify(body) };
+        // status matters: the page's verdict treats a missing status as a failed request, which is the point.
+        return { status: 200, ok: true, json: async () => body, text: async () => JSON.stringify(body) };
       };
       w.Pi = { init() {}, authenticate: async () => ({ accessToken: 'pi-access-0123456789', user: { username: 'tester' } }), createPayment() {} };
     }
@@ -156,7 +159,7 @@ test('logging in arms the bar: the beacon is fetched and the stripe does not sta
   const asked = w.__asked.filter(u => /beacon=1/.test(u));
   assert.ok(asked.length >= 1, 'the beacon was fetched after login, not only on a tab switch: ' + w.__asked.join(', '));
   assert.equal(typeof w.ForsaleToken, 'function', 'and the token it needs was already there');
-  assert.notEqual(w.document.getElementById('beacon').getAttribute('data-state'), 'red', 'the bar left the unchecked state without a visibilitychange');
+  assert.equal(w.document.getElementById('beacon').getAttribute('data-state'), 'green', 'the bar reached green on a normal load, with the nonce echoed');
 });
 
 test('the two ambers say different things: a job not yet due is not a check that could not be read', async () => {

@@ -288,7 +288,6 @@ async function alertUnapplied(db, {
    best effort, logged at debug, and /api/health reports the heartbeat as unavailable instead of guessing.
 */
 const JOBS = ['expire', 'reconcile', 'invariants', 'alert'];
-const STALE_MS = 36 * 3600e3;   // the cron is daily: a day and a half of silence is a stopped job, not a quiet one
 
 // Never a uid, a key or a txid: an error message is scrubbed the same way a log line is.
 const why = e => log.clean(String((e && e.message) || e || '').slice(0, 300)) || null;
@@ -400,7 +399,9 @@ async function jobStaleness(db, { now = Date.now(), config = CONFIG } = {}) {
 
 // What the health output and the console show: per job, when it last finished, how stale that is, and whether it has
 // ever run at all. `available:false` means the heartbeat table is not there yet - not that the jobs are broken.
-async function jobHealth(db, { now = Date.now(), staleMs = STALE_MS } = {}) {
+// The state comes from jobStaleness; the stored job_runs row is history only. staleMs and the age arithmetic that used
+// to decide the state from it are gone, so no reader thinks the 36h threshold is still live here.
+async function jobHealth(db, { now = Date.now() } = {}) {
   let rows;
   try {
     rows = await db.raw('select job, last_ok_at, last_error, last_error_at, last_count from job_runs');
@@ -414,7 +415,6 @@ async function jobHealth(db, { now = Date.now(), staleMs = STALE_MS } = {}) {
   for (const name of JOBS) {
     const r = by.get(name);
     const lastOk = r && r.last_ok_at ? String(r.last_ok_at) : null;
-    const age = lastOk ? now - new Date(lastOk).getTime() : null;
     // The stored row is the console's history; the STATE comes from the read-time staleness, so there is one answer to
     // "is this job healthy" and it is the one computed from cron runs. When that read failed there is no state to give:
     // falling back to job_runs.last_ok_at would paint a tick from the stored flag this whole design exists to distrust,
@@ -434,9 +434,7 @@ async function jobHealth(db, { now = Date.now(), staleMs = STALE_MS } = {}) {
       never_ran: !r
     };
   }
-  // 'unknown' is not a clean job: it stays out of the green set and is reported so the console can say it could not be
-  // read rather than guess.
-  for (const name of JOBS) if (jobs[name] && jobs[name].state === 'unknown' && !stale.includes(name)) stale.push(name);
+  // 'unknown' is already in stale: isStale includes it, so there is nothing to add here.
   return { available: true, staleness_available: staleness.available !== false, stale, never_ran: neverRan, jobs, staleness };
 }
 
@@ -506,4 +504,4 @@ async function runLazy(db) {
   return out;
 }
 
-module.exports = { expireReservations, runLazy, reconcileAll, unappliedSummary, alertUnapplied, alertTelegram, runDaily, checkInvariants, recordRun, jobHealth, jobStaleness, JOBS, STALE_MS, BATCH };
+module.exports = { expireReservations, runLazy, reconcileAll, unappliedSummary, alertUnapplied, alertTelegram, runDaily, checkInvariants, recordRun, jobHealth, jobStaleness, JOBS, BATCH };
