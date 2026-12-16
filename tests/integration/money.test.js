@@ -321,3 +321,27 @@ test('the same buyer can reserve the same home again after their hold expired', 
     assert.equal(inv.ok, true, 'no invariant is violated: ' + JSON.stringify(inv.checks));
   } finally { await c.end(); }
 });
+
+test('job staleness is computed from the run log on a real database', { skip: h.SKIP }, async () => {
+  // The table and the two statements have only ever run against the fake. This is where they meet PostgreSQL: a
+  // bigserial, a filtered aggregate, and a timestamptz comparison.
+  const { c, db, jobs } = await fresh();
+  try {
+    const before = await jobs.jobStaleness(db);
+    assert.equal(before.available, true, 'the job_run_log table exists and the query runs');
+    assert.equal(before.jobs.expire.state, 'never', 'nothing has run yet, and the log is empty');
+
+    await jobs.recordRun(db, 'expire', { ok: true, count: 2, source: 'cron' });
+    const after = await jobs.jobStaleness(db);
+    assert.equal(after.jobs.expire.state, 'ok', JSON.stringify(after.jobs.expire));
+    assert.equal(after.jobs.expire.cron_runs, 1);
+    assert.ok(!after.stale.includes('expire'));
+
+    // An opportunistic run is recorded but must not make the cron look alive.
+    const later = await jobs.jobStaleness(db, { now: Date.now() + 40 * 3600e3 });
+    assert.equal(later.jobs.expire.state, 'overdue', '40 hours after the last cron run, expiry is overdue');
+    await jobs.recordRun(db, 'expire', { ok: true, count: 0, source: 'lazy' });
+    const stillOverdue = await jobs.jobStaleness(db, { now: Date.now() + 40 * 3600e3 });
+    assert.equal(stillOverdue.jobs.expire.state, 'overdue', 'and a page-load run does not reset it');
+  } finally { await c.end(); }
+});

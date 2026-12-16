@@ -331,12 +331,15 @@ test('the overview counts in the database, and every number is labelled', async 
   // Fourteen counts: the overview's six, plus the eight money invariants it reports alongside them (B3, and P0-6's
   // eighth), which are counts and a few ids, never a read. The job heartbeat (P0-3) is the one other read, and it is
   // checked below as exactly what it is: one statement, one row per job, nothing counted in JavaScript.
-  const counts = db.rawCalls.filter(c => !/from job_runs/.test(c.text));
+  const counts = db.rawCalls.filter(c => !/from job_run/.test(c.text));
   assert.equal(counts.length, 14, 'six counts for the window and eight for the invariants');
   for (const c of counts) assert.match(c.text, /group by|count\(\*\)/i, 'a count is not a read: ' + c.text.slice(0, 60));
-  const beats = db.rawCalls.filter(c => /from job_runs/.test(c.text));
+  const beats = db.rawCalls.filter(c => /from job_runs\b/.test(c.text));
   assert.equal(beats.length, 1, 'the heartbeat is one read, not one per job');
   assert.match(beats[0].text, /^select job, last_ok_at, last_error, last_error_at, last_count from job_runs$/, 'and it selects the heartbeat columns only');
+  // and the staleness reads: one grouped pass over the run log plus one row for the deployment age, not one per job
+  const staleness = db.rawCalls.filter(c => /from job_run_log/.test(c.text));
+  assert.equal(staleness.length, 2, 'staleness is two statements: the per-job aggregate and the first-row age');
   const wide = db.calls.filter(c => c.method === 'GET' && /limit=500/.test(c.query || ''));
   assert.equal(wide.length, 0, 'nothing reads five hundred rows to count them in JavaScript');
 });

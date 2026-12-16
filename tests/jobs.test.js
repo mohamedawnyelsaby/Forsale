@@ -40,6 +40,31 @@ function fake(seed = {}) {
   // job_runs is modelled here too, as an upsert on `job`: the heartbeat is one row per job that the job itself writes.
   const raw = async (sql, params = []) => {
     const q = String(sql).trim();
+    if (/job_run_log/.test(q)) {
+      const log = tables.job_run_log || (tables.job_run_log = []);
+      if (/^insert into job_run_log/i.test(q)) {
+        log.push({ job: params[0], ran_at: params[1], source: params[2], ok: params[3], count: params[4], error: params[5] });
+        return [];
+      }
+      if (/min\(ran_at\) as first_at/i.test(q)) {
+        const first = log.map(r => r.ran_at).sort()[0] || null;
+        return [{ first_at: first }];
+      }
+      // The fake is faithful about the statement, not just about the shape: staleness must be computed from the run
+      // timestamps in this table, so a query that reads something else (a stored last_ok, say) is a failing test
+      // rather than a quietly different answer.
+      if (!/max\(ran_at\) as last_at/.test(q) || !/max\(ran_at\) filter \(where ok\)/.test(q) || !/group by job, source/.test(q)) {
+        throw new Error('the staleness query is not the one this fake models: ' + q.slice(0, 140));
+      }
+      const groups = {};
+      for (const r of log) {
+        const g = groups[r.job + '|' + r.source] || (groups[r.job + '|' + r.source] = { job: r.job, source: r.source, last_at: null, last_ok_at: null, runs: 0 });
+        g.runs++;
+        if (!g.last_at || String(r.ran_at) > String(g.last_at)) g.last_at = r.ran_at;
+        if (r.ok && (!g.last_ok_at || String(r.ran_at) > String(g.last_ok_at))) g.last_ok_at = r.ran_at;
+      }
+      return Object.values(groups);
+    }
     if (/job_runs/.test(q)) {
       const runs = tables.job_runs || (tables.job_runs = []);
       if (/^insert into job_runs/i.test(q)) {
@@ -372,4 +397,76 @@ test('a check that cannot run is named, not just counted', async () => {
   assert.equal(out.ok, false, 'a check that could not run is not all clear');
   assert.equal(out.unavailable, 1);
   assert.deepEqual(out.unavailable_checks, ['completed_listing_fee_still_pending'], 'the failing check is named');
+});
+
+/* ---------- T1: staleness computed at read time ---------- */
+const iso = ms => new Date(Date.now() + ms).toISOString();
+const HOUR = 3600e3;
+
+test('a job that never ran is red once the grace period is over', async () => {
+  const db = fake({ job_run_log: [
+    { job: 'reconcile', ran_at: iso(-72 * HOUR), source: 'cron', ok: true, count: 0, error: null }
+  ] });
+  const { jobs } = load(db);
+  const out = await jobs.jobStaleness(db);
+
+  assert.equal(out.available, true);
+  assert.equal(out.jobs.expire.state, 'never');
+  assert.ok(out.stale.includes('expire'), 'a job with no cron run is red: ' + JSON.stringify(out.stale));
+  assert.ok(out.never_ran.includes('expire'));
+});
+
+test('a job twice overdue is red, and one on schedule is not', async () => {
+  const db = fake({ job_run_log: [
+    { job: 'expire', ran_at: iso(-3 * 24 * HOUR), source: 'cron', ok: true, count: 1, error: null },
+    { job: 'reconcile', ran_at: iso(-2 * HOUR), source: 'cron', ok: true, count: 0, error: null },
+    { job: 'reconcile', ran_at: iso(-60 * 24 * HOUR), source: 'cron', ok: true, count: 0, error: null }
+  ] });
+  const { jobs } = load(db);
+  const out = await jobs.jobStaleness(db);
+
+  assert.equal(out.jobs.expire.state, 'overdue');
+  assert.ok(out.jobs.expire.overdue_ms > 0);
+  assert.equal(out.jobs.reconcile.state, 'ok');
+  assert.ok(!out.stale.includes('reconcile'));
+});
+
+test('the grace period covers a first day and cannot hide a dead job afterwards', async () => {
+  // The first row in the log is an hour old: the system is new, so "never run" is not yet an alarm.
+  const young = fake({ job_run_log: [{ job: 'alert', ran_at: iso(-HOUR), source: 'cron', ok: true, count: 0, error: null }] });
+  const first = await load(young).jobs.jobStaleness(young);
+  assert.equal(first.jobs.expire.state, 'grace');
+  assert.ok(!first.stale.includes('expire'), 'day one is not a false alarm');
+  assert.ok(first.grace.includes('expire'), 'but it is reported as grace, not as ok');
+
+  // Three days later, with nothing else in the log, the same absence is red: the grace period expired with the clock,
+  // not with the job running.
+  const later = await load(young).jobs.jobStaleness(young, { now: Date.now() + 72 * HOUR });
+  assert.equal(later.jobs.expire.state, 'never');
+  assert.ok(later.stale.includes('expire'));
+});
+
+test('an opportunistic run does not reset a dead cron', async () => {
+  // This is the bug the append-only log exists for: runLazy fires on a page load and used to overwrite the one
+  // heartbeat row, so a cron that had not run for days looked alive because someone opened the app.
+  const db = fake({ job_run_log: [
+    { job: 'expire', ran_at: iso(-4 * 24 * HOUR), source: 'cron', ok: true, count: 2, error: null },
+    { job: 'expire', ran_at: iso(-60e3), source: 'lazy', ok: true, count: 0, error: null }
+  ] });
+  const { jobs } = load(db);
+  const out = await jobs.jobStaleness(db);
+
+  assert.equal(out.jobs.expire.state, 'overdue', 'the lazy run is not evidence that the cron is alive');
+  assert.ok(out.stale.includes('expire'));
+});
+
+test('a job whose cron runs have all failed is red, not merely quiet', async () => {
+  const db = fake({ job_run_log: [
+    { job: 'reconcile', ran_at: iso(-2 * HOUR), source: 'cron', ok: false, count: 0, error: 'the database is not answering' }
+  ] });
+  const { jobs } = load(db);
+  const out = await jobs.jobStaleness(db);
+
+  assert.equal(out.jobs.reconcile.state, 'failed');
+  assert.ok(out.stale.includes('reconcile'));
 });

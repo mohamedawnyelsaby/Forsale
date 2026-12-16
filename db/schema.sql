@@ -464,3 +464,18 @@ begin
     raise notice 'dropped the table-level unique constraint % on reservations(listing_id, buyer_uid)', c.conname;
   end loop;
 end $$;
+
+-- T1: every job run, append-only. A single row per job (job_runs, P0-3) could not answer "has the cron run today?",
+-- because an opportunistic run from a page load overwrote the same row and made a dead cron look alive. Staleness is
+-- computed from THIS table at read time: the last clean run with source 'cron', against the job's expected schedule.
+-- Append-only, additive, and pruned by nothing yet - the rows are tiny and a year of daily runs is four rows a day.
+create table if not exists job_run_log (
+  id      bigserial primary key,
+  job     text not null,
+  ran_at  timestamptz not null default now(),
+  source  text not null check (source in ('cron', 'lazy')),
+  ok      boolean not null,
+  count   int,
+  error   text
+);
+create index if not exists job_run_log_job_source_ran_at on job_run_log (job, source, ran_at desc);

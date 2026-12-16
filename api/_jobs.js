@@ -5,6 +5,7 @@
 // a request is doing the same thing.
 const { enc } = require('./_util');
 const log = require('./_log');
+const { CONFIG } = require('./_beacon_config');
 const { applyEffects, piPayment } = require('./_pay');
 
 const BATCH = 200;
@@ -289,11 +290,18 @@ const STALE_MS = 36 * 3600e3;   // the cron is daily: a day and a half of silenc
 // Never a uid, a key or a txid: an error message is scrubbed the same way a log line is.
 const why = e => log.clean(String((e && e.message) || e || '').slice(0, 300)) || null;
 
-async function recordRun(db, job, { ok = true, count = null, error = null } = {}) {
+async function recordRun(db, job, { ok = true, count = null, error = null, source = 'cron' } = {}) {
   if (!JOBS.includes(String(job))) return { recorded: false, reason: 'unknown job' };
   if (!db || typeof db.raw !== 'function') return { recorded: false, reason: 'no database' };
   const now = new Date().toISOString();
   try {
+    // The append-only log first: this is what staleness is computed from, and it must know WHERE the run came from.
+    // An opportunistic run (a page load) is not evidence that the cron is alive.
+    await db.raw(
+      `insert into job_run_log (job, ran_at, source, ok, count, error) values ($1, $2, $3, $4, $5, $6)`,
+      [String(job), now, source === 'lazy' ? 'lazy' : 'cron', Boolean(ok), count == null ? null : Number(count),
+        ok ? null : (error ? why({ message: error }) : 'failed')]
+    );
     await db.raw(
       `insert into job_runs (job, last_ok_at, last_error, last_error_at, last_count)
        values ($1, $2, $3, $4, $5)
@@ -312,6 +320,52 @@ async function recordRun(db, job, { ok = true, count = null, error = null } = {}
   }
 }
 
+// Staleness, computed at read time from the append-only log and each job's expected schedule. Never from a stored
+// flag: a flag is written by the job that may have died. Only CRON runs count, so an opportunistic run from a page
+// load cannot make a dead cron look alive.
+async function jobStaleness(db, { now = Date.now(), config = CONFIG } = {}) {
+  let rows, first;
+  try {
+    rows = await db.raw(`select job, source, max(ran_at) as last_at,
+                                max(ran_at) filter (where ok) as last_ok_at, count(*)::int as runs
+                           from job_run_log group by job, source`);
+    first = (await db.raw('select min(ran_at) as first_at from job_run_log'))[0];
+  } catch (e) {
+    log.debug('job_run_log_unavailable', { error: why(e) });
+    return { available: false, stale: [], grace: [], never_ran: [], jobs: {} };
+  }
+  const ms = v => (v ? new Date(v).getTime() : null);
+  const firstAt = ms(first && first.first_at);
+  const young = firstAt != null && now - firstAt < config.grace_ms;
+  const jobs = {}, stale = [], grace = [], neverRan = [];
+  for (const name of Object.keys(config.jobs)) {
+    const every = config.jobs[name].every_ms;
+    const cron = (rows || []).filter(r => String(r.job) === name && String(r.source) === 'cron');
+    const lastCronAt = cron.length ? ms(cron.reduce((a, r) => (ms(r.last_at) > ms(a) ? r.last_at : a), cron[0].last_at)) : null;
+    const lastOkAt = cron.length ? ms(cron.reduce((a, r) => (ms(r.last_ok_at) > ms(a) ? r.last_ok_at : a), cron[0].last_ok_at)) : null;
+    const runs = cron.reduce((n, r) => n + Number(r.runs || 0), 0);
+    let state;
+    if (lastCronAt == null) state = young ? 'grace' : 'never';
+    else if (lastOkAt == null) state = 'failed';                      // it ran, and never once cleanly
+    else if (now - lastOkAt > every * config.overdue_factor) state = 'overdue';
+    else state = 'ok';
+    const overdueMs = lastOkAt != null ? now - lastOkAt - every : null;
+    if (state === 'overdue' || state === 'failed' || state === 'never') stale.push(name);
+    if (state === 'grace') grace.push(name);
+    if (state === 'never') neverRan.push(name);
+    jobs[name] = {
+      state,
+      label: config.jobs[name].label,
+      last_cron_at: lastCronAt == null ? null : new Date(lastCronAt).toISOString(),
+      last_clean_at: lastOkAt == null ? null : new Date(lastOkAt).toISOString(),
+      cron_runs: runs,
+      overdue_ms: overdueMs,
+      expected_every_ms: every
+    };
+  }
+  return { available: true, stale, grace, never_ran: neverRan, jobs, checked_at: new Date(now).toISOString() };
+}
+
 // What the health output and the console show: per job, when it last finished, how stale that is, and whether it has
 // ever run at all. `available:false` means the heartbeat table is not there yet - not that the jobs are broken.
 async function jobHealth(db, { now = Date.now(), staleMs = STALE_MS } = {}) {
@@ -322,16 +376,21 @@ async function jobHealth(db, { now = Date.now(), staleMs = STALE_MS } = {}) {
     log.debug('job_runs_unavailable', { what: 'read', error: why(e) });
     return { available: false, stale: [], never_ran: [], jobs: {} };
   }
+  const staleness = await jobStaleness(db, { now });
   const by = new Map((Array.isArray(rows) ? rows : []).map(r => [String(r.job), r]));
   const jobs = {}, stale = [], neverRan = [];
   for (const name of JOBS) {
     const r = by.get(name);
     const lastOk = r && r.last_ok_at ? String(r.last_ok_at) : null;
     const age = lastOk ? now - new Date(lastOk).getTime() : null;
-    const isStale = age == null ? true : age > staleMs;
+    // The stored row is the console's history; the STATE comes from the read-time staleness, so there is one answer to
+    // "is this job healthy" and it is the one computed from cron runs.
+    const state = staleness.jobs[name] ? staleness.jobs[name].state : (age == null ? 'never' : (age > staleMs ? 'overdue' : 'ok'));
+    const isStale = state === 'overdue' || state === 'failed' || state === 'never';
     if (isStale) stale.push(name);
-    if (!r) neverRan.push(name);
+    if (state === 'never') neverRan.push(name);
     jobs[name] = {
+      state,
       last_ok_at: lastOk,
       last_count: r && r.last_count != null ? Number(r.last_count) : null,
       last_error: (r && r.last_error) || null,
@@ -340,7 +399,7 @@ async function jobHealth(db, { now = Date.now(), staleMs = STALE_MS } = {}) {
       never_ran: !r
     };
   }
-  return { available: true, stale, never_ran: neverRan, jobs };
+  return { available: true, stale, never_ran: neverRan, jobs, staleness };
 }
 
 // The daily run: safe to call twice, safe to call while a user is doing the same thing, and never unbounded.
@@ -399,9 +458,10 @@ async function runLazy(db) {
   await recordRun(db, 'expire', {
     ok: !(out && out.ok === false),
     count: (out && out.expired) || 0,
-    error: out && out.ok === false ? 'the reservations could not be read' : null
+    error: out && out.ok === false ? 'the reservations could not be read' : null,
+    source: 'lazy'
   });
   return out;
 }
 
-module.exports = { expireReservations, runLazy, reconcileAll, unappliedSummary, alertUnapplied, alertTelegram, runDaily, checkInvariants, recordRun, jobHealth, JOBS, STALE_MS, BATCH };
+module.exports = { expireReservations, runLazy, reconcileAll, unappliedSummary, alertUnapplied, alertTelegram, runDaily, checkInvariants, recordRun, jobHealth, jobStaleness, JOBS, STALE_MS, BATCH };
