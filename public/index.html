@@ -117,8 +117,7 @@ section{padding:84px 0}
 .in button{flex:none;background:var(--acc);color:var(--accink);font-weight:700;border-radius:14px;padding:0 22px}
 /* modal */
 dialog{border:0;border-radius:28px;width:min(860px,94vw);padding:0;overflow-y:auto;overscroll-behavior:contain;max-height:calc(100dvh - 38px);background:var(--surf);color:var(--ink);margin:auto}
-/* The submit row stays at the bottom of the dialog: with the form scrolling, the one button that finishes the job
-   must not be somewhere above the fold the user has to hunt for. */
+/* the submit row stays at the bottom: the form scrolls, that button must not */
 dialog .btn[data-i],dialog #sGo{position:sticky;bottom:0;z-index:1;box-shadow:0 -10px 20px var(--surf)}
 dialog::backdrop{background:#1d1409b3;backdrop-filter:blur(6px)}
 
@@ -419,7 +418,6 @@ function applyLang(){
  $('chips').innerHTML=[['',T('all')],['villa',T('villa')],['apt',T('apt')],['com',T('com')],['land',T('land')]].map(([k,v])=>`<button class="chip ${cat===k?'on':''}" data-k="${k}">${v}</button>`).join('');
  {const bv=$('bedsF').value||'0';$('bedsF').innerHTML=[0,1,2,3,4].map(n=>`<option value="${n}">${n?n+'+ '+T('beds'):T('bedsAny')}</option>`).join('');$('bedsF').value=bv}
  $('sug').innerHTML=[1,2,3].map(n=>`<button>${T('s_'+n)}</button>`).join('');
- // (the beds filter is rebuilt once, above, with its value preserved; this line used to rebuild it again)
  chat.main=[];$('log').innerHTML=`<div class="m a">${T('hi')}</div>`;
  render();if(window.curPg)showPg(window.curPg);
 }
@@ -490,7 +488,6 @@ function render(){
  const q=$('q').value.trim().toLowerCase(),t=$('t').value||cat,p=+$('p').value,beds=+$('bedsF').value||0;
  let r=L.filter(x=>(!q||(x.t.en+x.t.ar+x.c.en+x.c.ar).toLowerCase().includes(q))&&(!t||x.ty===t)&&(!p||x.p<=p)&&(!beds||x.b>=beds)&&(!onlyFav||isFav(x)));
  if(sortBy==='pa')r=[...r].sort((a,b)=>a.p-b.p);else if(sortBy==='pd')r=[...r].sort((a,b)=>b.p-a.p);else if(sortBy==='ar')r=[...r].sort((a,b)=>b.a-a.a);
- // "Sample listings. Real properties are coming soon." above eleven real listings is a lie the page told itself.
  const fp=$('featp');if(fp)fp.hidden=L.some(x=>x&&x.db);
  $('count').textContent=(r.length+(srv.more?'+':''))+' '+propLabel(r.length);
  const mw=$('morewrap');if(mw){mw.innerHTML=srv.more?`<button class="go" id="more">${T('more')}</button>`:'';if($('more'))$('more').onclick=moreListings}
@@ -528,8 +525,7 @@ $('vMap').onclick=()=>setView('map');
 window.scene=scene;window.FS=L;
 const SAMPLES=L.slice();
 const toast=m=>{const e=$('toast');
- // A modal dialog lives in the top layer, which paints above every z-index, so a toast left in the body is behind
- // it - the "button that does nothing" a new seller hits first. Inside an open dialog the toast is moved into it.
+ // a modal dialog is in the top layer, above every z-index: the toast moves into it
  const d=document.querySelector('dialog[open]');if(d&&!d.contains(e))d.appendChild(e);else if(!d&&e.parentNode!==document.body)document.body.appendChild(e);
  e.textContent=m;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',3000)};
 $('lang').onclick=()=>{lang=lang==='en'?'ar':'en';ST.set('fs-lang',lang);applyLang()};
@@ -760,8 +756,7 @@ function renderDash(){const {role,ls,rs,co}=dashData,el=$('dash').querySelector(
  if(role==='company')renderCompany(el,co,rs);
  else if(role==='buyer')renderBuyer(el,rs);
  else renderSeller(el,ls,rs);
- // The banner goes in after the role renders, never before: each of the three replaces the panel's whole contents, so
- // a suspended seller was told why for one paint and then had the reason wiped by their own dashboard.
+ // after the role render: each of the three replaces the panel's whole contents
  const banner=susBanner();if(banner)el.insertAdjacentHTML('afterbegin',banner)}
 
 /* seller: my listings and their state, who reserved each, and what is waiting on me */
@@ -831,7 +826,7 @@ document.addEventListener('visibilitychange',()=>{const d=$('msgd');if(document.
 const msgSendEl=$('msgSend');
 if(msgSendEl)msgSendEl.onclick=async()=>{
  const i=$('msgIn'),v=((i&&i.value)||'').trim();if(!v||!msgRid||msgSendEl.dataset.busy==='1')return;
- // One send at a time: a double tap posted the same message twice and the other party received it twice.
+ // one send at a time: a double tap posted twice
  msgSendEl.dataset.busy='1';msgSendEl.disabled=true;
  try{if(susBlocked())return;await api('/api/my',{method:'POST',body:{action:'message-send',reservation_id:msgRid,body:v}});i.value='';await renderThread()}catch(err){toast(err.message||T('err'))}
  finally{delete msgSendEl.dataset.busy;msgSendEl.disabled=false}
@@ -952,8 +947,7 @@ $('askSug').onclick=e=>{if(e.target.tagName==='BUTTON')askSend(e.target.textCont
 function susBlocked(){if(me&&me.suspended){toast(T('susBody'));return true}return false}
 function susBanner(){
  if(!me||!me.suspended)return '';
- // CFG stores the address as `contact` (set from c.contact_email at boot); reading contact_email here meant the
- // suspended seller was never shown who to write to.
+ // CFG stores it as `contact`, not contact_email
  const contact=(CFG&&CFG.contact)?`<div class="loc"><bdi dir="ltr">${esc(CFG.contact)}</bdi></div>`:'';
  return `<div class="warn" role="status" style="margin:0 0 14px"><b>${esc(T('susTitle'))}</b><div>${esc(T('susBody'))}</div>${contact?`<small>${esc(T('susContact'))}</small>${contact}`:''}</div>`;
 }
