@@ -157,8 +157,14 @@ const ADM_RENDER={
  // "a + b + c" that meant nothing is gone.
  overview(d){
   const stKey=k=>T('admSt_'+k)||k;
-  const chips=m=>{const e=Object.entries(m||{});return e.length?e.map(([k,v])=>`<span class="chip2">${esc(stKey(k))} ${esc(String(v))}</span>`).join(' '):`<small>0</small>`};
-  const stat=(icon,label,value)=>`<div class="mrow"><div class="av">${icon}</div><div style="flex:1"><b>${esc(label)}</b><small>${esc(String(value))}</small></div></div>`;
+  // A count that could not be read is null on the wire, and it renders as a gap with its own words - never as a zero.
+  const NA=()=>`<small>${esc(T('ovUnreadable'))}</small>`;
+  const chips=m=>{
+   if(m===null||m===undefined)return NA();
+   const e=Object.entries(m||{});
+   return e.length?e.map(([k,v])=>`<span class="chip2">${esc(stKey(k))} ${esc(String(v))}</span>`).join(' '):`<small>0</small>`;
+  };
+  const stat=(icon,label,value)=>`<div class="mrow"><div class="av">${icon}</div><div style="flex:1"><b>${esc(label)}</b><small>${esc(value===null||value===undefined?T('ovUnreadable'):String(value))}</small></div></div>`;
   const t=d.totals||{};
   const dayRows=(d.per_day||[]).slice().reverse().map(x=>`<div class="mrow"><div class="av">📅</div><div style="flex:1"><b>${esc(x.day)}</b><small>${esc(T('ovAccounts'))} ${esc(String(x.accounts))} · ${esc(T('ovListings'))} ${esc(String(x.listings))}</small></div></div>`).join('');
   // When the checks were computed, next to the checks themselves. A number with no time on it is a claim about now.

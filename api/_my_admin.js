@@ -240,14 +240,23 @@ const total = rows => (rows && rows[0] ? Number(rows[0].n) || 0 : 0);
 async function adminOverview(db, user) {
   await requireAdmin(db, user);
   const since = sinceIso();
-  const q = (text, values = [since]) => db.raw(text, values).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return []; });
+  // A read that fails returns null, not []: an empty array is a count of zero, and "the payments table did not answer"
+  // and "there are no payments" are different facts. The old version turned every error into [] and the console printed
+  // eight zeros over a locked table - including a refund the owner owed, which disappeared exactly when the database
+  // was slow.
+  const unreadable = [];
+  const q = (name, text, values = [since]) => db.raw(text, values).catch(e => {
+    unreadable.push(name);
+    log.warn('read_failed', { where: '_my_admin', what: name, error: String((e && e.message) || e).slice(0, 120) });
+    return null;
+  });
   const [accounts, listings, payments, reservations, flagged, owed] = await Promise.all([
-    q(`select created_at::date as day, count(*)::int as n from profiles where created_at >= $1 group by 1 order by 1`),
-    q(`select created_at::date as day, count(*)::int as n from listings where created_at >= $1 group by 1 order by 1`),
-    q(`select status, count(*)::int as n from payments where created_at >= $1 group by 1`),
-    q(`select status, count(*)::int as n from reservations where created_at >= $1 group by 1`),
-    q(`select count(*)::int as n from listings where status = 'flagged'`, []),
-    q(`select count(*)::int as n from payments where status in ('unapplied','refund_due')`, [])
+    q('accounts', `select created_at::date as day, count(*)::int as n from profiles where created_at >= $1 group by 1 order by 1`),
+    q('listings', `select created_at::date as day, count(*)::int as n from listings where created_at >= $1 group by 1 order by 1`),
+    q('payments', `select status, count(*)::int as n from payments where created_at >= $1 group by 1`),
+    q('reservations', `select status, count(*)::int as n from reservations where created_at >= $1 group by 1`),
+    q('flagged', `select count(*)::int as n from listings where status = 'flagged'`, []),
+    q('refunds_due', `select count(*)::int as n from payments where status in ('unapplied','refund_due')`, [])
   ]);
   // The same six invariants the health output reports, so the owner sees a broken money state where he works.
   const invariants = await require('./_jobs').checkInvariants(db).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return null; });
@@ -262,24 +271,36 @@ async function adminOverview(db, user) {
   const jobs = await require('./_jobs').jobHealth(db).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return null; });
   const newAccounts = byDay(accounts), newListings = byDay(listings);
   const days = [...new Set([...Object.keys(newAccounts), ...Object.keys(newListings)])].sort();
-  const paymentsByStatus = byStatus(payments), reservationsByStatus = byStatus(reservations);
+  // null, not {} and not 0: the console has to be able to say it could not read this, and a zero is a claim.
+  const paymentsByStatus = payments ? byStatus(payments) : null;
+  const reservationsByStatus = reservations ? byStatus(reservations) : null;
   return {
     days: OVERVIEW_DAYS,
     new_accounts: newAccounts,
     new_listings: newListings,
     payments_by_status: paymentsByStatus,
     reservations_by_status: reservationsByStatus,
-    flagged_open: total(flagged),
-    refunds_due: total(owed),
-    invariants: invariants ? { ok: invariants.ok, total: invariants.total, checks: invariants.checks } : null,
+    flagged_open: flagged ? total(flagged) : null,
+    refunds_due: owed ? total(owed) : null,
+    // Every count above that could not be read, by name. The console renders "could not be read" for each, instead of
+    // a zero that looks like an answer.
+    unreadable,
+    // The invariants with the two fields that make them honest: how many checks could not run, and which. The route used
+    // to send ok/total/checks only, so the renderer's "could not run" rows could never appear and five checks that never
+    // executed read as five passing zeros.
+    invariants: invariants ? {
+      ok: invariants.ok, total: invariants.total, checks: invariants.checks,
+      unavailable: invariants.unavailable, unavailable_checks: invariants.unavailable_checks,
+      checked_at: invariants.checked_at
+    } : null,
     jobs: jobs || null,
     schema: schema || null,
     incidents: incidents ? { ...incidents, last_beacon_at: lastBeacon } : null,
     totals: {
-      accounts: Object.values(newAccounts).reduce((a, b) => a + b, 0),
-      listings: Object.values(newListings).reduce((a, b) => a + b, 0),
-      payments: Object.values(paymentsByStatus).reduce((a, b) => a + b, 0),
-      reservations: Object.values(reservationsByStatus).reduce((a, b) => a + b, 0)
+      accounts: accounts ? Object.values(newAccounts).reduce((a, b) => a + b, 0) : null,
+      listings: listings ? Object.values(newListings).reduce((a, b) => a + b, 0) : null,
+      payments: paymentsByStatus ? Object.values(paymentsByStatus).reduce((a, b) => a + b, 0) : null,
+      reservations: reservationsByStatus ? Object.values(reservationsByStatus).reduce((a, b) => a + b, 0) : null
     },
     per_day: days.map(day => ({ day, accounts: newAccounts[day] || 0, listings: newListings[day] || 0 }))
   };

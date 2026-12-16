@@ -634,3 +634,36 @@ test('the overview carries the open incidents, and an empty table is not an erro
   assert.ok(r.body.incidents && Array.isArray(r.body.incidents.items), 'the list is reported');
   assert.equal(typeof r.body.incidents.truncated, 'boolean');
 });
+
+test('D1: the invariants payload carries which checks could not run, so the console cannot show a zero for them', async () => {
+  // The route used to send ok/total/checks only. The renderer already read unavailable_checks, so five money checks
+  // that never executed appeared as five passing zeros. Contract, from the real handler.
+  const db = withFlagged();
+  const api = routes(db);
+  const r = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-overview' } });
+  assert.equal(r.c, 200);
+  const inv = r.body.invariants;
+  assert.ok(inv, 'the invariants block is present');
+  assert.ok('unavailable' in inv, 'the count of checks that could not run');
+  assert.ok(Array.isArray(inv.unavailable_checks), 'and which ones');
+  assert.equal(typeof inv.checked_at, 'string');
+});
+
+test('D2: a count that could not be read is null, not zero, and it is named', async () => {
+  // The payments read fails: the console must be able to say so instead of printing a zero - including a refund the
+  // owner owes, which used to vanish exactly when the database was slow.
+  const db = withFlagged();
+  const inner = db.raw;
+  db.raw = async (sql, p) => {
+    if (/from payments/.test(String(sql))) throw new Error('canceling statement due to lock timeout');
+    return inner(sql, p);
+  };
+  const api = routes(db);
+  const r = await call(api, { method: 'GET', uid: ADMIN, query: { what: 'admin-overview' } });
+  assert.equal(r.c, 200);
+  assert.equal(r.body.payments_by_status, null, 'not {}: an empty object reads as zero payments');
+  assert.equal(r.body.refunds_due, null, 'and a refund that could not be counted is not zero refunds');
+  assert.equal(r.body.totals.payments, null);
+  assert.ok(r.body.unreadable.includes('payments'), r.body.unreadable.join(','));
+  assert.ok(r.body.unreadable.includes('refunds_due'));
+});
