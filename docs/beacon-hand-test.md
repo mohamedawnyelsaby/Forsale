@@ -32,6 +32,14 @@ Sign in with your own account.
 - **كهرماني** «تعذّرت قراءة الفحوص» إذا فشلت القراءة.
 - **أحمر** «الحالة غير مؤكدة» إذا فشل فحص.
 
+**إن كان الشريط أحمر أو كهرمانيًا، فهذه هي الإجابة وليست مشكلة في هاتفك: أرسل لي لقطة شاشة فورًا.**
+**If the bar is red or amber, that is the answer, not a problem with your phone: send me a screenshot straight away.**
+لا تحاول إصلاحه بنفسك، ولا تعتبره خطأً عابرًا: الشريط الأحمر يعني أن فحصًا فشل أو أن البيكون لم يستطع قراءته، وكلاهما
+شيء أريد رؤيته قبل أن يمرّ يوم.
+
+Do not try to fix it yourself and do not treat it as a glitch: a red bar means a check failed or the beacon could not
+read it, and both are things I want to see before a day passes.
+
 **إن لم يظهر الشريط أصلًا بعد تسجيل الدخول، أبلغني فورًا**: هذا يعني أن فحص الملكية رفضك.
 **If the bar does not appear at all after signing in, tell me immediately**: the owner check refused you.
 

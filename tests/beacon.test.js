@@ -291,6 +291,7 @@ test('N1: the owner read throws - 503 with db:fail and the other two unknown, an
   assert.equal(r.c, 503, 'we could not ask, so this is not the non-owner 404: ' + JSON.stringify(r.body));
   assert.equal(r.body.ok, false);
   assert.equal(r.body.checks.db, 'fail', 'the check that could not be answered is the one that failed');
+  assert.equal(r.body.owner_reason, 'unreadable', 'and the answer says the read itself failed');
   assert.equal(r.body.checks.jobs, 'unknown', 'we never asked the jobs');
   assert.equal(r.body.checks.invariants, 'unknown', 'and never asked the invariants');
   assert.equal(r.body.nonce, 'n-1', 'the nonce is still echoed, so the page can judge the answer');
@@ -303,14 +304,44 @@ test('N1: the owner read throws - 503 with db:fail and the other two unknown, an
   assert.equal(doc.el.attrs['data-state'], 'red', 'and it is red');
 });
 
-test('N1: a valid session whose profile row is missing - 503 with db:fail, not the non-owner 404', async () => {
+test('D4: a valid session whose profile row is gone - 503 with db:unknown, not a claimed database failure', async () => {
+  // The database answered: the query ran and found no row. Answering db 'fail' there was a diagnosis this code never
+  // established - the verifier's own select 1 on the same pool answered. The bar is red either way; what changes is
+  // that the answer now says which of the two reasons it is.
   const health = load(fake({ profiles: [] }));
   const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
 
   assert.equal(r.c, 503, 'the read answered but the row it should have found is gone: ' + JSON.stringify(r.body));
-  assert.equal(r.body.checks.db, 'fail');
+  assert.equal(r.body.checks.db, 'unknown', 'the database is not being blamed for a missing row: ' + JSON.stringify(r.body.checks));
   assert.equal(r.body.checks.jobs, 'unknown');
   assert.equal(r.body.checks.invariants, 'unknown');
+  assert.equal(r.body.owner_reason, 'no-profile', 'and the answer says which reason it is');
+
+  // The deleted-account case lands here too: a session whose profile row no longer exists. Same red bar, same reason.
+  const gone = await get(load(fake({ profiles: [] })), { beacon: '1', nonce: 'n-2' }, { authorization: token() });
+  assert.equal(gone.c, 503);
+  assert.equal(gone.body.owner_reason, 'no-profile');
+
+  // Red, not blank: the page shows the bar for this case as well.
+  const doc = stubDoc();
+  await beacon.run({ doc, win: {}, token: 't', nonce: 'n-1', fetch: async () => ({ status: r.c, json: async () => r.body }) });
+  assert.equal(doc.el.attrs.hidden, undefined);
+  assert.equal(doc.el.attrs['data-state'], 'red');
+});
+
+test('D3: a company member is not the owner - 404, the same closed door', async () => {
+  // A company is a profile with account_role 'company' and role 'user': a different role value on the same gate, and
+  // the hand test claims this case is covered, so it is covered here by name rather than by code path.
+  const health = load(fake({ profiles: [{ pi_uid: 'u-owner', username: 'owner', role: 'user', account_role: 'company' }] }));
+  const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
+  assert.equal(r.c, 404, JSON.stringify(r.body));
+  assert.deepEqual(r.body, { error: 'not found' });
+});
+
+test('D3: a seller is not the owner either - 404', async () => {
+  const health = load(fake({ profiles: [{ pi_uid: 'u-owner', username: 'owner', role: 'user', account_role: 'seller' }] }));
+  const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
+  assert.equal(r.c, 404, JSON.stringify(r.body));
 });
 
 test('N1: the owner read succeeds and the role is not admin - 404, unchanged', async () => {

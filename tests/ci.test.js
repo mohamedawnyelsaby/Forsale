@@ -109,6 +109,8 @@ test('H6: every hand-test step is one a person can perform and pass or fail on a
   assert.match(md, /second Pi account/, 'the signed-in non-owner case is a step, not an assumption');
   assert.match(md, /signed-in\s+non-owner|حساب مسجّل الدخول ليس المالك/, 'and it says what that account must see');
   assert.match(md, /time \*\*moved\*\*/i, 'the refresh step proves something: the recorded time must advance');
+  assert.match(md, /send me a screenshot straight away/i, 'D2: a red or amber bar tells him what to do, not only what it means');
+  assert.match(md, /أرسل لي لقطة شاشة/, 'and says it in Arabic too');
   assert.match(md, /Do not create an incident by hand/, 'the acknowledge step says what to do when there is no incident');
   assert.match(md, /لا تُنشئ بلاغًا بيدك/, 'and says it in Arabic too');
 

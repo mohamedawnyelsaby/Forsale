@@ -60,13 +60,17 @@ module.exports = async (req, res) => {
     // before the owner gate, and the bar goes red. A red bar for a buyer during an outage is harmless: the site is
     // visibly broken at that moment.
     let isOwner = false;
-    let ownerUnknown = false;
+    // Two different reasons produce the same red bar, and the answer says which one it is. 'unreadable' means the read
+    // itself failed - the database did not answer - so db 'fail' is a fact this code established. 'no-profile' means
+    // the read answered and the row is not there: the database is up, and blaming it would be a diagnosis nothing here
+    // checked. The bar is red in both cases; only the cause differs.
+    let ownerUnknown = null;
     try {
       const rows = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${encodeURIComponent(me.uid)}&select=role` });
-      if (!Array.isArray(rows) || rows.length === 0) ownerUnknown = true;
+      if (!Array.isArray(rows) || rows.length === 0) ownerUnknown = 'no-profile';
       else isOwner = rows[0].role === 'admin';
     } catch (e) {
-      ownerUnknown = true;
+      ownerUnknown = 'unreadable';
       log.warn('beacon', { check: 'owner', error: String((e && e.message) || e).slice(0, 120) });
     }
     if (ownerUnknown) {
@@ -74,7 +78,8 @@ module.exports = async (req, res) => {
         ok: false,
         schema_version: require('./_beacon_config').CONFIG.schema_version,
         nonce,
-        checks: { db: 'fail', jobs: 'unknown', invariants: 'unknown' },
+        owner_reason: ownerUnknown,
+        checks: { db: ownerUnknown === 'unreadable' ? 'fail' : 'unknown', jobs: 'unknown', invariants: 'unknown' },
         jobs_reason: null,
         checked_at: new Date().toISOString(),
         incidents: null
