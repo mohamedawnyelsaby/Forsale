@@ -156,7 +156,12 @@ function objectKey(path) {
 
 function publicUrl(path) {
   const c = storage();
-  return `${c.endpoint}/${c.bucket}/${objectKey(path)}`;
+  // The empty path means the bucket root, the prefix every object lives under. objectKey refuses it, and three callers
+  // caught that refusal and degraded silently: og:image was never set, the duplicate-photo flag was never raised, and
+  // account deletion left every photo in the bucket. The root is answered here; real keys keep objectKey's guarantees.
+  const root = String(path == null ? '' : path).replace(/^\/+/, '');
+  if (!root) return `${c.endpoint}/${c.bucket}/`;
+  return `${c.endpoint}/${c.bucket}/${objectKey(root)}`;
 }
 
 async function upload(path, buf, type) {

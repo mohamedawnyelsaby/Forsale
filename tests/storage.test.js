@@ -89,3 +89,19 @@ test('signing is stable for the same request and changes with the body or the ti
   const later = signRequest({ ...base, body: Buffer.from('one'), now: new Date('2026-12-13T23:00:06.123Z') });
   assert.notEqual(one.signature, later.signature);
 });
+
+test('the bucket root is a URL, so the three callers that asked for it get an answer', () => {
+  // publicUrl('') means "the prefix every object lives under": og:image, the duplicate-photo flag and account deletion's
+  // photo sweep all ask for it. objectKey refused an empty key, each caller caught the refusal, and each degraded in
+  // silence - no og:image ever, needs_review never set, photos left in the bucket after a deletion that reported
+  // success. The root is answered here; a real key still goes through objectKey.
+  const db = withStorage();
+  assert.equal(db.publicUrl(''), 'https://br-example-abc.neon.tech/listing-photos/');
+  assert.equal(db.publicUrl(null), 'https://br-example-abc.neon.tech/listing-photos/');
+  assert.equal(db.publicUrl('/'), 'https://br-example-abc.neon.tech/listing-photos/');
+  assert.equal(db.publicUrl('u1/a.jpg'), 'https://br-example-abc.neon.tech/listing-photos/u1/a.jpg');
+  assert.equal(db.publicUrl('/u1/a.jpg'), 'https://br-example-abc.neon.tech/listing-photos/u1/a.jpg');
+  // and a real key keeps its guarantees
+  assert.throws(() => db.publicUrl('u1/../secret'), /invalid object path/);
+  assert.throws(() => db.publicUrl('u1/a b.jpg'), /invalid object path/);
+});

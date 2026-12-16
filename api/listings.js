@@ -175,7 +175,9 @@ module.exports = wrap(async (req, res) => {
     // db.raw. A reserved home is still worth seeing (it carries a badge), and ?available=1 narrows the list.
     const page = await require('./_search').search(req.query || {});
     res.setHeader('Cache-Control', 'public, s-maxage=20, stale-while-revalidate=60');
-    return res.json({ listings: page.listings.map(pub), next: page.next });
+    // map passes (row, index, array): `map(pub)` handed every row's index to pub's `precise` argument, so row 0 was
+    // rounded for the public and every row after it went out with the seller's exact door, on a cached public endpoint.
+    return res.json({ listings: page.listings.map(r => pub(r)), next: page.next });
   }
 
   const user = await requireUser(req);

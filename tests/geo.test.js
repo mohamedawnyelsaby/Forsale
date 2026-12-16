@@ -236,3 +236,13 @@ test('a detail map that cannot load says so instead of leaving an empty box', ()
   // stylesheet is injected after ours, so a one-class rule lost to its grey #ddd and the sentence sat on it.
   assert.match(src, /\.geomap\.geomapfail\{[^}]*background:var\(--surf\)[^}]*color:var\(--ink\)/, 'the notice uses the theme surface and text tokens, and outranks leaflet.css');
 });
+
+test('every row of a public list is rounded, not just the first', () => {
+  // map passes (row, index, array), so `map(pub)` fed each row's index into pub's `precise` argument: row 0 was rounded
+  // for the visitor and every row after it was served with the seller's exact door, on a public endpoint cached for 20s.
+  // The handler is driven over three rows in the reviewer's harness; this is the guard that keeps the call shape from
+  // coming back, because the shape is the whole defect.
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'api', 'listings.js'), 'utf8');
+  assert.doesNotMatch(src, /listings\.map\(pub\)/, 'pub is never handed to map directly');
+  assert.match(src, /listings\.map\(r => pub\(r\)\)/, 'each row is rounded for the visitor');
+});
