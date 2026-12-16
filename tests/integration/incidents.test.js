@@ -36,7 +36,11 @@ test('acknowledging never resolves: the incident is still wrong', { skip: h.SKIP
     assert.equal(acked.resolved_at, null, 'acknowledging does not set resolved_at');
 
     const open = await incidents.openIncidents(db);
-    assert.equal(open.length, 1, 'it is still on the list of things that are wrong');
+    // The list is {items, truncated}, not a bare array: a list cut at the limit with no word about it reads as
+    // "that is all of them". This shape is asserted here because a real database is where a wrong shape is invisible.
+    assert.ok(Array.isArray(open.items), 'openIncidents answers {items, truncated}');
+    assert.equal(typeof open.truncated, 'boolean');
+    assert.equal(open.items.length, 1, 'it is still on the list of things that are wrong');
 
     // and a repeat while acknowledged does not quietly resolve it either
     const again = await incidents.raise(db, { kind: 'job_overdue', subject: 'expire' });
@@ -53,7 +57,7 @@ test('only a passing check resolves, and a resolved incident reopens after the r
     assert.equal(resolved.state, 'resolved');
     assert.ok(resolved.resolved_at);
     assert.ok(resolved.rearm_after, 'a re-arm time is set when it resolves');
-    assert.equal((await incidents.openIncidents(db)).length, 0, 'a resolved incident is not on the list');
+    assert.equal((await incidents.openIncidents(db)).items.length, 0, 'a resolved incident is not on the list');
 
     // Before the re-arm window: a repeat bumps the count but stays resolved, so a flapping check does not flicker.
     const soon = new Date(Date.now() + 60e3).toISOString();
@@ -76,7 +80,20 @@ test('two different subjects are two incidents, and the same kind can be open tw
     await incidents.raise(db, { kind: 'job_overdue', subject: 'expire' });
     await incidents.raise(db, { kind: 'job_overdue', subject: 'reconcile' });
     const open = await incidents.openIncidents(db);
-    assert.equal(open.length, 2);
-    assert.deepEqual(open.map(i => i.subject).sort(), ['expire', 'reconcile']);
+    assert.equal(open.items.length, 2);
+    assert.deepEqual(open.items.map(i => i.subject).sort(), ['expire', 'reconcile']);
+  } finally { await c.end(); }
+});
+
+test('the truncation flag is real: eleven open incidents, a limit of ten, and the list says it is cut', { skip: h.SKIP }, async () => {
+  const { c, db, incidents } = await fresh();
+  try {
+    for (let i = 0; i < 11; i++) await incidents.raise(db, { kind: 'job_overdue', subject: 'job-' + i });
+    const cut = await incidents.openIncidents(db, { limit: 10 });
+    assert.equal(cut.items.length, 10);
+    assert.equal(cut.truncated, true, 'a list cut at the limit says so');
+    const full = await incidents.openIncidents(db, { limit: 50 });
+    assert.equal(full.items.length, 11);
+    assert.equal(full.truncated, false);
   } finally { await c.end(); }
 });
