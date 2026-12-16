@@ -123,6 +123,13 @@ Two things worth knowing before you debug one:
   wrapper exists because the first three CI failures were undiagnosable from a log that only said "database rejected
   the request".
 
+**Drills and destructive tests are CI-only.** A drill - anything that drops a constraint, empties a table, or
+exercises a failure path against real data - runs against the `postgres:16` service container that CI builds from
+`db/schema.sql` and throws away. It never runs against a Vercel preview, a Neon branch, or any shared database,
+whatever that environment happens to point at. That is what makes the isolation provable: the drill's database exists
+only for the length of the job. A drill against a shared database is forbidden even when it looks harmless, and a
+statement that must run on production is the owner's to run, not a drill.
+
 For a local database, `pip install pgserver` gives a PostgreSQL 16 binary with no contrib: the schema's
 `create extension pgcrypto` and `pg_trgm` statements fail, so a local run needs those two lines (and the two
 `gin_trgm_ops` indexes) removed from a **temporary copy** of `db/schema.sql`, restored afterwards. Point the tests at
