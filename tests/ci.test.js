@@ -123,6 +123,8 @@ test('H6: every hand-test step is one a person can perform and pass or fail on a
   assert.match(step2, /لا يعمل في متصفح\s+عادي/, 'and says it in Arabic too');
   assert.match(md, /send me a screenshot straight away/i, 'D2: a red or amber bar tells him what to do, not only what it means');
   assert.match(md, /أرسل لي لقطة شاشة/, 'and says it in Arabic too');
+  assert.match(md, /stays pinned to the top of the screen/i, 'the hand test says the bar must survive a scroll');
+  assert.match(md, /الشريط يبقى ملتصقًا/, 'and says it in Arabic');
   assert.match(md, /Do not create an incident by hand/, 'the acknowledge step says what to do when there is no incident');
   assert.match(md, /لا تُنشئ بلاغًا بيدك/, 'and says it in Arabic too');
 

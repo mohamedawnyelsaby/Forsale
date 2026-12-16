@@ -49,6 +49,12 @@ not a problem with your account.
 Do not try to fix it yourself and do not treat it as a glitch: a red bar means a check failed or the beacon could not
 read it, and both are things I want to see before a day passes.
 
+**مرّر الصفحة للأسفل.** الشريط يبقى ملتصقًا بأعلى الشاشة أينما كنت، وفوق لوحة المالك أيضًا: إن اختفى عند التمرير
+فهذه مشكلة، أبلغني.
+
+**Scroll the page down.** The bar stays pinned to the top of the screen wherever you are, above the owner console as
+well: if it disappears when you scroll, that is a fault - tell me.
+
 **إن لم يظهر الشريط أصلًا بعد تسجيل الدخول، أبلغني فورًا**: هذا يعني أن فحص الملكية رفضك.
 **If the bar does not appear at all after signing in, tell me immediately**: the owner check refused you.
 

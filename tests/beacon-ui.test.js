@@ -128,6 +128,28 @@ test('H1: a 500 still reveals and paints red - concealment is only for answers t
   assert.equal(doc.el.attrs['data-state'], 'red');
 });
 
+test('the bar sticks above the app\'s own screens, so it cannot scroll away or hide behind them', () => {
+  // The owner was in the owner console - #adm, z-index 81, fixed and full-screen - where a static bar at the top of the
+  // body is behind the overlay and therefore invisible. A health indicator that scrolls away or hides under a screen is
+  // not an indicator.
+  const css = read('beacon.css');
+  assert.match(css, /#beacon \{[^}]*position:\s*sticky/, 'the bar is sticky');
+  assert.match(css, /#beacon \{[^}]*top:\s*0/, 'pinned to the top');
+  const barZ = Number((/#beacon \{[^}]*z-index:\s*(\d+)/.exec(css) || [])[1]);
+  const html = read('index.html');
+  const overlayZ = ['#dash', '#pg', '#adm'].map(sel => {
+    const m = new RegExp(sel + '\\{[^}]*z-index:(\\d+)').exec(html);
+    assert.ok(m, sel + ' still declares a z-index, so the comparison is real');
+    return Number(m[1]);
+  });
+  const lbZ = Number((/#lb\{position:fixed;inset:0;z-index:(\d+)/.exec(html) || [])[1]);
+  assert.ok(barZ > Math.max(...overlayZ), 'the bar is above every full-screen overlay: ' + barZ + ' vs ' + overlayZ.join(','));
+  assert.ok(barZ < lbZ, 'and below the photo lightbox, which is a modal the owner opened: ' + barZ + ' < ' + lbZ);
+  // and it costs nothing when hidden: the overlays are padded by its height, which is 0 unless the bar is shown
+  assert.match(css, /--beacon-h:\s*0px/, 'the height variable starts at zero');
+  assert.match(css, /#dash, #adm, #pg \{ padding-block-start: var\(--beacon-h/, 'the overlays make room for it');
+});
+
 test('a page with no bar is not armed at all', () => {
   const doc = { getElementById: () => null, documentElement: { lang: 'en' }, addEventListener() {} };
   assert.equal(beacon.start({}, doc), false, 'start() reports that there is nothing to arm');
@@ -252,4 +274,23 @@ test('the owner sees the bar, in the same states', async () => {
   await wait(500);
   assert.equal(w.document.getElementById('beacon').hasAttribute('hidden'), false, 'revealed once the server answers as the owner');
   assert.equal(w.document.getElementById('beacon').getAttribute('data-state'), 'green');
+});
+
+test('revealing the bar publishes its height, and concealing it clears that height', async () => {
+  // The overlays are padded by --beacon-h: a revealed bar must not cover the console's own header, and a hidden one
+  // must not leave a gap behind it.
+  const vars = {};
+  const doc = {
+    el: { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; }, offsetHeight: 34, querySelector() { return { textContent: '' }; } },
+    getElementById: () => doc.el,
+    documentElement: { lang: 'en', style: { setProperty(k, v) { vars[k] = v; } } },
+    addEventListener() {}
+  };
+  const answer = { status: 200, json: async () => ({ ok: true, schema_version: 1, nonce: 'fixed', checks: { db: 'ok', jobs: 'ok', invariants: 'ok' } }) };
+  await beacon.run({ doc, win: {}, token: 't', nonce: 'fixed', fetch: async () => answer });
+  assert.equal(vars['--beacon-h'], '34px', 'the revealed height is published: ' + JSON.stringify(vars));
+
+  const notOwner = { status: 404, json: async () => ({ error: 'not found' }) };
+  await beacon.run({ doc, win: {}, token: 't', nonce: 'fixed', fetch: async () => notOwner });
+  assert.equal(vars['--beacon-h'], '0px', 'and concealing it takes the height away: ' + JSON.stringify(vars));
 });

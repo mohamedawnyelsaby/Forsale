@@ -75,14 +75,23 @@
 
   // The bar is the owner's, and it starts hidden. It is revealed only when the server answers as the owner, and hidden
   // again on a 404 - so a buyer's page never shows it, not even for the length of a round trip.
+  // The overlays (#dash, #pg, #adm) are padded by this, so a visible bar covers nothing and a hidden one costs nothing.
+  function heightVar(doc, px) {
+    try {
+      var root = doc && doc.documentElement;
+      if (root && root.style && root.style.setProperty) root.style.setProperty('--beacon-h', px + 'px');
+    } catch (e) { /* a page that cannot take the variable simply has no padding */ }
+  }
   function reveal(doc) {
     var el = doc && doc.getElementById ? doc.getElementById('beacon') : null;
     if (el && el.removeAttribute) el.removeAttribute('hidden');
+    heightVar(doc, (el && el.offsetHeight) || 0);
     return el;
   }
   function conceal(doc) {
     var el = doc && doc.getElementById ? doc.getElementById('beacon') : null;
     if (el && el.setAttribute) el.setAttribute('hidden', '');
+    heightVar(doc, 0);
     return el;
   }
 

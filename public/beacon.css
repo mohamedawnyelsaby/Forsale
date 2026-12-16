@@ -1,7 +1,18 @@
 /* The owner's beacon bar. Default red, and it stays red until a beacon says otherwise.
    Logical properties only (inline-start/inline-end), so RTL needs no separate rule; light and dark from the OS
    preference; readable at 380px. Nothing here carries the safety claim - the default-red markup does. */
+/* The bar is an indicator, so it cannot scroll away and it cannot hide behind the app's own screens: the dashboard
+   (#dash) sits at z-index 79, a page (#pg) at 80 and the owner console (#adm) at 81, all fixed and full-screen. The bar
+   goes above them and below the photo lightbox (#lb, 120) and the skip link (300). The overlays are padded by the bar's
+   own height so it covers nothing: --beacon-h is written by beacon.js when the bar is revealed and reset to 0 when it is
+   concealed, which is why the padding disappears with it. */
+:root { --beacon-h: 0px; }
+#dash, #adm, #pg { padding-block-start: var(--beacon-h, 0px); }
+
 #beacon {
+  position: sticky;
+  top: 0;
+  z-index: 90;
   display: flex;
   align-items: center;
   gap: .5rem;
