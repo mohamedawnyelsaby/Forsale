@@ -187,3 +187,32 @@ test('T6: an incidents table that cannot be written does not fail the daily scan
     assert.equal(still.status, 'completed', 'the money is untouched by a record that could not be written');
   } finally { await c.end(); }
 });
+
+test('one payment that backs two live reservations is counted directly, not by accident', { skip: h.SKIP }, async () => {
+  const { c, db, jobs } = await fresh();
+  try {
+    await h.profile(db, 'buyer-11a');
+    await h.profile(db, 'seller-11a', { account_role: 'seller' });
+    const pay = 't11-pay-0001';
+    await c.query(`insert into payments (pi_payment_id, uid, amount, status, kind, created_at)
+                   values ($1, 'buyer-11a', 5, 'completed', 'reservation', now())`, [pay]);
+    const l1 = h.UUID(1101), l2 = h.UUID(1102);
+    await h.listing(db, l1, 'seller-11a', 'reserved');
+    await h.listing(db, l2, 'seller-11a', 'reserved');
+    const insert = (listing) => c.query(`insert into reservations (listing_id, buyer_uid, payment_id, status, expires_at)
+                                          values ($1, 'buyer-11a', $2, 'paid', now() + interval '1 day')`, [listing, pay]);
+    await insert(l1);
+    const one = await jobs.checkInvariants(db);
+    assert.equal(one.checks.payment_backing_more_than_one_live_reservation.count, 0, 'one home, one payment: nothing to report');
+    // A second live reservation on the same payment, on a second listing. Every other check accepts this pair: the
+    // payment is completed, both listings are reserved, both reservations have a payment. Only this count sees it.
+    // The unique index stops it being created here, so it is dropped first: the rows this check exists for are the
+    // ones a database predating the index can already hold.
+    await c.query('drop index if exists reservations_one_payment');
+    await insert(l2);
+    const two = await jobs.checkInvariants(db);
+    assert.equal(two.checks.payment_backing_more_than_one_live_reservation.count, 1,
+      'the double is named: ' + JSON.stringify(two.checks.payment_backing_more_than_one_live_reservation));
+    assert.equal(two.ok, false, 'and the run is not green');
+  } finally { await c.end(); }
+});

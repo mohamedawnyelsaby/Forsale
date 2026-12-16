@@ -11,7 +11,11 @@ const wrap = fn => async (req, res) => {
   } catch (e) {
     const status = e.status && e.status < 600 ? e.status : 500;
     if (status >= 500) log.capture(e, { requestId, route: log.route(req) });
-    if (!res.headersSent) res.status(status).json({ error: status >= 500 ? 'server error' : e.message });
+    // A 5xx raised through httpErr is a sentence written for a person ("could not check what this account still
+    // holds, so nothing was deleted"). Replacing it with "server error" told them nothing while the real cause sat in
+    // the log. Only an error the app did not raise on purpose keeps the generic text.
+    const deliberate = Boolean(e.status) && status >= 500;
+    if (!res.headersSent) res.status(status).json({ error: status >= 500 && !deliberate ? 'server error' : e.message });
     return log.request({ requestId, req, res, status, ms: Date.now() - started, err: status >= 500 || /^\/api\/pi\//.test(req.url || '') ? e : null });
   }
   return log.request({ requestId, req, res, status: res.statusCode, ms: Date.now() - started });

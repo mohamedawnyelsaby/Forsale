@@ -151,7 +151,7 @@ async function lastBeaconAt(db) {
 
 /* ---------- invariants ----------
 
-   Ten statements that must be true of the money, checked and reported, never repaired. A repair here would be a
+   Eleven statements that must be true of the money, checked and reported, never repaired. A repair here would be a
    guess: the console's retry and the owner's refund are the two ways a human settles a row, and this only says
    where to look. Read-only, bounded, and each check returns a count plus up to ten ids - enough to act on, not
    enough to page through. */
@@ -182,7 +182,7 @@ async function checkInvariants(db, { sample = 10 } = {}) {
   const slice = `[1:${Math.max(1, Math.min(50, sample))}]`;
   const check = r => ({ count: Number(r.n) || 0, ids: (r.ids || []).filter(Boolean) });
 
-  const [reserved, openRes, noRow, pending, owed, approved, suspendedSelling, paidUnreserved, paidNotFulfilled, unappliedOld] = await Promise.all([
+  const [reserved, openRes, noRow, pending, owed, approved, suspendedSelling, paidUnreserved, paidNotFulfilled, unappliedOld, onePaymentOneHome] = await Promise.all([
     // 1. a home marked reserved must have exactly one paid reservation
     q('reserved_without_one_paid_reservation', `select count(*)::int as n, (array_agg(l.id))${slice} as ids from listings l
         where l.status = 'reserved'
@@ -235,7 +235,16 @@ async function checkInvariants(db, { sample = 10 } = {}) {
     // a row seconds old may still be the retry in progress, and one still there an hour later has nobody dealing with
     // it. Detection only: the console's retry and the owner's refund are how it gets settled, never this.
     q('unapplied_older_than_1h', `select count(*)::int as n, (array_agg(pi_payment_id))${slice} as ids from payments
-        where status = 'unapplied' and coalesce(status_at, created_at) < $1`, [hourAgo])
+        where status = 'unapplied' and coalesce(status_at, created_at) < $1`, [hourAgo]),
+    // 11. one payment bought one home. The unique index on reservations(payment_id) stops new ones, but it is created
+    // only when the table holds no duplicate already, so a database that predates it can still carry one - and if
+    // both listings happen to be in a status the other checks accept, nothing else notices: one payment, two live
+    // reservations, no incident. This counts the double directly rather than by accident.
+    q('payment_backing_more_than_one_live_reservation', `select count(*)::int as n, (array_agg(payment_id))${slice} as ids from (
+        select payment_id from reservations
+         where status in ('paid','confirmed') and payment_id is not null
+         group by payment_id having count(*) > 1
+      ) d`)
   ]);
 
   const checks = {
@@ -248,7 +257,8 @@ async function checkInvariants(db, { sample = 10 } = {}) {
     suspended_user_with_active_listings: check(suspendedSelling),
     paid_reservation_on_unreserved_listing: check(paidUnreserved),
     paid_not_fulfilled: check(paidNotFulfilled),
-    unapplied_older_than_1h: check(unappliedOld)
+    unapplied_older_than_1h: check(unappliedOld),
+    payment_backing_more_than_one_live_reservation: check(onePaymentOneHome)
   };
   const total = Object.values(checks).reduce((n, c) => n + c.count, 0);
   // ok is false when a check could not run: 'we could not ask' is not 'the money is fine'.
