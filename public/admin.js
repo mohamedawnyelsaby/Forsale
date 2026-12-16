@@ -130,6 +130,9 @@ function jobBlock(j){
  // whose latest cron run failed is not a tick either.
  const rows=Object.entries(j.jobs||{}).map(([name,v])=>{
   const state=v.state||(v.never_ran?'never':(v.stale?'overdue':'ok'));
+  // 'unknown' is what a job reads when the run log could not be read at all: not a tick, and not a guess from the
+  // stored heartbeat.
+  if(state==='unknown') return `<div class="mrow"><div class="av">?</div><div style="flex:1"><b>${esc(name)}</b><small>${esc(T('ovJobUnknown'))}</small></div></div>`;
   const mark=state==='ok'?'✓':(state==='grace'?'·':'⚠');
   const when=state==='never'?T('ovJobNever'):T('ovJobOk')+' '+day(v.last_ok_at||v.last_cron_at)+(v.last_count!=null?' · '+v.last_count:'');
   const flag=state==='grace'?' · '+T('ovJobGrace'):(state==='ok'?'':' · '+T('ovJobStale'));

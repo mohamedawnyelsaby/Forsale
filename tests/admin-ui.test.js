@@ -43,7 +43,8 @@ function page(admin, companies) {
           checks: { reserved_without_one_paid_reservation: { count: 0, ids: [] }, paid_reservation_on_unreserved_listing: { count: 1, ids: ['res-9'] } } },
         incidents: { items: [{ kind: 'job', subject: 'expire', state: 'open', raised_count: 3, last_raised_at: '2026-12-14T00:00:00Z', note: 'overdue' },
                               { kind: 'invariant', subject: 'paid_reservation_on_unreserved_listing', state: 'acknowledged', raised_count: 1, last_raised_at: '2026-12-13T00:00:00Z', note: 'count=1' }], truncated: true },
-        jobs: { available: true, stale: ['expire'], never_ran: [], jobs: { expire: { last_ok_at: '2026-12-13T00:00:00Z', last_count: 2, stale: true, never_ran: false, last_error: null } } } };
+        jobs: { available: true, stale: ['expire', 'reconcile'], never_ran: [], jobs: { expire: { last_ok_at: '2026-12-13T00:00:00Z', last_count: 2, stale: true, never_ran: false, last_error: null },
+          reconcile: { state: 'unknown', stale: true, never_ran: false, last_ok_at: '2026-12-13T00:00:00Z' } } } };
       else if (u.includes('what=admin-funnel')) body = { days: ['2026-12-14'], names: ['view'], counts: { '2026-12-14': { view: 6 } }, total: 6 };
       return { ok: true, json: async () => body, text: async () => JSON.stringify(body) };
     };
@@ -410,4 +411,16 @@ test('the overview says when the checks were computed, and re-asks when the page
   await wait(400);
   const after = adminAsked(w).filter(u => /admin-overview/.test(u)).length;
   assert.equal(after, before + 1, 'coming back asks the server again');
+});
+
+test('a job whose run log could not be read says so, instead of showing a tick or Invalid Date', async () => {
+  const w = page(true, []);
+  await wait(150); await open(w, 'overview');
+  const t = view(w);
+  // The page language comes from the document, which earlier tests in this file switch to Arabic, so either label
+  // counts: what matters is that the gap is stated in the reader's language rather than shown as a tick.
+  const labels = ['could not be read - the run log did not answer', 'تعذّرت قراءته'];
+  assert.ok(labels.some(l => t.includes(l)), 'the console states the gap: ' + t.slice(t.indexOf('Heartbeats') >= 0 ? t.indexOf('Heartbeats') : 0));
+  assert.match(t, /reconcile/, 'and the job is still named');
+  assert.doesNotMatch(t, /Invalid Date/, 'and nothing renders a date it never received');
 });

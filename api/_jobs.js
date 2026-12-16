@@ -409,9 +409,12 @@ async function jobHealth(db, { now = Date.now(), staleMs = STALE_MS } = {}) {
     const lastOk = r && r.last_ok_at ? String(r.last_ok_at) : null;
     const age = lastOk ? now - new Date(lastOk).getTime() : null;
     // The stored row is the console's history; the STATE comes from the read-time staleness, so there is one answer to
-    // "is this job healthy" and it is the one computed from cron runs.
-    const state = staleness.jobs[name] ? staleness.jobs[name].state : (age == null ? 'never' : (age > staleMs ? 'overdue' : 'ok'));
-    const isStale = state === 'overdue' || state === 'failed' || state === 'never';
+    // "is this job healthy" and it is the one computed from cron runs. When that read failed there is no state to give:
+    // falling back to job_runs.last_ok_at would paint a tick from the stored flag this whole design exists to distrust,
+    // and a 57014 from a statement timeout would look exactly like a healthy job.
+    const computed = staleness.jobs[name];
+    const state = computed ? computed.state : 'unknown';
+    const isStale = state === 'overdue' || state === 'failed' || state === 'never' || state === 'unknown';
     if (isStale) stale.push(name);
     if (state === 'never') neverRan.push(name);
     jobs[name] = {
@@ -424,7 +427,10 @@ async function jobHealth(db, { now = Date.now(), staleMs = STALE_MS } = {}) {
       never_ran: !r
     };
   }
-  return { available: true, stale, never_ran: neverRan, jobs, staleness };
+  // 'unknown' is not a clean job: it stays out of the green set and is reported so the console can say it could not be
+  // read rather than guess.
+  for (const name of JOBS) if (jobs[name] && jobs[name].state === 'unknown' && !stale.includes(name)) stale.push(name);
+  return { available: true, staleness_available: staleness.available !== false, stale, never_ran: neverRan, jobs, staleness };
 }
 
 // The daily run: safe to call twice, safe to call while a user is doing the same thing, and never unbounded.

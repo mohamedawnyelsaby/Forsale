@@ -557,3 +557,19 @@ test('a lazy run cannot open the grace window: with no cron row, a job that neve
   assert.deepEqual(st.grace, [], 'no grace for anyone');
   assert.ok(st.stale.includes('expire') && st.stale.includes('alert'), 'all four are stale: ' + st.stale.join(','));
 });
+
+test('when the run log cannot be read, a job is unknown - never a tick from the stored heartbeat', async () => {
+  // The reviewer's case: job_runs says expire ran clean two hours ago, and the run log is gone (or a statement timeout
+  // cut the query). The old code fell back to the stored heartbeat and painted a green tick over evidence it never read.
+  const db = fake({ job_runs: [{ job: 'expire', last_ok_at: iso(-2 * HOUR), last_error: null, last_error_at: null, last_count: 4 }] });
+  const jobs = load(db).jobs;
+  const broken = { ...db, raw: async (sql, p) => {
+    if (/job_run_log/.test(String(sql))) throw new Error('canceling statement due to statement timeout');
+    return db.raw(sql, p);
+  } };
+  const h = await jobs.jobHealth(broken);
+  assert.equal(h.jobs.expire.state, 'unknown', JSON.stringify(h.jobs.expire));
+  assert.notEqual(h.jobs.expire.state, 'ok');
+  assert.equal(h.staleness_available, false, 'and it says the computation did not happen');
+  assert.ok(h.stale.includes('expire'), 'unknown is not a clean job');
+});
