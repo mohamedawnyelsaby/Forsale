@@ -490,10 +490,37 @@ async function jobHealth(db, { now = Date.now() } = {}) {
 }
 
 // The daily run: safe to call twice, safe to call while a user is doing the same thing, and never unbounded.
+// T6. A payment recorded as paid that bought nothing is a state the payment path can no longer produce - every
+// completion is one atomic statement that also lands its effect - so this is a record of what the daily scan FOUND,
+// not a hook in the money path. That is deliberate: an incident must never be able to fail a payment, and the payment
+// statement is atomic precisely so that its failure means "the payment did not happen". Detection only: nothing here
+// refunds, relabels or repairs.
+async function raisePaidNotFulfilled(db, invariants) {
+  const c = invariants && invariants.checks && invariants.checks.paid_not_fulfilled;
+  if (!c || !Array.isArray(c.ids) || !c.ids.length) return { raised: 0, failed: 0 };
+  let raised = 0, failed = 0;
+  for (const id of c.ids) {
+    try {
+      await require('./_incidents').raise(db, {
+        kind: 'paid_not_fulfilled',
+        subject: String(id),
+        note: 'paid, with no reservation and no published listing'
+      });
+      raised++;
+    } catch (e) {
+      // A record that cannot be written must not make the daily run fail: the invariant above already reported it.
+      failed++;
+      log.warn('incident_raise_failed', { kind: 'paid_not_fulfilled', subject: String(id), error: why(e) });
+    }
+  }
+  return { raised, failed };
+}
+
 async function runDaily(db) {
   const expired = await expireReservations(db).catch(e => ({ error: why(e) }));
   const reconciled = await reconcileAll(db).catch(e => ({ error: why(e) }));
   const invariants = await checkInvariants(db).catch(e => ({ error: why(e) }));
+  const paidNotFulfilled = await raisePaidNotFulfilled(db, invariants).catch(e => ({ error: why(e) }));
   const alert = await alertUnapplied(db, {
     failedReservations: (expired && expired.failed) || 0,
     failedPayments: (reconciled && reconciled.failed) || 0,
@@ -534,7 +561,7 @@ async function runDaily(db) {
     && !reconciled.error && reconciled.ok !== false
     && !invariants.error && !(invariants.unavailable > 0)
     && !alert.error;
-  return { ok, expired, reconciled, invariants, alert, heartbeats };
+  return { ok, expired, reconciled, invariants, alert, heartbeats, paid_not_fulfilled: paidNotFulfilled };
 }
 
 // The lazy runner used by /api/my: at most once a minute per instance, so a busy dashboard does not become a
@@ -555,4 +582,4 @@ async function runLazy(db) {
   return out;
 }
 
-module.exports = { expireReservations, runLazy, reconcileAll, unappliedSummary, alertUnapplied, alertTelegram, runDaily, checkInvariants, recordRun, recordBeacon, lastBeaconAt, jobHealth, jobStaleness, JOBS, BATCH };
+module.exports = { expireReservations, runLazy, reconcileAll, unappliedSummary, alertUnapplied, alertTelegram, runDaily, checkInvariants, recordRun, recordBeacon, lastBeaconAt, raisePaidNotFulfilled, jobHealth, jobStaleness, JOBS, BATCH };

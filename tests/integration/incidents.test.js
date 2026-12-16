@@ -140,3 +140,50 @@ test('G1 end to end: a check that fails, resolves and fails again is open in the
     assert.equal(open.items[0].subject, 'expire');
   } finally { await c.end(); }
 });
+
+test('T6: the daily scan records a paid-but-unfulfilled payment as an incident, and repairs nothing', { skip: h.SKIP }, async () => {
+  const { c, db, jobs } = await fresh();
+  try {
+    await h.profile(db, 'buyer-t6b');
+    const pid = 't6-pay-0002';
+    // A legacy row: completed, and nothing behind it. The payment path cannot produce this any more, which is exactly
+    // why the record comes from the scan rather than from a hook in the money path.
+    await c.query(`insert into payments (pi_payment_id, uid, amount, status, kind, listing_ref, created_at)
+                   values ($1, 'buyer-t6b', 5, 'completed', 'reservation', $2, now())`, [pid, h.UUID(901)]);
+    const before = (await c.query('select status, note from payments where pi_payment_id = $1', [pid])).rows[0];
+
+    const inv = await jobs.checkInvariants(db);
+    assert.equal(inv.checks.paid_not_fulfilled.count >= 1, true, 'the invariant sees it: ' + JSON.stringify(inv.checks.paid_not_fulfilled));
+    // Through the daily run, not the function: the wiring is what must be proved, not just the function.
+    // Through the daily run, not the function: the wiring is what must be proved.
+    const run = await jobs.runDaily(db);
+    assert.equal(run.paid_not_fulfilled.raised >= 1, true, 'the run recorded it: ' + JSON.stringify(run.paid_not_fulfilled)
+      + ' inv=' + JSON.stringify(run.invariants && run.invariants.checks && run.invariants.checks.paid_not_fulfilled)
+      + ' err=' + JSON.stringify(run.invariants && run.invariants.error));
+
+    const open = await require('../../api/_incidents.js').openIncidents(db);
+    const mine = open.items.find(i => i.kind === 'paid_not_fulfilled' && i.subject === pid);
+    assert.ok(mine, 'the payment is a named incident: ' + JSON.stringify(open.items));
+    assert.equal(mine.state, 'open');
+
+    const after = (await c.query('select status, note from payments where pi_payment_id = $1', [pid])).rows[0];
+    assert.deepEqual(after, before, 'and nothing was repaired, refunded or relabelled');
+  } finally { await c.end(); }
+});
+
+test('T6: an incidents table that cannot be written does not fail the daily scan', { skip: h.SKIP }, async () => {
+  const { c, db, jobs } = await fresh();
+  try {
+    await h.profile(db, 'buyer-t6c');
+    await c.query(`insert into payments (pi_payment_id, uid, amount, status, kind, listing_ref, created_at)
+                   values ('t6-pay-0003', 'buyer-t6c', 5, 'completed', 'reservation', $1, now())`, [h.UUID(902)]);
+    const inv = await jobs.checkInvariants(db);
+    // the record cannot be written: the invariant still reported it, and the run must not fail because of it
+    await c.query('alter table incidents rename to incidents_hidden');
+    const out = await jobs.raisePaidNotFulfilled(db, inv);
+    assert.equal(out.failed >= 1, true, JSON.stringify(out));
+    assert.equal(out.raised, 0);
+    const still = (await c.query("select status from payments where pi_payment_id = 't6-pay-0003'")).rows[0];
+    assert.equal(still.status, 'completed', 'the money is untouched by a record that could not be written');
+  } finally { await c.end(); }
+});
