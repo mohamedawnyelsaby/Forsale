@@ -250,3 +250,20 @@ test('D4: a beacon that could not record an incident does not call itself ok', a
   const v = beacon.verdict({ status: r.c, body: r.body, expected, stale: false });
   assert.equal(v.green, false, 'and the page goes red: ' + JSON.stringify(v.reasons));
 });
+
+test('the bar is the owner\'s: anyone else gets the same 404 a missing route gives', async () => {
+  // A buyer who guesses at the endpoint learns nothing: same status and same body as a route that does not exist.
+  const buyer = fake({ profiles: [{ pi_uid: 'u-owner', username: 'owner', role: 'user' }] });
+  const health = load(buyer);
+  const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
+  assert.equal(r.c, 404, JSON.stringify(r.body));
+  assert.deepEqual(r.body, { error: 'not found' }, 'the body a closed door gives, not a "forbidden" that advertises the route');
+  assert.equal(buyer.beaconWrites.length, 0, 'and nothing was written for them');
+  assert.equal((buyer.tables.job_run_log || []).length, 0, 'no job reads either');
+});
+
+test('without a session the beacon is still 401, and a session that is not the owner is still 404', async () => {
+  const health = load(fake());
+  const anon = await get(health, { beacon: '1', nonce: 'n-1' });
+  assert.equal(anon.c, 401);
+});

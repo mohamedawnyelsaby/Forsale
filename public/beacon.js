@@ -73,6 +73,19 @@
           unchecked: 'لم يُفحص بعد' }
   };
 
+  // The bar is the owner's, and it starts hidden. It is revealed only when the server answers as the owner, and hidden
+  // again on a 404 - so a buyer's page never shows it, not even for the length of a round trip.
+  function reveal(doc) {
+    var el = doc && doc.getElementById ? doc.getElementById('beacon') : null;
+    if (el && el.removeAttribute) el.removeAttribute('hidden');
+    return el;
+  }
+  function conceal(doc) {
+    var el = doc && doc.getElementById ? doc.getElementById('beacon') : null;
+    if (el && el.setAttribute) el.setAttribute('hidden', '');
+    return el;
+  }
+
   // Painting the bar. No framework, no innerHTML from anything that came off the wire: text only.
   function paint(doc, state, key) {
     var el = doc && doc.getElementById ? doc.getElementById('beacon') : null;
@@ -96,8 +109,8 @@
     var nonce = o.nonce || (Math.random().toString(36).slice(2) + Date.now().toString(36));
     var expected = { schemaVersion: o.schemaVersion == null ? 1 : o.schemaVersion, nonce: nonce };
 
-    if (!token) { paint(doc, 'red', 'unchecked'); return Promise.resolve({ green: false, reasons: ['no session on this page'] }); }
-    if (!fetchFn) { paint(doc, 'red', 'unchecked'); return Promise.resolve({ green: false, reasons: ['no fetch'] }); }
+    if (!token) { conceal(doc); return Promise.resolve({ green: false, reasons: ['no session on this page'] }); }
+    if (!fetchFn) { conceal(doc); return Promise.resolve({ green: false, reasons: ['no fetch'] }); }
 
     var url = '/api/health?beacon=1&nonce=' + encodeURIComponent(nonce);
     return Promise.resolve(fetchFn(url, { headers: { authorization: 'Bearer ' + token }, cache: 'no-store' }))
@@ -105,6 +118,12 @@
         return res.json().catch(function () { return null; }).then(function (body) { return { status: res.status, body: body }; });
       })
       .then(function (answer) {
+        if (Number(answer.status) === 404) {
+          // Not the owner: there is no bar on this page, and nothing to say about it.
+          conceal(doc);
+          return { green: false, reasons: ['not the owner'] };
+        }
+        reveal(doc);
         var v = verdict({ status: answer.status, body: answer.body, expected: expected, stale: false });
         if (v.green) { paint(doc, 'green', 'green'); return v; }
         // Amber is for a check that could not run - and only for that. A good-looking answer the page refused on its
@@ -124,6 +143,7 @@
         return v;
       })
       .catch(function (e) {
+        reveal(doc);
         paint(doc, 'red', 'red');
         return { green: false, reasons: ['the beacon could not be reached'] };
       });
@@ -141,9 +161,12 @@
       });
     }
     w.ForsaleBeaconCheck = function () { return run({ win: w, doc: d }); };
-    // Signing out must not leave the last verdict painted: a signed-out page reading "All checks passed" is a claim
-    // about a session that no longer exists.
-    w.ForsaleBeaconReset = function () { return paint(d, 'red', 'unchecked'); };
+    // The page calls these where the token is born and where it dies. Arm asks; the server decides whether this viewer
+    // is the owner, and the bar appears only when the answer is an owner's answer.
+    w.ForsaleBeaconArm = function () { return run({ win: w, doc: d }); };
+    // Signing out hides it: a signed-out page reading "All checks passed" is a claim about a session that no longer
+    // exists, and a signed-out page showing a stripe is a stripe for a stranger.
+    w.ForsaleBeaconDisarm = function () { conceal(d); paint(d, 'red', 'unchecked'); return true; };
     return true;
   }
 

@@ -16,6 +16,7 @@ test('the page that can check carries the bar, the stylesheet and the script', (
   const html = read('index.html');
   assert.match(html, /<div id="beacon" role="alert"/, 'the bar is markup, present before any script');
   assert.match(html, /id="beacon"[^>]*data-state="red"/, 'and it defaults to red');
+  assert.match(html, /id="beacon"[^>]*hidden/, 'and it starts hidden: only the owner ever sees it');
   assert.match(html, /href="\/beacon\.css"/, 'its stylesheet is linked');
   assert.match(html, /src="\/beacon\.js"/, 'and the beacon script is loaded');
   assert.match(html, /ForsaleToken/, 'the page exposes its live session token to the beacon, and only that');
@@ -47,6 +48,8 @@ function stubDoc(lang = 'en') {
   const el = {
     attrs: {},
     setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k); },
     querySelector() { return label; }
   };
   return {
@@ -66,12 +69,15 @@ test('the bar is red when the beacon never runs, because the markup says so', ()
   assert.match(html, /data-state="red"/, 'the only reason it is red before any script is the markup');
 });
 
-test('without a session the bar stays red and says it was not checked', async () => {
+test('without a session the bar stays hidden and unpainted', async () => {
+  // It used to paint red "not checked yet" for a page with no session. Now a page with no session shows nothing at all:
+  // the bar is the owner's, and a stranger's page does not get a stripe about our health.
   const doc = stubDoc('ar');
+  doc.el.removeAttribute = function (k) { delete this.attrs[k]; };
   const out = await beacon.run({ doc, win: {}, token: null });
   assert.equal(out.green, false);
-  assert.equal(doc.el.attrs['data-state'], 'red');
-  assert.equal(doc.label.textContent, beacon.TEXT.ar.unchecked, 'and it says so in the page language');
+  assert.equal(doc.el.attrs['hidden'], '', 'it is hidden, not painted');
+  assert.equal(doc.el.attrs['data-state'], undefined, 'and nothing was written to it');
 });
 
 test('a good answer turns it green, a dead database leaves it red, and unknown alone is amber', async () => {
@@ -117,7 +123,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
   .replace('<script src="/beacon.js"></script>', '<script>' + fs.readFileSync(path.join(root, 'beacon.js'), 'utf8') + '</script>');
 
-function loadPage() {
+function loadPage({ admin = true } = {}) {
   return new JSDOM(indexHtml, {
     runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://x.test/',
     beforeParse(w) {
@@ -134,7 +140,10 @@ function loadPage() {
         else if (u.includes('api/login')) body = { sessionToken: 'tok-0123456789abcdef', user: { uid: 'u1', username: 'tester' } };
         // Echo the nonce the page sent, the way the endpoint does: with '' the page rightly rejects the answer and the
         // bar goes amber, and a test asserting only "not red" would pass even if the beacon could never turn green.
-        else if (u.includes('beacon=1')) body = { ok: true, schema_version: 1, nonce: (u.match(/nonce=([^&]*)/) || [])[1] || '', checks: { db: 'ok', jobs: 'ok', invariants: 'ok' }, jobs_reason: null };
+        else if (u.includes('beacon=1')) {
+          if (!admin) { return { status: 404, ok: false, json: async () => ({ error: 'not found' }), text: async () => '{"error":"not found"}' }; }
+          body = { ok: true, schema_version: 1, nonce: (u.match(/nonce=([^&]*)/) || [])[1] || '', checks: { db: 'ok', jobs: 'ok', invariants: 'ok' }, jobs_reason: null };
+        }
         else if (u.includes('what=me')) body = { profile: { account_role: 'seller' }, admin: true, company: null, memberships: [] };
         else if (u.includes('what=admin-overview')) body = { days: 14, totals: {}, per_day: [], invariants: { ok: true, total: 0, checks: {} }, jobs: { available: true, stale: [], jobs: {} }, incidents: { items: [], truncated: false } };
         // status matters: the page's verdict treats a missing status as a failed request, which is the point.
@@ -192,4 +201,31 @@ test('D9: an answer the page refuses on its own terms is red, not amber', async 
   const v = await beacon.run({ doc, win: {}, token: 't', nonce: 'fixed', fetch: answer(allOk) });
   assert.equal(v.green, false);
   assert.equal(doc.el.attrs['data-state'], 'red', 'a refused answer is not "could not run"');
+});
+
+test('a buyer never sees the bar, not even while the page is loading or after a refetch', async () => {
+  // The server answers 404 to anyone who is not the owner, and the page keeps the bar hidden - so a buyer's page shows
+  // no stripe at all, in any state, including during the round trip.
+  const w = loadPage({ admin: false });
+  await wait(200);
+  assert.equal(w.document.getElementById('beacon').hasAttribute('hidden'), true, 'hidden before login');
+  await w.eval("connect(false)");
+  await wait(500);
+  assert.equal(w.document.getElementById('beacon').hasAttribute('hidden'), true, 'and hidden after a buyer logs in');
+  w.document.dispatchEvent(new w.Event('visibilitychange'));
+  await wait(300);
+  assert.equal(w.document.getElementById('beacon').hasAttribute('hidden'), true, 'and after a refetch');
+  // signing out leaves it hidden too
+  await w.eval("signOut()");
+  assert.equal(w.document.getElementById('beacon').hasAttribute('hidden'), true);
+});
+
+test('the owner sees the bar, in the same states', async () => {
+  const w = loadPage({ admin: true });
+  await wait(200);
+  assert.equal(w.document.getElementById('beacon').hasAttribute('hidden'), true, 'hidden before login, for everyone');
+  await w.eval("connect(false)");
+  await wait(500);
+  assert.equal(w.document.getElementById('beacon').hasAttribute('hidden'), false, 'revealed once the server answers as the owner');
+  assert.equal(w.document.getElementById('beacon').getAttribute('data-state'), 'green');
 });

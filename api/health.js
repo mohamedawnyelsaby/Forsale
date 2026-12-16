@@ -44,11 +44,28 @@ module.exports = async (req, res) => {
   if (String((req.query || {}).beacon || '') === '1') {
     res.setHeader('Cache-Control', 'no-store');
     const nonce = String((req.query || {}).nonce || '').slice(0, 64);
+    let me;
     try {
-      await require('./_auth').requireUser(req);
+      me = await require('./_auth').requireUser(req);
     } catch (e) {
       return res.status(401).json({ ok: false, error: 'unauthorized' });
     }
+    // The bar is the owner's. Anyone else gets the same answer a route that does not exist gives - 404 with the same
+    // body - so the endpoint is not discoverable by a buyer who guesses at it, and there is one owner test in the
+    // codebase rather than two that can drift.
+    let isOwner = false;
+    try {
+      const rows = await db.rest('GET', 'profiles', { query: `pi_uid=eq.${encodeURIComponent(me.uid)}&select=role` });
+      isOwner = Boolean(rows[0] && rows[0].role === 'admin');
+    } catch (e) {
+      log.warn('beacon', { check: 'owner', error: String((e && e.message) || e).slice(0, 120) });
+    }
+    if (!isOwner) return res.status(404).json({ error: 'not found' });
+    // And a ceiling, because this endpoint runs eight money counts and the incident bookkeeping on every call.
+    try {
+      const { limit } = require('./_limit');
+      if (!(await limit('beacon:' + me.uid, 60, 60))) return res.status(429).json({ error: 'too many requests' });
+    } catch (e) { /* a limiter that cannot answer must not take the beacon down with it */ }
     const checks = { db: 'unknown', jobs: 'unknown', invariants: 'unknown' };
     let staleness = null, invariants = null;   // kept for the incidents, which record what the checks found
     let jobsReason = null;                     // why the jobs check is not ok, when it is not
