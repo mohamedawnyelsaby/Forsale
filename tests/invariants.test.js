@@ -65,7 +65,9 @@ function fake({ tables = {}, rawOverride = null } = {}) {
       return [{ n: bad.length, ids: ids(bad.map(p => p.pi_uid)) }];
     }
     if (/from reservations r\s+join listings l on l\.id = r\.listing_id/.test(q)) {
-      const bad = t.reservations.filter(r => r.status === 'paid'
+      // the statement excludes demo buyers, so the fake does too - by uid, never by state
+      const demo = new Set((params && params[0]) || []);
+      const bad = t.reservations.filter(r => r.status === 'paid' && !demo.has(r.buyer_uid)
         && !t.listings.some(l => l.id === r.listing_id && l.status === 'reserved'));
       return [{ n: bad.length, ids: ids(bad.map(r => r.id)) }];
     }
@@ -223,4 +225,30 @@ test('a paid reservation on a home that is not reserved is the eighth violation'
   assert.deepEqual(out.checks.paid_reservation_on_unreserved_listing.ids, [R]);
   assert.equal(out.ok, false);
   assert.equal(out.total, 1, 'and it is the only violation');
+});
+
+test('a demo fixture never makes check 8 red, and a real row in the same state still does', async () => {
+  // The rule from the owner: a seeded fixture must never be able to make a real check red, and a real row must never
+  // be able to hide behind that exclusion. Production proved the need for the first half: the demo seed leaves a paid
+  // reservation on a hidden listing, which made check 8 red for ever.
+  const demo = fake({ tables: {
+    profiles: [{ pi_uid: 'demo_buyer', username: 'demo_buyer' }],
+    listings: [{ id: L, status: 'hidden' }],
+    reservations: [{ id: R, listing_id: L, payment_id: 'pay-demo', buyer_uid: 'demo_buyer', status: 'paid' }],
+    payments: [{ pi_payment_id: 'pay-demo', kind: 'reservation', status: 'completed', listing_ref: L, created_at: old(864e5) }]
+  } });
+  const clean = await loadJobs(demo).checkInvariants(demo);
+  assert.equal(clean.checks.paid_reservation_on_unreserved_listing.count, 0, 'the fixture does not raise it');
+  assert.equal(clean.ok, true, 'so the marketplace is clean: ' + JSON.stringify(clean.checks));
+
+  // the same state on a real account
+  const real = fake({ tables: {
+    profiles: [{ pi_uid: 'u-real', username: 'real' }],
+    listings: [{ id: L, status: 'hidden' }],
+    reservations: [{ id: R, listing_id: L, payment_id: 'pay-real', buyer_uid: 'u-real', status: 'paid' }],
+    payments: [{ pi_payment_id: 'pay-real', kind: 'reservation', status: 'completed', listing_ref: L, created_at: old(864e5) }]
+  } });
+  const caught = await loadJobs(real).checkInvariants(real);
+  assert.equal(caught.checks.paid_reservation_on_unreserved_listing.count, 1, 'a real row is still caught');
+  assert.deepEqual(caught.checks.paid_reservation_on_unreserved_listing.ids, [R]);
 });

@@ -168,10 +168,13 @@ async function checkInvariants(db, { sample = 10 } = {}) {
     // 8. a paid reservation must belong to a home that is actually held. The mirror of check 1: that one finds a
     // held home with no live reservation, this one finds a live reservation on a home that is not held - the state a
     // half-finished release or a hand-edited row leaves behind, where the buyer believes the home is theirs.
+    // Demo accounts are excluded: a seeded fixture must never be able to make a real check red. A real row is still
+    // caught, because the exclusion is by uid and not by state - the same state on a real account raises it.
     q('paid_reservation_on_unreserved_listing', `select count(*)::int as n, (array_agg(r.id))${slice} as ids
         from reservations r
         join listings l on l.id = r.listing_id
-        where r.status = 'paid' and l.status <> 'reserved'`)
+        where r.status = 'paid' and l.status <> 'reserved'
+          and r.buyer_uid <> all($1::text[])`, [require('./_own').DEMO_UIDS])
   ]);
 
   const checks = {
