@@ -90,7 +90,7 @@ function fakeDb({ rows = [], invariantsBroken = false } = {}) {
     if (/count\(\*\)/.test(q)) return [{ n: invariantsBroken ? 2 : 0, ids: ['x'] }];
     return [];
   };
-  return { configured: () => true, rest: async (m, t) => tables[t] || [], raw, tables };
+  return { configured: () => true, rest: async (m, t) => tables[t] || [], raw, tx: async fn => fn({ raw, rest: async () => [] }), tables };
 }
 
 function loadHealth(db) {

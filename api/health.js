@@ -54,15 +54,23 @@ module.exports = async (req, res) => {
     let jobsReason = null;                     // why the jobs check is not ok, when it is not
     // A live select 1, with a short statement timeout, so an outage is detected here rather than by a job that may
     // itself be dead. The timeout is set and reset on the pooled connection it borrows.
+    // The timeout is set with `set local` inside one transaction, so it dies with that transaction and its connection
+    // goes back to the pool as it was. Setting it with a plain `set` and resetting it later was two pool.query calls
+    // on a pool: with two overlapping invocations the set and the reset landed on different connections, and the one
+    // that kept the 2s cut the next unrelated query on it - an invariant check, runDaily, the console overview.
+    // The timeout is set with `set local` inside one transaction, so it dies with that transaction and its connection
+    // goes back to the pool as it was. Setting it with a plain `set` and resetting it later was two pool.query calls
+    // on a pool: with two overlapping invocations the set and the reset landed on different connections, and the one
+    // that kept the 2s cut the next unrelated query on it - an invariant check, runDaily, the console overview.
     try {
-      await db.raw('set statement_timeout = 2000');
-      await db.raw('select 1 as ok');
+      await db.tx(async t => {
+        await t.raw('set local statement_timeout = 2000');
+        await t.raw('select 1 as ok');
+      });
       checks.db = 'ok';
     } catch (e) {
       checks.db = 'fail';
       log.warn('beacon', { check: 'db', error: String((e && e.message) || e).slice(0, 120) });
-    } finally {
-      try { await db.raw('reset statement_timeout'); } catch (e) { /* the connection is already unusable */ }
     }
     // With the database down, the other two checks are 'unknown', never 'fail': we did not ask them.
     if (checks.db === 'ok') {

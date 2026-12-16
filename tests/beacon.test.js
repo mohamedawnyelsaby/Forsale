@@ -65,7 +65,9 @@ function fake(seed = {}, { rawThrows = false, cronRows = null, firstCronAt = nul
     if (/count\(\*\)/.test(q)) return [{ n: 0, ids: [] }];
     return [];
   };
-  return { configured: () => true, rest, raw, tables };
+  // tx() is how the beacon sets its statement timeout now: one connection, and the setting dies with it.
+  const tx = async fn => fn({ raw, rest });
+  return { configured: () => true, rest, raw, tx, tables };
 }
 
 function load(db) {
@@ -198,4 +200,22 @@ test('a jobs check that could not be read says so, and the bar does not call it 
   const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
   assert.equal(r.body.checks.jobs, 'unknown');
   assert.equal(r.body.jobs_reason, 'unreadable', JSON.stringify(r.body));
+});
+
+test('the beacon never changes a pooled connection: the timeout is set locally, inside one transaction', async () => {
+  // The leak: `set statement_timeout` and its reset were separate pool.query calls, so with two overlapping
+  // invocations they landed on different connections and the one left holding 2s cut the next unrelated query on it.
+  const db = fake({}, { cronRows: healthyCron(), firstCronAt: now() });
+  const top = [];
+  const raw = db.raw;
+  db.raw = async (sql, p) => { top.push(String(sql).replace(/\s+/g, ' ').trim()); return raw(sql, p); };
+  let usedTx = false;
+  const tx = db.tx;
+  db.tx = async fn => { usedTx = true; return tx(fn); };
+  const health = load(db);
+  const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
+  assert.equal(r.body.checks.db, 'ok', JSON.stringify(r.body));
+  assert.equal(usedTx, true, 'the timeout is set inside a transaction');
+  assert.equal(top.some(q => /^(set|reset) statement_timeout/i.test(q)), false,
+    'nothing sets a session timeout on a pooled connection: ' + top.join(' | '));
 });
