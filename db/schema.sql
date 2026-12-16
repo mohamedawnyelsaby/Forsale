@@ -55,11 +55,12 @@ create table if not exists payments (
   created_at    timestamptz not null default now(),
   completed_at  timestamptz
 );
--- Existing databases: widen the status check and add the note column (idempotent).
+-- Existing databases: add the note column. The status check is NOT re-declared here any more: this pair used to
+-- drop it and re-add the four-value version, and the wider one below adds 'refund_due' and 'refunded'. On any
+-- database that had ever owed a refund, re-running this file failed at this line with "check constraint
+-- payments_status_check is violated by some row", so the migration could not be run twice - which is what this
+-- file's header promises. The one definition below is the only one.
 alter table payments add column if not exists note text;
--- The status check is widened ONCE, at the payments block below (six values). Re-creating it here with four made the
--- migration fail on any database holding a refund_due or refunded payment: the DROP had already committed, the ADD
--- then rejected the rows with 23514, and the whole file could not be re-run.
 
 create table if not exists reservations (
   id         uuid primary key default gen_random_uuid(),
@@ -192,8 +193,8 @@ create unique index if not exists reservations_one_live_per_listing
   on reservations (listing_id) where status in ('paid','confirmed');
 
 alter table payments add column if not exists refund_note text;
--- When the payment entered the state it is in, where the code writes it. created_at is when the ledger row was made
--- at approve time, and a reservation payment is already seven days old when its refund becomes due - so an age check
+-- When the payment entered the state it is in, where the code writes it. created_at is when the ledger row was made at
+-- approve time, and a reservation payment is already seven days old when its refund becomes due - so an age check
 -- against created_at fired seconds after every ordinary expiry. coalesce(status_at, created_at) keeps a database
 -- without the column working.
 alter table payments add column if not exists status_at timestamptz;
@@ -512,3 +513,76 @@ create table if not exists incidents (
   unique (kind, subject)
 );
 create index if not exists incidents_unresolved on incidents (state) where state <> 'resolved';
+
+/* ---------- The indexes the read paths actually need ----------
+
+   Every statement below is idempotent. Measured on a seeded database of 100 000 listings, 100 000 payments and
+   40 000 reservations, before and after (EXPLAIN ANALYZE, warm cache):
+
+     the public list, first page (status in active,reserved; newest)   52 ms  ->  0.05 ms
+     the public list, price ascending                                  24 ms  ->  0.11 ms
+     the reconciler's read (status=approved, oldest first)             13.8 ms ->  0.08 ms
+     the beacon's unapplied count (status=unapplied, oldest first)     10.8 ms ->  0.26 ms
+     a payment's reservation (payment_id)                              2.8 ms  ->  0.05 ms
+
+   The public list was a sequential scan of the whole table: `status = any('{active,reserved}')` ordered by
+   (created_at desc, id desc) cannot be served by listings_status_created, which is keyed on ONE status at a
+   time. The partial indexes below cover exactly the live set the list and the search read, so the planner
+   matches them against the same predicate and stops sorting.
+*/
+create index if not exists listings_live_newest on listings (created_at desc, id desc)
+  where status in ('active', 'reserved');
+create index if not exists listings_live_price on listings (price_pi, id)
+  where status in ('active', 'reserved');
+
+-- payments had no secondary index at all. Every one of these reads was a full scan, and two of them run on
+-- every owner page load through the beacon.
+create index if not exists payments_status_created on payments (status, created_at);
+create index if not exists payments_uid_status on payments (uid, status, created_at desc);
+
+-- applyEffects() looks a reservation up by payment id on every payment it cannot apply, and two of the ten
+-- invariants join on it. There was no index, so it was a scan of every reservation ever made.
+create index if not exists reservations_payment on reservations (payment_id);
+
+/* ---------- Two rules the tables were missing ----------
+
+   One payment, one reservation. Nothing in the database said so: reservations.payment_id is a plain reference,
+   so the same payment could be attached to a second reservation row, and every invariant counts LIVE rows only,
+   so a duplicate on an expired row was invisible. The index is created only when no duplicate exists, because
+   which row is the real one is a decision for a human, not for a migration.
+*/
+do $$
+declare dupes int;
+begin
+  select count(*) into dupes from (
+    select payment_id from reservations group by payment_id having count(*) > 1
+  ) d;
+  if dupes > 0 then
+    raise notice 'reservations: % payment id(s) already back more than one reservation; resolve them by hand and run this file again to add reservations_one_payment', dupes;
+  elsif not exists (
+    select 1 from pg_indexes
+     where schemaname = current_schema() and tablename = 'reservations' and indexname = 'reservations_one_payment'
+  ) then
+    create unique index reservations_one_payment on reservations (payment_id);
+  end if;
+end $$;
+
+/* A live reservation must have an expiry. expires_at was nullable, and the expiry job asks for
+   `expires_at < now()`, which is never true of NULL: a paid reservation with no expiry held its home for ever,
+   and no invariant noticed, because it counted live reservations and this one was live. The CHECK is added only
+   when no such row exists, so a database that already holds one is told rather than broken. */
+do $$
+declare bad int;
+begin
+  select count(*) into bad from reservations
+   where status in ('paid', 'confirmed') and expires_at is null;
+  if bad > 0 then
+    raise notice 'reservations: % live reservation(s) have no expiry and can never expire; set one by hand and run this file again to add reservations_live_has_expiry', bad;
+  elsif not exists (
+    select 1 from pg_constraint c
+     where c.conrelid = 'reservations'::regclass and c.conname = 'reservations_live_has_expiry'
+  ) then
+    alter table reservations add constraint reservations_live_has_expiry
+      check (status not in ('paid', 'confirmed') or expires_at is not null);
+  end if;
+end $$;

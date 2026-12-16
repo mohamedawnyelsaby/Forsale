@@ -155,6 +155,15 @@ async function lastBeaconAt(db) {
    guess: the console's retry and the owner's refund are the two ways a human settles a row, and this only says
    where to look. Read-only, bounded, and each check returns a count plus up to ten ids - enough to act on, not
    enough to page through. */
+// The one predicate that means "this payment bought nothing". It is used twice - by the invariant that reports a
+// sample and by the daily scan that has to know the whole set - so it lives in one place.
+const PAID_NOT_FULFILLED_WHERE = `p.status = 'completed'
+          and (
+            (p.kind = 'reservation' and not exists (select 1 from reservations r
+                where r.payment_id = p.pi_payment_id and r.status in ('paid','confirmed')))
+            or (p.kind = 'listing_fee' and not exists (select 1 from listings l where l.id::text = p.listing_ref))
+          )`;
+
 async function checkInvariants(db, { sample = 10 } = {}) {
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
   const hourAgo = new Date(Date.now() - 3600e3).toISOString();
@@ -219,12 +228,7 @@ async function checkInvariants(db, { sample = 10 } = {}) {
     // listing and what happened to it afterwards belongs to the checks that own those states. A reservation that
     // expired is the opposite case: the row exists but it stopped standing, so the money bought nothing.
     q('paid_not_fulfilled', `select count(*)::int as n, (array_agg(p.pi_payment_id))${slice} as ids from payments p
-        where p.status = 'completed'
-          and (
-            (p.kind = 'reservation' and not exists (select 1 from reservations r
-                where r.payment_id = p.pi_payment_id and r.status in ('paid','confirmed')))
-            or (p.kind = 'listing_fee' and not exists (select 1 from listings l where l.id::text = p.listing_ref))
-          )`),
+        where ${PAID_NOT_FULFILLED_WHERE}`),
     // 10. N4: a payment Pi completed that this server could not apply. Money taken with nothing given, and until now
     // no check counted it - the alert path names it and the console has a retry, but the beacon, which is what says
     // the money is in a state a human would recognise, did not look at it at all. One hour, the same line as check 6:
@@ -331,6 +335,9 @@ async function alertUnapplied(db, {
         signal: AbortSignal.timeout(8000)
       });
       result = { ...summary, alerted: r.ok, status: r.status };
+      // A webhook that answered 500 did not deliver the alert, so the alert job did not do its job. Without this
+      // the daily run recorded a clean 'alert' run every day while nothing was reaching anyone.
+      if (!r.ok) result.error = 'the webhook refused the alert (' + r.status + ')';
     } catch (e) {
       result = { ...summary, alerted: false, error: 'webhook unreachable' };
     }
@@ -512,9 +519,19 @@ async function jobHealth(db, { now = Date.now() } = {}) {
 // refunds, relabels or repairs.
 async function raisePaidNotFulfilled(db, invariants) {
   const c = invariants && invariants.checks && invariants.checks.paid_not_fulfilled;
-  if (!c || !Array.isArray(c.ids) || !c.ids.length) return { raised: 0, failed: 0 };
-  let raised = 0, failed = 0;
-  for (const id of c.ids) {
+  if (!c) return { raised: 0, resolved: 0, failed: 0 };
+  // The invariant hands back a sample for a human to look at; closing an incident needs the WHOLE set, or a
+  // payment that is still bad would have its incident closed by a sample that happened not to include it.
+  let bad;
+  try {
+    const rows = await db.raw(`select p.pi_payment_id from payments p where ${PAID_NOT_FULFILLED_WHERE}`);
+    bad = new Set((Array.isArray(rows) ? rows : []).map(r => String(r.pi_payment_id)));
+  } catch (e) {
+    // An unreadable answer is not an empty one: nothing is raised and nothing is closed on a guess.
+    return { raised: 0, resolved: 0, failed: 1, error: why(e) };
+  }
+  let raised = 0, resolved = 0, failed = 0;
+  for (const id of (Array.isArray(c.ids) ? c.ids : [])) {
     try {
       await require('./_incidents').raise(db, {
         kind: 'paid_not_fulfilled',
@@ -528,7 +545,20 @@ async function raisePaidNotFulfilled(db, invariants) {
       log.warn('incident_raise_failed', { kind: 'paid_not_fulfilled', subject: String(id), error: why(e) });
     }
   }
-  return { raised, failed };
+  // Nothing else resolves this kind, so without this every payment that was ever flagged stays open forever, and
+  // the owner learns to stop reading the list. Only the rows that are no longer bad are closed.
+  try {
+    const open = await db.raw(`select subject from incidents where kind = 'paid_not_fulfilled' and state <> 'resolved'`);
+    for (const r of (Array.isArray(open) ? open : [])) {
+      if (bad.has(String(r.subject))) continue;
+      await require('./_incidents').resolve(db, { kind: 'paid_not_fulfilled', subject: String(r.subject) });
+      resolved++;
+    }
+  } catch (e) {
+    failed++;
+    log.warn('incident_resolve_failed', { kind: 'paid_not_fulfilled', error: why(e) });
+  }
+  return { raised, resolved, failed };
 }
 
 async function runDaily(db) {

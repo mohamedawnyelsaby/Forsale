@@ -100,7 +100,7 @@ test('it throws instead of guessing', () => {
   const cases = [
     () => translate('GET', 'listings', { query: 'id=like.x' }),                        // unknown operator
     () => translate('GET', 'listings', { query: 'select=owner:agents(username)' }),     // unknown embed
-    () => translate('GET', 'listings', { query: 'select=id', prefer: 'return=minimal' }),// unknown prefer token
+    () => translate('GET', 'listings', { query: 'select=id', prefer: 'return=headers-only' }), // unknown prefer token
     () => translate('DELETE', 'listings', { query: '' }),                              // no filter: would empty the table
     () => translate('GET', 'listings', { query: 'id;drop=eq.x' }),                     // identifier injection
     () => translate('POST', 'listings', { body: { a: 1 }, prefer: 'resolution=ignore-duplicates,resolution=merge-duplicates' }),
@@ -111,6 +111,21 @@ test('it throws instead of guessing', () => {
     () => translate('POST', 'profiles', { body: { username: 'x' }, prefer: 'resolution=merge-duplicates' }) // no pk, no target
   ];
   for (const run of cases) assert.throws(run, /query not supported/, String(run));
+});
+
+test('a batch POST is one insert of several rows, and return=minimal is a known no-op', () => {
+  // api/_events.js sends a batch. It used to fail twice over: the array body was "POST without an object body"
+  // and 'return=minimal' was an unknown token, so no funnel event was ever stored. Both are now supported, and
+  // this test is the one that keeps them supported - the fake database in tests/events.test.js accepts anything.
+  const batch = translate('POST', 'events', { body: [{ name: 'view', uid_hash: 'a' }, { name: 'search', uid_hash: 'b' }], prefer: 'return=minimal' });
+  assert.equal(batch.text.replace(/\s+/g, ' ').trim(),
+    'insert into "events" ("name", "uid_hash") values ($1, $2), ($3, $4)');
+  assert.deepEqual(batch.values, ['view', 'a', 'search', 'b']);
+  assert.equal(batch.rows, 'never', 'return=minimal asks for no body');
+  // one row is still one row, and rows of different shapes are refused rather than written with nulls
+  assert.equal(translate('POST', 'events', { body: { name: 'view' } }).values.length, 1);
+  assert.throws(() => translate('POST', 'events', { body: [{ name: 'view' }, { name: 'view', uid_hash: 'b' }] }), /query not supported/);
+  assert.throws(() => translate('POST', 'events', { body: [] }), /query not supported/);
 });
 
 test('DELETE is supported, and refuses to run without a filter', () => {

@@ -126,12 +126,14 @@ function translate(method, table, { query = '', body, prefer } = {}) {
   const parsed = parseQuery(query);
   const tokens = preferTokens(prefer);
   const representation = tokens.includes('return=representation');
+  // 'return=minimal' asks for no body, which is already what a POST/PATCH without return=representation does.
+  // It used to be an unknown token, so every caller that sent it got "query not supported" - api/_events.js did.
   const ignoreDupes = tokens.includes('resolution=ignore-duplicates');
   const mergeDupes = tokens.includes('resolution=merge-duplicates');
   const params = [];
   const M = String(method || 'GET').toUpperCase();
 
-  if (tokens.some(t => !['return=representation', 'resolution=ignore-duplicates', 'resolution=merge-duplicates'].includes(t))) {
+  if (tokens.some(t => !['return=representation', 'return=minimal', 'resolution=ignore-duplicates', 'resolution=merge-duplicates'].includes(t))) {
     fail(`prefer "${prefer}"`);
   }
   if (ignoreDupes && mergeDupes) fail('both resolution modes at once');
@@ -145,12 +147,23 @@ function translate(method, table, { query = '', body, prefer } = {}) {
   }
 
   if (M === 'POST') {
-    const row = body && typeof body === 'object' && !Array.isArray(body) ? body : null;
-    if (!row) fail('POST without an object body');
+    // A batch (an array of rows) is one insert of several tuples, not a sequence of round trips: api/_events.js
+    // writes a batch of funnel events in one statement. A row with a different set of columns is refused rather
+    // than written with nulls where the caller meant something.
+    const many = Array.isArray(body) ? body : [body];
+    if (!many.length) fail('POST with an empty body');
+    const row = many[0];
+    if (!row || typeof row !== 'object' || Array.isArray(row)) fail('POST without an object body');
     const cols = Object.keys(row).map(ident);
     if (!cols.length) fail('POST with an empty body');
-    for (const c of cols) params.push(row[c]);
-    let text = `insert into ${q(name)} (${cols.map(q).join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')})`;
+    for (const r of many) {
+      if (!r || typeof r !== 'object' || Array.isArray(r)) fail('POST without an object body');
+      if (Object.keys(r).length !== cols.length || cols.some(c => !Object.prototype.hasOwnProperty.call(r, c))) {
+        fail('POST with rows of different shapes');
+      }
+    }
+    const tuples = many.map(r => '(' + cols.map(c => { params.push(r[c]); return `$${params.length}`; }).join(', ') + ')');
+    let text = `insert into ${q(name)} (${cols.map(q).join(', ')}) values ${tuples.join(', ')}`;
     if (ignoreDupes || mergeDupes) {
       // ignore-duplicates means "this insert must never fail on a uniqueness rule", which is PostgREST's
       // behaviour: with no explicit target it catches ANY unique violation, not just the primary key. The

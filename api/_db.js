@@ -58,7 +58,9 @@ function db() {
 }
 
 // Postgres error codes that mean "the request was wrong", not "the server is broken".
-const BAD_REQUEST = new Set(['23505', '23503', '23514', '22P02', '23502', '42P01']);
+// 42P01 (undefined_table) is deliberately NOT here: a table that is missing is our schema, not the caller's
+// mistake, and answering 400 meant the fault was never logged and read as a bad request.
+const BAD_REQUEST = new Set(['23505', '23503', '23514', '22P02', '23502']);
 
 // The one place a statement is sent, so the pool and a transaction run exactly the same code.
 async function restOn(runner, method, table, { query = '', body, prefer } = {}) {
