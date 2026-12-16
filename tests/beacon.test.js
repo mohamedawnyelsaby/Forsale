@@ -1,0 +1,127 @@
+// T3: the beacon endpoint and the client manifest that judges it.
+//
+// The page decides what a complete answer looks like. A check the server silently stops sending is exactly the failure
+// a server-side "ok" cannot report on itself, so the manifest is hard-coded on the client and a missing id is red.
+const test = require('node:test');
+const assert = require('node:assert');
+
+process.env.SESSION_SECRET = 'test-secret-for-beacon';
+
+const beacon = require('../public/beacon.js');
+const { issue } = require('../api/_session.js');
+const GOOD = { schema_version: 1, nonce: 'n-1', checks: { db: 'ok', jobs: 'ok', invariants: 'ok' } };
+const expected = { schemaVersion: 1, nonce: 'n-1' };
+
+test('the manifest is green only for a complete, all-ok answer with the nonce echoed', () => {
+  const ok = beacon.checkManifest(GOOD, expected);
+  assert.equal(ok.ok, true, ok.reason);
+  assert.deepEqual(ok.missing, []);
+});
+
+test('a check missing from the response is caught by the client manifest', () => {
+  // The whole point: the server dropped a check and still says nothing is wrong. The page must not believe it.
+  const short = { schema_version: 1, nonce: 'n-1', checks: { db: 'ok', invariants: 'ok' } };
+  const verdict = beacon.checkManifest(short, expected);
+  assert.equal(verdict.ok, false);
+  assert.deepEqual(verdict.missing, ['jobs'], 'the missing id is named');
+  assert.match(verdict.reason, /missing check: jobs/);
+});
+
+test('unknown and fail are both red, and unknown is never treated as ok', () => {
+  for (const status of ['unknown', 'fail']) {
+    const v = beacon.checkManifest({ ...GOOD, checks: { ...GOOD.checks, invariants: status } }, expected);
+    assert.equal(v.ok, false, status + ' must be red');
+    assert.deepEqual(v.failing, ['invariants']);
+    assert.match(v.reason, new RegExp('invariants: ' + status));
+  }
+});
+
+test('a stale schema version or a nonce that is not echoed is red', () => {
+  assert.equal(beacon.checkManifest({ ...GOOD, schema_version: 2 }, expected).ok, false);
+  assert.match(beacon.checkManifest({ ...GOOD, nonce: 'other' }, expected).reason, /nonce/);
+  // and a response that is not an object at all
+  assert.equal(beacon.checkManifest(null, expected).ok, false);
+});
+
+/* ---------- the endpoint, through the real handler ---------- */
+function fake(seed = {}, { rawThrows = false } = {}) {
+  const tables = { profiles: [{ pi_uid: 'u-owner', username: 'owner', role: 'admin' }], listings: [], reservations: [], payments: [], job_run_log: [], ...seed };
+  const rest = async (method, table, { query = '' } = {}) => {
+    if (method !== 'GET') return [];
+    const rows = tables[table] || [];
+    if (table === 'profiles') return rows;
+    return rows;
+  };
+  const raw = async (sql) => {
+    const q = String(sql);
+    if (/^\s*set |^\s*reset /i.test(q)) return [];
+    if (rawThrows) throw new Error('the database is not answering');
+    if (/select 1 as ok/.test(q)) return [{ ok: 1 }];
+    if (/from job_run_log/.test(q)) return /min\(ran_at\)/.test(q) ? [{ first_at: new Date().toISOString() }] : [];
+    if (/from job_runs/.test(q)) return [];
+    if (/count\(\*\)/.test(q)) return [{ n: 0, ids: [] }];
+    return [];
+  };
+  return { configured: () => true, rest, raw, tables };
+}
+
+function load(db) {
+  const dbPath = require.resolve('../api/_db.js');
+  require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: db, children: [], paths: [] };
+  for (const m of ['../api/health.js', '../api/_jobs.js']) delete require.cache[require.resolve(m)];
+  return require('../api/health.js');
+}
+
+const res = () => ({
+  c: 200, body: null, headers: {},
+  status(c) { this.c = c; return this; },
+  json(j) { this.body = j; return this; },
+  setHeader(k, v) { this.headers[k.toLowerCase()] = v; }
+});
+const get = async (handler, query = {}, headers = {}) => {
+  const r = res();
+  await handler({ method: 'GET', url: '/api/health', query, headers }, r);
+  return r;
+};
+const token = () => 'Bearer ' + issue({ uid: 'u-owner', username: 'owner' });
+
+test('the beacon answers the owner, never caches, and echoes the nonce', async () => {
+  const health = load(fake());
+  const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
+
+  assert.equal(r.c, 200, JSON.stringify(r.body));
+  assert.equal(r.headers['cache-control'], 'no-store', 'a cached ok is a green bar over a dead database');
+  assert.equal(r.body.nonce, 'n-1', 'the nonce is echoed');
+  assert.equal(r.body.schema_version, 1);
+  assert.deepEqual(Object.keys(r.body.checks).sort(), ['db', 'invariants', 'jobs']);
+  assert.equal(beacon.checkManifest(r.body, expected).ok, true, 'and the client manifest accepts it');
+});
+
+test('without a session the beacon is 401, and still not cacheable', async () => {
+  const health = load(fake());
+  const r = await get(health, { beacon: '1', nonce: 'n-1' });
+  assert.equal(r.c, 401);
+  assert.equal(r.headers['cache-control'], 'no-store');
+});
+
+test('a dead database is a 503 with db:fail, and the checks it could not ask are unknown', async () => {
+  const health = load(fake({}, { rawThrows: true }));
+  const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
+
+  assert.equal(r.c, 503, 'a database that cannot answer is not a 200: ' + JSON.stringify(r.body));
+  assert.equal(r.body.ok, false);
+  assert.equal(r.body.checks.db, 'fail');
+  assert.equal(r.body.checks.jobs, 'unknown', 'we did not ask the jobs, so we do not claim anything about them');
+  assert.equal(r.body.checks.invariants, 'unknown');
+  assert.equal(beacon.checkManifest(r.body, expected).ok, false);
+});
+
+test('a server that drops a check from its own answer is caught by the page, not by the server', async () => {
+  const health = load(fake());
+  const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
+  // the server is honest here; the page's manifest is what catches a future server that is not
+  const short = { ...r.body, checks: { db: 'ok', invariants: 'ok' } };
+  const verdict = beacon.checkManifest(short, expected);
+  assert.equal(verdict.ok, false);
+  assert.deepEqual(verdict.missing, ['jobs']);
+});

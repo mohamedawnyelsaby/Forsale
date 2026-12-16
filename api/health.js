@@ -4,6 +4,7 @@
 // In production this endpoint is closed unless HEALTH_KEY is set in the environment: with no key configured it
 // answers 404 rather than describing the deployment to anyone who asks. The key is compared in constant time.
 const crypto = require('crypto');
+const log = require('./_log');
 const { PROVIDERS, state } = require('./ai');
 const db = require('./_db');
 const IS_PROD = () => process.env.VERCEL_ENV === 'production';
@@ -35,6 +36,57 @@ module.exports = async (req, res) => {
     // The endpoint reports what the run found, not a hard-coded success: a cron that could not read the database must
     // not answer 200 {"ok":true}. 503 is what a scheduler reads as "this run did not work".
     return res.status(run.ok === false ? 503 : 200).json({ ...run });
+  }
+
+  // The beacon: one small answer for the owner's page. It lives on this function because a thirteenth function is not
+  // allowed, it authorises on the app's own session (no second credential, no key page), and it is never cached - a
+  // cached "ok" is a green bar over a dead database. Every check is tri-state, and "unknown" is never "ok".
+  if (String((req.query || {}).beacon || '') === '1') {
+    res.setHeader('Cache-Control', 'no-store');
+    const nonce = String((req.query || {}).nonce || '').slice(0, 64);
+    try {
+      await require('./_auth').requireUser(req);
+    } catch (e) {
+      return res.status(401).json({ ok: false, error: 'unauthorized' });
+    }
+    const checks = { db: 'unknown', jobs: 'unknown', invariants: 'unknown' };
+    // A live select 1, with a short statement timeout, so an outage is detected here rather than by a job that may
+    // itself be dead. The timeout is set and reset on the pooled connection it borrows.
+    try {
+      await db.raw('set statement_timeout = 2000');
+      await db.raw('select 1 as ok');
+      checks.db = 'ok';
+    } catch (e) {
+      checks.db = 'fail';
+      log.warn('beacon', { check: 'db', error: String((e && e.message) || e).slice(0, 120) });
+    } finally {
+      try { await db.raw('reset statement_timeout'); } catch (e) { /* the connection is already unusable */ }
+    }
+    // With the database down, the other two checks are 'unknown', never 'fail': we did not ask them.
+    if (checks.db === 'ok') {
+      try {
+        const staleness = await require('./_jobs').jobStaleness(db);
+        checks.jobs = staleness.available === false ? 'unknown' : (staleness.stale.length ? 'fail' : 'ok');
+      } catch (e) {
+        checks.jobs = 'unknown';
+        log.warn('beacon', { check: 'jobs', error: String((e && e.message) || e).slice(0, 120) });
+      }
+      try {
+        const inv = await require('./_jobs').checkInvariants(db);
+        checks.invariants = (inv.unavailable > 0) ? 'unknown' : (inv.ok ? 'ok' : 'fail');
+      } catch (e) {
+        checks.invariants = 'unknown';
+        log.warn('beacon', { check: 'invariants', error: String((e && e.message) || e).slice(0, 120) });
+      }
+    }
+    const allOk = Object.keys(checks).every(k => checks[k] === 'ok');
+    return res.status(checks.db === 'fail' ? 503 : 200).json({
+      ok: allOk,
+      schema_version: require('./_beacon_config').CONFIG.schema_version,
+      nonce,
+      checks,
+      checked_at: new Date().toISOString()
+    });
   }
 
   const key = process.env.HEALTH_KEY;
