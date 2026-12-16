@@ -60,13 +60,16 @@ html[dir="rtl"] body{font-family:Inter,"Segoe UI",Tahoma,sans-serif}
     <p>Listings and messages stay while the account exists. Reservations stay as a record of what happened. When you delete your account, the identity goes and the anonymised payment record stays: <b>how long that record is kept is a decision of the operator and is not fixed by this page</b> — it will be stated here once decided. [[RETENTION_PERIOD_DECISION]]</p>
 
     <h2>Deleting your account</h2>
-    <p>You can delete your account from the account panel in the app. Deleting removes your username and company name, marks your listings deleted and removes their photos from storage, replaces the messages you wrote with a placeholder, and removes your team memberships. It is refused while you have a reservation in progress or a payment still being settled, so the other side is not stranded. After deletion the account cannot sign in again.</p>
+    <p>You can delete your account from the account panel in the app. Deleting removes your username and company name, marks your listings deleted and removes their title, description and photos from storage, deletes your saved searches, replaces the messages you wrote with a placeholder, and removes your team memberships: both the ones you held and the team of a company you ran. It is refused while you have a reservation in progress or a payment still being settled, so the other side is not stranded. After deletion the account cannot sign in again.</p>
 
     <h2>Taking your data with you</h2>
     <p>The same panel has an export that returns everything tied to your own account as JSON: your profile, your listings, your reservations, your payments, your memberships and the messages you sent.</p>
 
     <h2>Counting what happens, without counting you</h2>
     <p>We keep a count of a few actions: a listing viewed, a question asked to Marwan, a reservation started or paid, a listing created or paid for, a search, a share. Each row holds the name of the action, the day, and, when the action was about a listing, that listing's id. Your account appears only as a one-way hash made with a secret held on the server, so events from the same person can be counted together and the stored value cannot be turned back into a username. We do not store your IP address, your device, or anything that follows you to another site, and there is no third-party analytics script on any page. These counts are used to see where people give up, not to build a profile of anyone.</p>
+
+    <h2>Questions to Marwan</h2>
+    <p>Marwan is an AI advisor, not a person. When you ask him something, your question, the earlier questions in that same conversation and the public details of the listings being compared are sent to a model provider outside Forsale (today Google Gemini, Groq or Anthropic, whichever answers first) so that it can write the reply. Nothing about your account travels with them: no username, no Pi identity, no payment. How a provider handles what it receives is governed by its own terms, not by this page. A general question with no listing and no conversation behind it is cached for up to six hours under a one-way hash of the question, so the same question is not paid for twice; nothing in that cache says who asked.</p>
 
     <h2>Cookies and local storage</h2>
     <p>We use local storage for your session, your language and your theme, and for the homes you saved on this device. No advertising cookies, no cross-site tracking.</p>
@@ -111,13 +114,16 @@ html[dir="rtl"] body{font-family:Inter,"Segoe UI",Tahoma,sans-serif}
     <p>تبقى الإعلانات والرسائل ما دام الحساب قائمًا، وتبقى الحجوزات سجلًّا لما حدث. وعند حذف الحساب تذهب الهوية ويبقى سجل الدفع مجهول الهوية: <b>ومدة الاحتفاظ بذلك السجل قرار يخصّ مشغّل الموقع وليست محددة في هذه الصفحة</b> — وستُذكر هنا عند تحديدها. [[RETENTION_PERIOD_DECISION]]</p>
 
     <h2>حذف حسابك</h2>
-    <p>يمكنك حذف حسابك من لوحة الحساب داخل التطبيق. الحذف يزيل اسم المستخدم واسم الشركة، ويجعل إعلاناتك محذوفة ويزيل صورها من التخزين، ويستبدل رسائلك بعبارة بديلة، ويزيل عضويتك في الفرق. ويُرفض الحذف إذا كان لديك حجز جارٍ أو دفعة قيد التسوية، حتى لا يتضرر الطرف الآخر. وبعد الحذف لا يمكن للحساب تسجيل الدخول مرة أخرى.</p>
+    <p>يمكنك حذف حسابك من لوحة الحساب داخل التطبيق. الحذف يزيل اسم المستخدم واسم الشركة، ويجعل إعلاناتك محذوفة ويزيل عنوانها ووصفها وصورها من التخزين، ويحذف عمليات البحث المحفوظة لديك، ويستبدل رسائلك بعبارة بديلة، ويزيل عضويتك في الفرق: سواء العضويات التي كنت فيها أو فريق الشركة التي كنت تديرها. ويُرفض الحذف إذا كان لديك حجز جارٍ أو دفعة قيد التسوية، حتى لا يتضرر الطرف الآخر. وبعد الحذف لا يمكن للحساب تسجيل الدخول مرة أخرى.</p>
 
     <h2>أخذ بياناتك</h2>
     <p>في اللوحة نفسها يوجد تصدير يعيد كل ما يخصّ حسابك بصيغة JSON: ملفك الشخصي وإعلاناتك وحجوزاتك ومدفوعاتك وعضوياتك والرسائل التي أرسلتها.</p>
 
     <h2>نعدّ ما يحدث دون أن نعدّك أنت</h2>
     <p>نحتفظ بعدد قليل من الأحداث: إعلان تمت مشاهدته، سؤال لمروان، حجز بدأ أو دُفع، إعلان أُنشئ أو دُفع مقابله، بحث، مشاركة. ويحمل كل سجل اسم الحدث واليوم، ومعرّف الإعلان إن كان الحدث يخصّ إعلانًا. أما حسابك فيظهر بصيغة تجزئة أحادية الاتجاه بمفتاح سري على الخادم، فيمكن عدّ أحداث الشخص نفسه معًا ولا يمكن ردّ القيمة المخزّنة إلى اسم مستخدم. لا نخزّن عنوان IP ولا الجهاز ولا شيئًا يتبعك إلى موقع آخر، ولا يوجد أي سكربت تحليلات من طرف ثالث في أي صفحة. تُستخدم هذه الأعداد لمعرفة أين يتوقف الناس، لا لبناء ملف عن أحد.</p>
+
+    <h2>الأسئلة إلى مروان</h2>
+    <p>مروان مستشار ذكاء اصطناعي وليس شخصًا. عندما تسأله شيئًا، يُرسل سؤالك والأسئلة السابقة في المحادثة نفسها والتفاصيل العامة للإعلانات التي تُقارن إلى مزوّد نموذج خارج فورسيل (اليوم Google Gemini أو Groq أو Anthropic، أيّها أجاب أولًا) ليكتب الرد. ولا ينتقل معها شيء عن حسابك: لا اسم مستخدم ولا هوية Pi ولا دفعة. وكيفية تعامل المزوّد مع ما يستلمه يحكمها شروطه هو، لا هذه الصفحة. ويُحفظ السؤال العام الذي لا يخصّ إعلانًا ولا تسبقه محادثة لمدة تصل إلى ست ساعات بصيغة تجزئة أحادية الاتجاه للسؤال، حتى لا يُدفع ثمن السؤال نفسه مرتين؛ ولا يقول شيء في ذلك المخزون من الذي سأل.</p>
 
     <h2>ملفات تعريف الارتباط والتخزين المحلي</h2>
     <p>نستخدم التخزين المحلي للجلسة واللغة والمظهر وللعقارات المحفوظة على هذا الجهاز. لا ملفات إعلانية ولا تتبّع عبر المواقع.</p>
