@@ -406,14 +406,16 @@ async function jobStaleness(db, { now = Date.now(), config = CONFIG } = {}) {
     // A write dated in the future is not evidence of anything: not of a run, and not of a clean one. The skew
     // tolerance above exists for deciding whether the log is young, and is deliberately NOT applied here - a minute
     // of tolerance on the evidence is a minute in which a skewed row reads as a completed, clean run.
-    else if (lastCronAt > now) state = 'unknown';
+    // Its own state, not 'unknown': the log answered, the row is dated ahead, and a broken clock or a bad write is a
+    // different fact from a read that failed. Two surfaces told different stories about this one.
+    else if (lastCronAt > now) state = 'future';
     else if (latest.ok !== true) state = 'failed';                    // the latest cron run failed
     else if (lastOkAt == null) state = 'failed';
-    else if (lastOkAt > now) state = 'unknown';                       // a clean run we cannot date is not evidence either
+    else if (lastOkAt > now) state = 'future';
     else if (now - lastOkAt > every * config.overdue_factor) state = 'overdue';
     else state = 'ok';
     const overdueMs = lastOkAt != null ? now - lastOkAt - every : null;
-    if (state === 'overdue' || state === 'failed' || state === 'never' || state === 'unknown') stale.push(name);
+    if (state === 'overdue' || state === 'failed' || state === 'never' || state === 'unknown' || state === 'future') stale.push(name);
     if (state === 'grace') grace.push(name);
     if (state === 'never') neverRan.push(name);
     jobs[name] = {
@@ -453,7 +455,7 @@ async function jobHealth(db, { now = Date.now() } = {}) {
     // and a 57014 from a statement timeout would look exactly like a healthy job.
     const computed = staleness.jobs[name];
     const state = computed ? computed.state : 'unknown';
-    const isStale = state === 'overdue' || state === 'failed' || state === 'never' || state === 'unknown';
+    const isStale = state === 'overdue' || state === 'failed' || state === 'never' || state === 'unknown' || state === 'future';
     if (isStale) stale.push(name);
     if (state === 'never') neverRan.push(name);
     // The date beside the state comes from the same evidence as the state: the append-only log. The job_runs row is

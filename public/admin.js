@@ -140,6 +140,8 @@ function jobBlock(j){
   // 'unknown' is what a job reads when the run log could not be read at all: not a tick, and not a guess from the
   // stored heartbeat.
   if(state==='unknown') return `<div class="mrow"><div class="av">?</div><div style="flex:1"><b>${esc(name)}</b><small>${esc(T('ovJobUnknown'))}</small></div></div>`;
+  // A run dated in the future: the log answered, and the answer is a broken clock or a bad write.
+  if(state==='future') return `<div class="mrow"><div class="av">⚠</div><div style="flex:1"><b>${esc(name)}</b><small>${esc(T('ovJobFuture'))}</small></div></div>`;
   const mark=state==='ok'?'✓':(state==='grace'?'·':'⚠');
   // jobHealth returns last_ok_at, not last_cron_at: reading a field the route never sends is how the console printed
   // "last ran Invalid Date" for a job whose cron runs had all failed.

@@ -533,7 +533,7 @@ test('a run dated in the future is not evidence of health, and cannot buy the sy
   const out = await load(future).jobs.jobStaleness(future);
   // 'unknown', not 'failed': a row we cannot date is not evidence of a dead cron either. What it must never be is
   // evidence of a healthy one.
-  assert.equal(out.jobs.expire.state, 'unknown', 'a future timestamp is a clock we cannot trust, not a healthy job');
+  assert.equal(out.jobs.expire.state, 'future', 'a future timestamp is its own state: a broken clock, not a healthy job');
   assert.ok(out.stale.includes('expire'));
   // and the never-run jobs are NOT quietly promoted to grace by a future min(ran_at)
   assert.equal(out.jobs.alert.state, 'never', 'a future first row does not buy grace');
@@ -612,7 +612,7 @@ test('a clean run dated slightly in the future is not evidence either', async ()
   // as a completed, clean run.
   const db = fake({ job_run_log: [{ job: 'expire', ran_at: iso(30e3), source: 'cron', ok: true, count: 0, error: null }] });
   const out = await load(db).jobs.jobStaleness(db);
-  assert.equal(out.jobs.expire.state, 'unknown', JSON.stringify(out.jobs.expire));
+  assert.equal(out.jobs.expire.state, 'future', JSON.stringify(out.jobs.expire));
   assert.ok(out.stale.includes('expire'), 'and it is not counted as clean');
 });
 
@@ -645,6 +645,17 @@ test('D6: the date beside the state comes from the log, not from the row a lazy 
   });
   const h = await load(db).jobs.jobHealth(db);
   assert.equal(h.jobs.expire.state, 'overdue');
-  assert.equal(h.jobs.expire.last_ok_at, iso(-40 * HOUR), 'the date is the last clean CRON run: ' + h.jobs.expire.last_ok_at);
-  assert.notEqual(h.jobs.expire.last_ok_at, iso(-2 * HOUR), 'not the row the lazy run wrote');
+  // compared as instants: iso() is computed from the clock at call time, so two calls are milliseconds apart
+  const ageH = (Date.now() - Date.parse(h.jobs.expire.last_ok_at)) / 3600e3;
+  assert.ok(Math.abs(ageH - 40) < 0.01, 'the date is the last clean CRON run, 40h old: ' + h.jobs.expire.last_ok_at + ' (' + ageH.toFixed(2) + 'h)');
+  assert.ok(Math.abs(ageH - 2) > 1, 'not the row the lazy run wrote');
+});
+
+test('D5: a future-dated row is a named incident, not a silent red', async () => {
+  // The bar was red and the incident list was empty, and the console said the run log did not answer when it had.
+  const db = { calls: [], raw: async (sql, params) => { db.calls.push({ sql: String(sql).replace(/\s+/g, ' '), params }); return [{ kind: params[0], subject: params[1] }]; }, rest: async () => [] };
+  const out = await require('../api/_incidents.js').sync(db, { staleness: { available: true, jobs: { expire: { state: 'future' } } } });
+  assert.ok(out.raised.includes('job:expire'), out.raised.join(','));
+  const insert = db.calls.find(c => /^insert into incidents/.test(c.sql));
+  assert.equal(insert.params[3], 'future', 'and the note says what happened');
 });
