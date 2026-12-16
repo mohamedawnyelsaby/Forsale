@@ -63,3 +63,16 @@ test('the integration suite exists and is skipped, not failed, without a databas
   assert.match(pkg.scripts['test:integration'], /--test-concurrency=1/);
   assert.doesNotMatch(pkg.scripts.test, /integration/, 'plain npm test stays green without a database');
 });
+
+test('T8: the owner hand test exists, is bilingual, and marks what only he can prove', () => {
+  // The file is part of the product: if it disappears, the only proof for four things disappears with it.
+  const fs = require('fs'), path = require('path');
+  const md = fs.readFileSync(path.join(__dirname, '..', 'docs', 'beacon-hand-test.md'), 'utf8');
+  assert.match(md, /الدليل الوحيد/, 'it marks the steps only he can prove, in Arabic');
+  assert.match(md, /only proof/, 'and in English');
+  for (const word of ['forsale-homes.vercel.app', 'لوحة المالك', 'Owner console', 'اطّلعت عليه', 'Acknowledge']) {
+    assert.ok(md.includes(word), 'the script names: ' + word);
+  }
+  const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+  assert.match(readme, /beacon-hand-test\.md/, 'and the README points at it, so it is found');
+});

@@ -277,3 +277,9 @@ has happened here twice. The documented procedure is therefore:
 the catalog back — but it needs an **owner** connection string in `MIGRATE_DATABASE_URL`, because the application
 role does not own these tables and cannot run DDL. Keep that variable in the gitignored env file, mode 600, and use
 it only for migrations. Until an owner URL is available, the four steps above are the way.
+
+## The owner's hand test
+
+`docs/beacon-hand-test.md` is the five-minute check the owner runs on his phone, in Arabic and English, with the
+steps no automated test can prove marked as such. If you change what the bar or the console shows, change that file in
+the same commit.
