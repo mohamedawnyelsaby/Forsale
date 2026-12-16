@@ -1,5 +1,5 @@
-// A failed load and an empty catalogue must not look the same. The page keeps its sample listings in both cases
-// (a brand-new site has nothing else to show), but a failed fetch now says so, and the two states differ in the DOM.
+// A failed catalogue load and an empty catalogue are different: both hide previews in production,
+// but only the successful empty response offers the seller path.
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
 const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
@@ -21,7 +21,7 @@ function boot(listingsResponse) {
   return w;
 }
 
-test('a failed load says so, while an empty catalogue keeps the sample-listing note', async () => {
+test('a failed load says so, while an empty catalogue offers the seller path', async () => {
   const failed = boot(() => ({ ok: false, status: 500, json: async () => ({ error: 'server error' }) }));
   await wait(500);
   const noteFail = failed.document.getElementById('listNote');
@@ -35,7 +35,8 @@ test('a failed load says so, while an empty catalogue keeps the sample-listing n
   assert.equal(noteEmpty.hidden, true, 'an empty catalogue is not a failure and must not show the note');
 
   // the two states are not the same page
-  assert.notEqual(failed.document.querySelector('.grid, #grid').innerHTML, '');
+  assert.equal(failed.document.getElementById('emptyListings').hidden, true);
+  assert.equal(empty.document.getElementById('emptyListings').hidden, false);
   assert.notDeepEqual(
     failed.document.getElementById('listNote').outerHTML,
     empty.document.getElementById('listNote').outerHTML,

@@ -9,7 +9,7 @@ const PHOTO = 'https://sb.test/storage/v1/object/public/listing-photos/u1/a.jpg'
 const row = (id, over = {}) => ({ id, title: 'Palm Residence', city: 'Alexandria, Egypt', type: 'apt', price_pi: 150, beds: 2, baths: 1, area: 95,
   description: 'Nice flat\nSecond line', amenities: ['pool', 'sea'], photos: [PHOTO], status: 'active', seller: 'olivia', ...over });
 
-function boot({ listings = [row(ID1), row(ID2, { title: 'Garden Villa', photos: [], type: 'villa', price_pi: 400 })], hash = '', samples = false, mine = [], piInit } = {}) {
+function boot({ listings = [row(ID1), row(ID2, { title: 'Garden Villa', photos: [], type: 'villa', price_pi: 400 })], hash = '', samples = false, preview = false, mine = [], piInit } = {}) {
   const calls = [], payments = [];
   const w = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://x.test/' + hash, beforeParse(w) {
     w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
@@ -20,7 +20,7 @@ function boot({ listings = [row(ID1), row(ID2, { title: 'Garden Villa', photos: 
       const url = new URL(u, 'https://x.test'), method = o.method || 'GET'; calls.push({ path: url.pathname, query: url.search, method, headers: o.headers || {}, body: o.body });
       const ok = d => ({ ok: true, status: 200, json: async () => d });
       if (url.pathname === '/api/login') return ok({ sessionToken: 'tok-0123456789abcdef', user: { uid: 'u1', username: 'sally' } });
-      if (url.pathname === '/api/config') return ok({ db: true, show_samples: samples, reserve_pi: 5, listing_fee_pi: 1, sandbox: true, prices: {} });
+      if (url.pathname === '/api/config') return ok({ db: true, show_samples: samples, demo: preview, reserve_pi: 5, listing_fee_pi: 1, sandbox: true, prices: {} });
       if (url.pathname === '/api/listings' && method === 'GET') { const id = url.searchParams.get('id'); return id ? ok(row(id, { title: 'Deep Link Home' })) : ok({ listings }); }
       if (url.pathname === '/api/listings' && method === 'POST') return ok({ id: ID1 });
       if (url.pathname === '/api/listings' && method === 'PATCH') return ok(row(url.searchParams.get('id')));
@@ -62,8 +62,8 @@ test('a link to a listing that is not in the first page still opens (fetched by 
   assert.equal(d.querySelector('#pg h1').textContent, 'Deep Link Home');
 });
 
-test('an empty database never leaves the home page blank, even with samples switched off', async () => {
-  const { d } = boot({ listings: [], samples: false }); await wait(400);
+test('an opted-in preview with an empty database shows labelled sample fixtures', async () => {
+  const { d } = boot({ listings: [], samples: true, preview: true }); await wait(400);
   const cards = [...d.querySelectorAll('#grid .card')];
   assert.equal(cards.length, 6, 'the six samples stand in');
   assert.match(d.getElementById('grid').textContent, /Sample/, 'and they say what they are');
@@ -155,7 +155,7 @@ test('a Pi.init that never answers does not freeze sign-in', async () => {
 });
 
 test('a sample listing never offers a payable reservation', async () => {
-  const { d, click, payments } = boot({ samples: true }); await wait(400);
+  const { d, click, payments } = boot({ samples: true, preview: true }); await wait(400);
   const card = [...d.querySelectorAll('#grid .card')].find(c => /Skyline Penthouse/.test(c.textContent));
   assert.ok(card, 'the sample card is shown');
   click(card); await wait(60);
@@ -167,4 +167,19 @@ test('a sample listing never offers a payable reservation', async () => {
   assert.match(d.getElementById('toast').textContent, /sample listing/i);
   d.defaultView.buy('1'); await wait(20);                   // and the direct call is refused too
   assert.equal(payments.length, 0);
+});
+
+test('an empty public catalogue offers the seller path and never renders a sample', async () => {
+  const { w, d } = boot({ listings: [], samples: true });
+  try {
+    assert.equal(d.querySelectorAll('#grid .card').length, 0, 'before configuration has loaded');
+    await wait(400);
+    assert.equal(d.querySelectorAll('#grid .card').length, 0, 'a production response cannot enable samples');
+    assert.equal(d.getElementById('emptyListings').hidden, false);
+    assert.match(d.getElementById('emptyListings').textContent, /No homes listed in this area yet/);
+    assert.ok(d.getElementById('emptySell'));
+    d.getElementById('vMap').click();
+    assert.equal(d.getElementById('map').hidden, false);
+    assert.equal(d.querySelectorAll('#map .pin').length, 0);
+  } finally { w.close(); }
 });

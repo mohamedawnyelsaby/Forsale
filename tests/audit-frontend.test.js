@@ -41,7 +41,7 @@ test('C: the dashboard and the console load with a loading text, not the AI advi
 
 test('D: the sample-listings line hides once a real listing is on screen', () => {
   assert.match(html, /id="featp"/, 'the line has an id to hide');
-  assert.match(html, /fp\.hidden=L\.some\(x=>x&&x\.db\)/, 'and the render hides it when the list holds a real listing');
+  assert.match(html, /fp\.hidden=!CFG\.samples\|\|L\.some\(x=>x&&x\.db\)/, 'and the render hides it when the list holds a real listing');
 });
 
 test('F: sending a message is guarded against a double tap', () => {

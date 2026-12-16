@@ -1,4 +1,5 @@
-const { LISTINGS, cfg } = require('./_data');
+const { LISTINGS, cfg, samplesEnabled } = require('./_data');
+const { NOT_DEMO } = require('./_own');
 const db = require('./_db');
 const { limit } = require('./_limit');
 const { ipKey } = require('./_util');
@@ -24,7 +25,7 @@ const CACHE_TTL_MS = 6 * 3600 * 1000;
 const BUDGET_MS = 25000;
 const FILTER_MS = 6000;
 const remaining = deadline => Math.max(0, deadline - Date.now());
-const cacheKey = (lang, q) => crypto.createHash('sha256').update(`${lang}\n${String(q).toLowerCase().replace(/\s+/g, ' ').trim()}`).digest('hex');
+const cacheKey = (lang, q) => crypto.createHash('sha256').update(`catalogue-v2:${samplesEnabled() ? 'preview' : 'real'}\n${lang}\n${String(q).toLowerCase().replace(/\s+/g, ' ').trim()}`).digest('hex');
 // fetch with a hard timeout so a slow provider can't eat the whole function time
 const tfetch = (u, o, ms) => fetch(u, { ...o, signal: AbortSignal.timeout(ms) });
 const str = v => String(v || '').slice(0, 80);
@@ -33,7 +34,7 @@ const TYPE_NAME = { apt: 'apartment', villa: 'villa', com: 'commercial', land: '
 const toAi = r => ({ id: r.id, name: r.title, city: r.city, kind: TYPE_NAME[r.type] || r.type, price: Number(r.price_pi), bedrooms: r.beds, area: Number(r.area) });
 // What Marwan may talk about: real listings from the database (latest 12) plus the samples, unless SHOW_SAMPLES=false.
 async function context(b, filters) {
-  const samples = (process.env.SHOW_SAMPLES === 'false' ? [] : LISTINGS).map(toAi);
+  const samples = (samplesEnabled() ? LISTINGS : []).map(toAi);
   let all = samples, focus = null;
   if (db.configured()) {
     try {
@@ -44,10 +45,10 @@ async function context(b, filters) {
       if (filters && Object.keys(filters).length) {
         try { rows = (await require('./_search').search({ ...filters, limit: 12 })).listings; } catch (e) { rows = []; }
       }
-      if (!rows.length) rows = await db.rest('GET', 'listings', { query: `status=eq.active&select=${sel}&order=created_at.desc&limit=12` });
+      if (!rows.length) rows = await db.rest('GET', 'listings', { query: `status=eq.active&${NOT_DEMO}&select=${sel}&order=created_at.desc&limit=12` });
       all = [...rows.map(toAi), ...samples];
       const lid = String(b.listingId || '');
-      if (UUID.test(lid)) { const r = (await db.rest('GET', 'listings', { query: `id=eq.${lid}&status=eq.active&select=${sel}` }))[0]; if (r) focus = toAi(r); }
+      if (UUID.test(lid)) { const r = (await db.rest('GET', 'listings', { query: `id=eq.${lid}&status=eq.active&${NOT_DEMO}&select=${sel}` }))[0]; if (r) focus = toAi(r); }
     } catch (e) { /* fall back to samples */ }
   }
   if (!focus) focus = samples.find(l => String(l.id) === String(b.listingId)) || null;
@@ -64,7 +65,7 @@ const clean = t => String(t || '')
   .trim();
 
 const SYSTEM = 'You are Marwan, Forsale\'s AI real-estate advisor. If asked who you are, say your name is Marwan. ' +
-  'All listings are SAMPLE data with illustrative details: never claim facts beyond the provided fields ' +
+  'Use only the supplied listings, never invent a listing, and say when none are supplied. Never claim facts beyond the provided fields ' +
   '(no market prices, neighbourhood facts, legal or investment advice, or guarantees). ' +
   'All prices and payments in Forsale are in Pi (the symbol is π), set by sellers. Never print a field name, column name, identifier or anything with an underscore: write the price as "650 π", the area as "310 m²" and the bedrooms as "4 bedrooms", in Western digits (0-9) even in Arabic. Never mention dollars, euros or any other currency, never convert Pi to fiat and never state or guess what Pi is worth. ' +
   'The buyer pays a reservation fee in Pi, and the final price is agreed with the seller. ' +

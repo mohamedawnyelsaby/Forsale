@@ -10,10 +10,12 @@ const LISTINGS = [
 ];
 const LISTING_FEE = 1; // Pi
 // Editable in Vercel -> Environment Variables (RESERVATION_PI)
+// Preview fixtures only. SHOW_SAMPLES has no effect on production.
+const samplesEnabled = () => process.env.VERCEL_ENV === 'preview' && process.env.SHOW_SAMPLES !== 'false';
 const prices = () => Object.fromEntries(LISTINGS.map(l => [l.id, l.price_pi]));
 const cfg = () => ({
   prices: prices(), // the ONLY place sample prices are edited; the page reads them from /api/config
   reserve_pi: Number(process.env.RESERVATION_PI) > 0 ? Number(process.env.RESERVATION_PI) : 5,
   listing_fee_pi: LISTING_FEE
 });
-module.exports = { LISTINGS, LISTING_FEE, cfg };
+module.exports = { LISTINGS, LISTING_FEE, cfg, samplesEnabled };

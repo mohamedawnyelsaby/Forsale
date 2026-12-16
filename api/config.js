@@ -1,4 +1,4 @@
-const { cfg } = require('./_data');
+const { cfg, samplesEnabled } = require('./_data');
 const db = require('./_db');
 const log = require('./_log');
 const { limit } = require('./_limit');
@@ -92,11 +92,13 @@ async function report(req, res) {
   return res.status(204).end();
 }
 
-// Public settings. sandbox stays true until PI_SANDBOX=false (mainnet). show_samples hides the demo listings when false.
+// Public settings. Sample fixtures are preview-only, regardless of the production SHOW_SAMPLES value.
 module.exports = (req, res) => {
   const method = String((req.method || 'GET')).toUpperCase();
   const csp = String(((req.query || {}).csp) || '') === '1';
   if (csp && method === 'POST') return report(req, res);
   res.setHeader('Cache-Control', 'public, max-age=60');
-  res.json({ ...cfg(), sandbox: process.env.PI_SANDBOX !== 'false', db: db.configured(), show_samples: process.env.SHOW_SAMPLES !== 'false', contact_email: process.env.CONTACT_EMAIL || '', demo: process.env.VERCEL_ENV === 'preview' });
+  const show_samples = samplesEnabled();
+  const settings = cfg();
+  res.json({ ...settings, prices: show_samples ? settings.prices : {}, sandbox: process.env.PI_SANDBOX !== 'false', db: db.configured(), show_samples, contact_email: process.env.CONTACT_EMAIL || '', demo: process.env.VERCEL_ENV === 'preview' });
 };
