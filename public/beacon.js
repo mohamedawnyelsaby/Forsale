@@ -42,5 +42,22 @@
     return { ok: false, reason: reason, missing: missing || [], failing: failing || [], checks: null };
   }
 
-  return { CHECKS: CHECKS, STATUSES: STATUSES, checkManifest: checkManifest };
+  // The one decision the page makes. Green only when EVERY condition holds; a single failure is red, and the
+  // reasons say which. Nothing here is a heuristic: each condition is a fact the page can check for itself.
+  function verdict(input) {
+    var i = input || {};
+    var reasons = [];
+    if (Number(i.status) !== 200) reasons.push('http ' + (i.status == null ? 'missing' : i.status));
+    if (!i.body || typeof i.body !== 'object') reasons.push('the answer did not parse');
+    else {
+      var manifest = checkManifest(i.body, i.expected || {});
+      if (!manifest.ok) reasons.push(manifest.reason);
+      if (i.body.ok !== true) reasons.push('the server did not say ok');
+    }
+    // Staleness is the page's own knowledge: an answer from before the last deploy is not an answer about now.
+    if (i.stale === true) reasons.push('the answer is stale');
+    return { green: reasons.length === 0, reasons: reasons };
+  }
+
+  return { CHECKS: CHECKS, STATUSES: STATUSES, checkManifest: checkManifest, verdict: verdict };
 }));

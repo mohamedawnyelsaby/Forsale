@@ -9,7 +9,7 @@ process.env.SESSION_SECRET = 'test-secret-for-beacon';
 
 const beacon = require('../public/beacon.js');
 const { issue } = require('../api/_session.js');
-const GOOD = { schema_version: 1, nonce: 'n-1', checks: { db: 'ok', jobs: 'ok', invariants: 'ok' } };
+const GOOD = { ok: true, schema_version: 1, nonce: 'n-1', checks: { db: 'ok', jobs: 'ok', invariants: 'ok' } };
 const expected = { schemaVersion: 1, nonce: 'n-1' };
 
 test('the manifest is green only for a complete, all-ok answer with the nonce echoed', () => {
@@ -124,4 +124,36 @@ test('a server that drops a check from its own answer is caught by the page, not
   const verdict = beacon.checkManifest(short, expected);
   assert.equal(verdict.ok, false);
   assert.deepEqual(verdict.missing, ['jobs']);
+});
+
+/* ---------- T4: the pure verdict ---------- */
+test('only the fully good input is green, and every condition flipped alone is red', () => {
+  const good = { status: 200, body: GOOD, expected, stale: false };
+  const green = beacon.verdict(good);
+  assert.equal(green.green, true, JSON.stringify(green.reasons));
+  assert.deepEqual(green.reasons, []);
+
+  // each condition, flipped alone
+  const flips = {
+    'http status': { ...good, status: 500 },
+    'unparseable body': { ...good, body: null },
+    'nonce not echoed': { ...good, body: { ...GOOD, nonce: 'other' } },
+    'schema version': { ...good, body: { ...GOOD, schema_version: 9 } },
+    'a check removed': { ...good, body: { ...GOOD, checks: { db: 'ok', invariants: 'ok' } } },
+    'a check failing': { ...good, body: { ...GOOD, checks: { ...GOOD.checks, db: 'fail' } } },
+    'a check unknown': { ...good, body: { ...GOOD, checks: { ...GOOD.checks, jobs: 'unknown' } } },
+    'the server said ok:false': { ...good, body: { ...GOOD, ok: false } },
+    'a stale answer': { ...good, stale: true }
+  };
+  for (const [name, input] of Object.entries(flips)) {
+    const v = beacon.verdict(input);
+    assert.equal(v.green, false, name + ' must be red');
+    assert.ok(v.reasons.length >= 1, name + ' must say why');
+  }
+});
+
+test('the verdict names every reason it found, not just the first', () => {
+  const v = beacon.verdict({ status: 503, body: { ...GOOD, checks: { db: 'fail' } }, expected, stale: true });
+  assert.equal(v.green, false);
+  assert.ok(v.reasons.length >= 3, 'status, the checks and staleness: ' + JSON.stringify(v.reasons));
 });
