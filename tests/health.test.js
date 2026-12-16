@@ -73,3 +73,18 @@ test('outside production it stays open when no key is set, and is protected when
   assert.equal((await get(health(fakeDb()))).c, 401, 'a configured key protects every environment');
   clear();
 });
+
+test('D10: the health page says whether the database answered, not only that it is configured', async () => {
+  // `database: true` used to mean "the URL is set", which reads as "the database works" on a page whose whole job is
+  // to say what is broken.
+  const db = { configured: () => true, raw: async () => { throw new Error('connect ECONNREFUSED'); }, rest: async () => [] };
+  const dbPath = require.resolve('../api/_db.js');
+  require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: db, children: [], paths: [] };
+  for (const m of ['../api/health.js']) delete require.cache[require.resolve(m)];
+  const health = require('../api/health.js');
+  process.env.HEALTH_KEY = 'k';
+  const r = { c: 200, body: null, headers: {}, status(c) { this.c = c; return this; }, json(j) { this.body = j; return this; }, setHeader(k, v) { this.headers[k] = v; } };
+  await health({ method: 'GET', url: '/api/health', query: { key: 'k' }, headers: {} }, r);
+  assert.equal(r.body.database, true, 'the URL is configured');
+  assert.equal(r.body.database_ok, false, 'and the database did not answer, which is what the page must say');
+});

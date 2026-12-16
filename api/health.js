@@ -166,6 +166,9 @@ module.exports = async (req, res) => {
     try { await db.raw('select 1 as ok'); out.runtime.db_ms = Date.now() - t0; }
     catch (e) { out.runtime.db_ms = null; out.runtime.db_error = String(e.message || e).slice(0, 120); }
   }
+  // `database` above says the URL is configured, which is not the same as the database answering. Say both: a page that
+  // reports database:true while the connection is dead is the lie this endpoint exists to prevent.
+  out.database_ok = db.configured() ? (out.runtime.db_ms != null) : false;
   // How many payments are stuck unapplied, and since when.
   if (db.configured()) {
     try {

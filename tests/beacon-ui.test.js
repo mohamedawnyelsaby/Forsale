@@ -182,3 +182,14 @@ test('the two ambers say different things: a job not yet due is not a check that
   await beacon.run({ doc: arDoc, win: {}, token: 't', nonce: 'fixed', fetch: answer({ ...base, jobs_reason: 'grace' }) });
   assert.equal(arDoc.label.textContent, beacon.TEXT.ar.amberGrace);
 });
+
+test('D9: an answer the page refuses on its own terms is red, not amber', async () => {
+  // Every check says ok, but the nonce was not echoed (or the schema version is unknown). Nothing "could not run" -
+  // the page simply will not accept this answer, and the old amber said "some checks could not run", which was false.
+  const answer = body => async () => ({ status: 200, json: async () => body });
+  const allOk = { ok: true, schema_version: 1, nonce: 'other', checks: { db: 'ok', jobs: 'ok', invariants: 'ok' } };
+  const doc = stubDoc();
+  const v = await beacon.run({ doc, win: {}, token: 't', nonce: 'fixed', fetch: answer(allOk) });
+  assert.equal(v.green, false);
+  assert.equal(doc.el.attrs['data-state'], 'red', 'a refused answer is not "could not run"');
+});

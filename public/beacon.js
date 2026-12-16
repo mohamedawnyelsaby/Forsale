@@ -107,10 +107,17 @@
       .then(function (answer) {
         var v = verdict({ status: answer.status, body: answer.body, expected: expected, stale: false });
         if (v.green) { paint(doc, 'green', 'green'); return v; }
-        // a check that could not run is amber; a check that failed is red. Both are "not green", which is the point.
-        var unknownOnly = answer.body && answer.body.checks && Object.keys(answer.body.checks).every(function (k) {
-          return answer.body.checks[k] !== 'fail';
-        });
+        // Amber is for a check that could not run - and only for that. A good-looking answer the page refused on its
+        // own terms (a nonce that was not echoed, a schema version it does not know, a status that is not 200) is not
+        // "could not read": it is an answer this page will not accept, and that is red.
+        var checks = (answer.body && answer.body.checks) || null;
+        // The page's own terms: a 200, the nonce echoed, the schema version it knows. checkManifest() is not the test
+        // here - it calls any check that is not 'ok' a failure, and 'unknown' is exactly the case this branch is for.
+        var ownTerms = Number(answer.status) === 200 && !!answer.body
+          && (expected.nonce == null || String(answer.body.nonce || '') === String(expected.nonce))
+          && (expected.schemaVersion == null || Number(answer.body.schema_version) === Number(expected.schemaVersion));
+        var unknownOnly = ownTerms && checks &&
+          Object.keys(checks).every(function (k) { return checks[k] !== 'fail'; });
         var reason = answer.body && answer.body.jobs_reason;
         var amberKey = reason === 'grace' ? 'amberGrace' : 'amberUnreadable';
         paint(doc, unknownOnly ? 'amber' : 'red', unknownOnly ? amberKey : 'red');

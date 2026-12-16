@@ -88,7 +88,8 @@ async function admRefresh(){const el=$('adm');if(!el||!admTab)return;el.innerHTM
 // Acknowledged is still red - someone has seen it, the thing is still broken.
 function incidentsBlock(inc){
  const head=`<h3 class="serif" style="font-size:20px;margin:24px 0 10px">${esc(T('ovIncidents'))}</h3>`;
- if(!inc) return head+`<p class="note">${esc(T('admNoCounts'))}</p>`;
+ // null means the table could not be read. That is not "none": it is a gap, and it says so.
+ if(!inc) return head+`<p class="note">${esc(T('ovIncidentUnreadable'))}</p>`;
  const items=inc.items||[];
  // An empty table is not a fact about the world: it is an empty table. Saying "nothing is wrong" from it is how the
  // console told the owner everything was fine next to a red bar over a cron that had never been configured.
