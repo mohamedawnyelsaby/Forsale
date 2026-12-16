@@ -148,7 +148,7 @@ async function lastBeaconAt(db) {
 
 /* ---------- invariants ----------
 
-   Six statements that must be true of the money, checked and reported, never repaired. A repair here would be a
+   Ten statements that must be true of the money, checked and reported, never repaired. A repair here would be a
    guess: the console's retry and the owner's refund are the two ways a human settles a row, and this only says
    where to look. Read-only, bounded, and each check returns a count plus up to ten ids - enough to act on, not
    enough to page through. */
@@ -170,7 +170,7 @@ async function checkInvariants(db, { sample = 10 } = {}) {
   const slice = `[1:${Math.max(1, Math.min(50, sample))}]`;
   const check = r => ({ count: Number(r.n) || 0, ids: (r.ids || []).filter(Boolean) });
 
-  const [reserved, openRes, noRow, pending, owed, approved, suspendedSelling, paidUnreserved, paidNotFulfilled] = await Promise.all([
+  const [reserved, openRes, noRow, pending, owed, approved, suspendedSelling, paidUnreserved, paidNotFulfilled, unappliedOld] = await Promise.all([
     // 1. a home marked reserved must have exactly one paid reservation
     q('reserved_without_one_paid_reservation', `select count(*)::int as n, (array_agg(l.id))${slice} as ids from listings l
         where l.status = 'reserved'
@@ -211,11 +211,6 @@ async function checkInvariants(db, { sample = 10 } = {}) {
     // listing came of it - the one state where the buyer paid and the product never existed. Detection only: this
     // never repairs, never refunds and never touches the row. A repair here would be a guess about which of the two
     // halves failed, and the console's retry and the owner's refund are how a human settles it.
-    // "Bought nothing" means the thing it paid for does not EXIST, not that it exists in a different state. A listing
-    // fee whose listing was later sold, hidden, flagged or deleted still bought a listing; a listing fee on a listing
-    // that is still pending_payment is a different fault, and completed_listing_fee_still_pending already names it.
-    // Testing both halves for both kinds made every sold listing read as a payment that bought nothing - on the first
-    // real sale - and double counted the pending case.
     // "Bought nothing" means the thing it paid for is either absent or no longer standing in its favour. A listing
     // that exists in ANY state was bought - sold, hidden, flagged and deleted included, because the fee bought the
     // listing and what happened to it afterwards belongs to the checks that own those states. A reservation that
@@ -226,7 +221,14 @@ async function checkInvariants(db, { sample = 10 } = {}) {
             (p.kind = 'reservation' and not exists (select 1 from reservations r
                 where r.payment_id = p.pi_payment_id and r.status in ('paid','confirmed')))
             or (p.kind = 'listing_fee' and not exists (select 1 from listings l where l.id::text = p.listing_ref))
-          )`)
+          )`),
+    // 10. N4: a payment Pi completed that this server could not apply. Money taken with nothing given, and until now
+    // no check counted it - the alert path names it and the console has a retry, but the beacon, which is what says
+    // the money is in a state a human would recognise, did not look at it at all. One hour, the same line as check 6:
+    // a row seconds old may still be the retry in progress, and one still there an hour later has nobody dealing with
+    // it. Detection only: the console's retry and the owner's refund are how it gets settled, never this.
+    q('unapplied_older_than_1h', `select count(*)::int as n, (array_agg(pi_payment_id))${slice} as ids from payments
+        where status = 'unapplied' and created_at < $1`, [hourAgo])
   ]);
 
   const checks = {
@@ -238,7 +240,8 @@ async function checkInvariants(db, { sample = 10 } = {}) {
     approved_older_than_1h: check(approved),
     suspended_user_with_active_listings: check(suspendedSelling),
     paid_reservation_on_unreserved_listing: check(paidUnreserved),
-    paid_not_fulfilled: check(paidNotFulfilled)
+    paid_not_fulfilled: check(paidNotFulfilled),
+    unapplied_older_than_1h: check(unappliedOld)
   };
   const total = Object.values(checks).reduce((n, c) => n + c.count, 0);
   // ok is false when a check could not run: 'we could not ask' is not 'the money is fine'.

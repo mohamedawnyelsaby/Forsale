@@ -36,14 +36,14 @@ test('the build fails for a class with neither - the mutation this test exists f
   assert.equal(ok({ class: 'x', blind: true, en: 'a', ar: 'ب' }), true);
 });
 
-test('the nine money checks are all named as detected, not left implied', () => {
+test('the ten money checks are all named as detected, not left implied', () => {
   const list = incidents.blindSpots();
   const money = list.find(b => b.class === 'money_invariants');
   assert.ok(money && money.detected_by, 'the money checks are stated as detected');
-  // and the registry knows all nine by name, so a tenth check added without a statement is visible here
+  // and the registry knows all ten by name, so an eleventh check added without a statement is visible here
   const names = ['reserved_without_one_paid_reservation', 'open_reservation_payment_not_completed',
     'completed_reservation_without_reservation', 'completed_listing_fee_still_pending', 'refund_due_older_than_7d',
     'approved_older_than_1h', 'suspended_user_with_active_listings', 'paid_reservation_on_unreserved_listing',
-    'paid_not_fulfilled'];
-  assert.equal(names.length, 9);
+    'paid_not_fulfilled', 'unapplied_older_than_1h'];
+  assert.equal(names.length, 10);
 });

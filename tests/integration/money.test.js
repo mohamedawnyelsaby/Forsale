@@ -14,7 +14,7 @@ const R = h.UUID;
 // each check RAN.
 function expectAllChecksRan(inv, where) {
   assert.equal(inv.unavailable, 0, `${where}: checks that could not run: ${JSON.stringify(inv.unavailable_checks)}`);
-  assert.equal(Object.keys(inv.checks || {}).length, 9, `${where}: all nine checks are reported`);
+  assert.equal(Object.keys(inv.checks || {}).length, 10, `${where}: all ten checks are reported`);
 }
 
 // Each test starts from an empty schema and the app's own modules pointed at the test database.
@@ -259,7 +259,7 @@ test('a suspended seller\'s listings are not on offer in search', { skip: h.SKIP
   } finally { await c.end(); }
 });
 
-test('all nine invariant checks run against a real database, not just report zero', { skip: h.SKIP }, async () => {
+test('all ten invariant checks run against a real database, not just report zero', { skip: h.SKIP }, async () => {
   // The test that would have caught the fourth check: it joins listings.id (uuid) to payments.listing_ref (text), so
   // PostgreSQL refuses to plan it and the check had never run - silently a zero before P0-2, an anonymous
   // "unavailable: 1" after. Naming the checks is what makes this assertable.
@@ -277,7 +277,8 @@ test('all nine invariant checks run against a real database, not just report zer
       'paid_reservation_on_unreserved_listing',
       'refund_due_older_than_7d',
       'reserved_without_one_paid_reservation',
-      'suspended_user_with_active_listings'
+      'suspended_user_with_active_listings',
+      'unapplied_older_than_1h'
     ]);
   } finally { await c.end(); }
 });
@@ -367,6 +368,37 @@ test('T6: a payment recorded as paid that bought nothing is detected, and nothin
     assert.deepEqual(after, before, 'the check did not repair, refund or relabel anything');
     const res = await c.query('select count(*)::int as n from reservations where payment_id = $1', [pid]);
     assert.equal(res.rows[0].n, 0, 'and it did not invent the missing half');
+  } finally { await c.end(); }
+});
+
+test('N4: an unapplied payment older than an hour is counted by its own check, a fresh one is not, and the incident is raised', { skip: h.SKIP }, async () => {
+  const { c, db, jobs } = await fresh();
+  try {
+    await h.profile(db, 'buyer-n4');
+    // Pi completed the payment and this server could not apply it: money taken, nothing given, a human owes a decision.
+    await c.query(`insert into payments (pi_payment_id, uid, amount, status, kind, listing_ref, created_at)
+                   values ('n4-old', 'buyer-n4', 5, 'unapplied', 'reservation', $1, now() - interval '2 hours')`, [h.UUID(970)]);
+    // Seconds old: this may still be the retry in progress, so the check does not call it a fault yet.
+    await c.query(`insert into payments (pi_payment_id, uid, amount, status, kind, listing_ref, created_at)
+                   values ('n4-fresh', 'buyer-n4', 5, 'unapplied', 'reservation', $1, now())`, [h.UUID(971)]);
+
+    const inv = await jobs.checkInvariants(db);
+    expectAllChecksRan(inv, 'N4');
+    assert.equal(inv.checks.unapplied_older_than_1h.count, 1, JSON.stringify(inv.checks.unapplied_older_than_1h));
+    assert.ok(inv.checks.unapplied_older_than_1h.ids.includes('n4-old'), 'the payment sitting there is named');
+    assert.equal(inv.checks.unapplied_older_than_1h.ids.includes('n4-fresh'), false, 'the one just written is not');
+
+    // And the wiring: a failing check raises an incident, which is how the owner ever sees it.
+    const incidents = require('../../api/_incidents');
+    const sync = await incidents.sync(db, { invariants: inv });
+    assert.ok(sync.raised.includes('invariant:unapplied_older_than_1h'), JSON.stringify(sync));
+    const open = await incidents.openIncidents(db);
+    const row = open.items.find(i => i.kind === 'invariant' && i.subject === 'unapplied_older_than_1h');
+    assert.ok(row, 'the incident is on the list the console reads');
+
+    // Detection only: the row is exactly as it was.
+    const after = (await c.query('select status from payments where pi_payment_id = $1', ['n4-old'])).rows[0];
+    assert.equal(after.status, 'unapplied', 'the check did not retry, refund or relabel it');
   } finally { await c.end(); }
 });
 

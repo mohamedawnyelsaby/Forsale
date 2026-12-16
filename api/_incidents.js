@@ -167,7 +167,7 @@ async function sync(db, { staleness = null, invariants = null, now = new Date() 
 // `detected_by` names the check that would catch it. `blind` says plainly what this system cannot see. One of the two
 // must be present for every class, and the test fails the build when a class has neither.
 const BLIND_SPOTS = [
-  { class: 'money_invariants', detected_by: 'the nine money checks', en: 'Checked every beacon call and every daily run.', ar: 'تُفحص مع كل نداء بيكون وكل تشغيل يومي.' },
+  { class: 'money_invariants', detected_by: 'the ten money checks', en: 'Checked every beacon call and every daily run.', ar: 'تُفحص مع كل نداء بيكون وكل تشغيل يومي.' },
   { class: 'job_heartbeats', detected_by: 'job_run_log staleness', en: 'A job that has not run when it should is an incident.', ar: 'المهمة التي لم تعمل في وقتها تُصبح بلاغًا.' },
   { class: 'paid_not_fulfilled', detected_by: 'the daily scan', en: 'A payment that bought nothing is recorded and never repaired.', ar: 'الدفع الذي لم يشترِ شيئًا يُسجَّل ولا يُصلَح تلقائيًا.' },
   {

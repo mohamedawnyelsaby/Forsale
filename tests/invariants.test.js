@@ -71,6 +71,10 @@ function fake({ tables = {}, rawOverride = null } = {}) {
         && !t.listings.some(l => l.id === r.listing_id && l.status === 'reserved'));
       return [{ n: bad.length, ids: ids(bad.map(r => r.id)) }];
     }
+    if (/status = 'unapplied' and created_at </.test(q)) {
+      const bad = t.payments.filter(p => p.status === 'unapplied' && String(p.created_at) < String(params[0]));
+      return [{ n: bad.length, ids: ids(bad.map(p => p.pi_payment_id)) }];
+    }
     if (/status = 'approved' and created_at </.test(q)) {
       const bad = t.payments.filter(p => p.status === 'approved' && String(p.created_at) < String(params[0]));
       return [{ n: bad.length, ids: ids(bad.map(p => p.pi_payment_id)) }];
