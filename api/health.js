@@ -112,7 +112,11 @@ module.exports = async (req, res) => {
     if (checks.db === 'ok') {
       try { await require('./_jobs').recordBeacon(db); } catch (e) { /* recordBeacon already swallows its own errors */ }
     }
-    const allOk = Object.keys(checks).every(k => checks[k] === 'ok');
+    // A beacon that could not record what it found has not finished its job, so it does not call itself ok. With the
+    // incidents table missing, every write fails, the bar would go green over an incident log that is not being
+    // written at all, and the owner would be told all checks passed by a beacon that cannot remember anything.
+    const incidentsFailed = Boolean(incidents && incidents.failed > 0);
+    const allOk = Object.keys(checks).every(k => checks[k] === 'ok') && !incidentsFailed;
     return res.status(checks.db === 'fail' ? 503 : 200).json({
       ok: allOk,
       schema_version: require('./_beacon_config').CONFIG.schema_version,

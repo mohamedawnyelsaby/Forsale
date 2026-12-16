@@ -229,3 +229,24 @@ test('the beacon records its own heartbeat, so an empty incident list has an age
   await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
   assert.equal(db.beaconWrites.length, 1, 'one heartbeat per answer, written once per window by the statement itself');
 });
+
+test('D4: a beacon that could not record an incident does not call itself ok', async () => {
+  // The incidents table is missing: every incident write fails. The checks are all fine, but the beacon cannot record
+  // what it found, so "ok: true" would be a green bar over an incident log nothing is writing.
+  const db = fake({}, { cronRows: healthyCron(), firstCronAt: now() });
+  const raw = db.raw;
+  db.raw = async (sql, p) => {
+    if (/^insert into incidents/.test(String(sql).trim())) throw new Error('relation "incidents" does not exist');
+    if (/^update incidents/.test(String(sql).trim())) throw new Error('relation "incidents" does not exist');
+    if (/from incidents/.test(String(sql))) throw new Error('relation "incidents" does not exist');
+    return raw(sql, p);
+  };
+  const health = load(db);
+  const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
+  assert.equal(r.body.checks.jobs, 'ok', JSON.stringify(r.body.checks));
+  assert.ok(r.body.incidents && r.body.incidents.failed > 0, 'the writes failed: ' + JSON.stringify(r.body.incidents));
+  assert.equal(r.body.ok, false, 'so the answer is not ok');
+  // The manifest only inspects checks; the page's verdict also requires body.ok, and that is what turns the bar red.
+  const v = beacon.verdict({ status: r.c, body: r.body, expected, stale: false });
+  assert.equal(v.green, false, 'and the page goes red: ' + JSON.stringify(v.reasons));
+});
