@@ -49,7 +49,7 @@ test('acknowledging never resolves: the incident is still wrong', { skip: h.SKIP
   } finally { await c.end(); }
 });
 
-test('only a passing check resolves, and a resolved incident reopens after the re-arm window', { skip: h.SKIP }, async () => {
+test('only a passing check resolves, and a failing check reopens the row at once - G1', { skip: h.SKIP }, async () => {
   const { c, db, incidents } = await fresh();
   try {
     await incidents.raise(db, { kind: 'job_overdue', subject: 'expire' });
@@ -59,16 +59,20 @@ test('only a passing check resolves, and a resolved incident reopens after the r
     assert.ok(resolved.rearm_after, 'a re-arm time is set when it resolves');
     assert.equal((await incidents.openIncidents(db)).items.length, 0, 'a resolved incident is not on the list');
 
-    // Before the re-arm window: a repeat bumps the count but stays resolved, so a flapping check does not flicker.
+    // The sequence the review found: fail, resolve, fail again inside the 6h re-arm window. The check is failing NOW,
+    // so the row must be open NOW. It used to stay resolved, which left the bar red with an empty incident list.
     const soon = new Date(Date.now() + 60e3).toISOString();
     const early = await incidents.raise(db, { kind: 'job_overdue', subject: 'expire', now: soon });
-    assert.equal(early.state, 'resolved', 'still inside the re-arm window');
+    assert.equal(early.state, 'open', 'a currently failing check is open, inside the re-arm window or not');
+    assert.equal(early.resolved_at, null);
     assert.equal(Number(early.raised_count), 2);
+    const listed = await incidents.openIncidents(db);
+    assert.equal(listed.items.length, 1, 'and the console can see it while the bar is red');
 
-    // After it: the same raise opens it again, with no acknowledgement left over from the last time.
+    // And it stays open past the window, with the count still bumping: the window is about notification, not truth.
     const later = new Date(Date.now() + 7 * 3600e3).toISOString();
     const reopened = await incidents.raise(db, { kind: 'job_overdue', subject: 'expire', now: later });
-    assert.equal(reopened.state, 'open', 'past the re-arm window it is a live incident again');
+    assert.equal(reopened.state, 'open');
     assert.equal(reopened.resolved_at, null);
     assert.equal(Number(reopened.raised_count), 3);
   } finally { await c.end(); }
@@ -112,5 +116,27 @@ test('a long subject is one incident per distinct string, and an empty subject i
     assert.equal(again.items.length, 2);
     assert.equal(again.items.find(i => i.subject.endsWith(incidents.subjectKey(head + '-a').slice(-17))).raised_count >= 2, true);
     await assert.rejects(() => incidents.raise(db, { kind: 'job_overdue', subject: '   ' }), TypeError);
+  } finally { await c.end(); }
+});
+
+test('G1 end to end: a check that fails, resolves and fails again is open in the console, not empty', { skip: h.SKIP }, async () => {
+  // The exact sequence from the review, against the real sync() and the real openIncidents(): the bar is red, and the
+  // console must not say there is no incident - nor blame the beacon for not running when it is running fine.
+  const { c, db, incidents } = await fresh();
+  try {
+    const fail = { available: true, stale: ['expire'], grace: [], never_ran: [], jobs: { expire: { state: 'failed' }, reconcile: { state: 'ok' } } };
+    await incidents.sync(db, { staleness: fail });
+    assert.equal((await incidents.openIncidents(db)).items.length, 1, 'the first failure is an incident');
+
+    // the check passes: resolved
+    await incidents.sync(db, { staleness: { ...fail, stale: [], jobs: { expire: { state: 'ok' }, reconcile: { state: 'ok' } } } });
+    assert.equal((await incidents.openIncidents(db)).items.length, 0, 'a passing check closes it');
+
+    // and it fails again five minutes later, well inside the six-hour re-arm window
+    await incidents.sync(db, { staleness: fail });
+    const open = await incidents.openIncidents(db);
+    assert.equal(open.items.length, 1, 'a failing check is open again at once, and the console is not empty');
+    assert.equal(open.items[0].state, 'open');
+    assert.equal(open.items[0].subject, 'expire');
   } finally { await c.end(); }
 });

@@ -1,6 +1,7 @@
 // Incidents: one row per thing that is wrong, with the transitions the review asked for.
 //
-//   raise      -> open (a repeat bumps raised_count; after the re-arm window a resolved one reopens)
+//   raise      -> open (a repeat bumps raised_count, and a resolved row reopens at once: if the check is failing now,
+//                 the incident is open now. rearm_after is kept for notification, not for the state the console reads)
 //   acknowledge-> acknowledged. A human has seen it. It is still wrong, and it is still red.
 //   resolve    -> resolved. Only ever called because the underlying check passed, never because someone clicked.
 //
@@ -43,25 +44,19 @@ async function raise(db, { kind, subject = '', note = null, now = new Date() } =
     `insert into incidents (kind, subject, state, first_raised_at, last_raised_at, raised_count, note)
      values ($1, $2, 'open', $3, $3, 1, $4)
      on conflict (kind, subject) do update set
-       raised_count  = incidents.raised_count + 1,
-       last_raised_at = excluded.last_raised_at,
-       note          = coalesce(excluded.note, incidents.note),
-       state         = case when incidents.state = 'resolved'
-                             and incidents.rearm_after is not null
-                             and excluded.last_raised_at >= incidents.rearm_after
-                            then 'open' else incidents.state end,
-       resolved_at   = case when incidents.state = 'resolved'
-                             and incidents.rearm_after is not null
-                             and excluded.last_raised_at >= incidents.rearm_after
-                            then null else incidents.resolved_at end,
-       acknowledged_at = case when incidents.state = 'resolved'
-                               and incidents.rearm_after is not null
-                               and excluded.last_raised_at >= incidents.rearm_after
-                              then null else incidents.acknowledged_at end,
-       acknowledged_by = case when incidents.state = 'resolved'
-                               and incidents.rearm_after is not null
-                               and excluded.last_raised_at >= incidents.rearm_after
-                              then null else incidents.acknowledged_by end
+       -- A check that is failing NOW is open, whatever the row said a minute ago. The re-arm window is not a rule about
+       -- what is true; it is a rule about how often a person hears about it, and it belongs to raised_count and to
+       -- notification, not to the state the console reads. Reopening only after the window left the bar red with an
+       -- empty incident list, and the console then blamed the beacon itself.
+       raised_count    = incidents.raised_count + 1,
+       last_raised_at  = excluded.last_raised_at,
+       note            = coalesce(excluded.note, incidents.note),
+       -- reopen at once, with no re-arm delay: the check is failing now, so the incident is open now.
+       state           = case when incidents.state = 'resolved' then 'open' else incidents.state end,
+       resolved_at     = case when incidents.state = 'resolved' then null else incidents.resolved_at end,
+       -- an acknowledgement is a human saying they have seen it. It survives a repeat; only a resolve clears it.
+       acknowledged_at = case when incidents.state = 'resolved' then null else incidents.acknowledged_at end,
+       acknowledged_by = case when incidents.state = 'resolved' then null else incidents.acknowledged_by end
      returning *`,
     [clean(kind), subjectKey(subject), at, note == null ? null : clean(note)]
   );
