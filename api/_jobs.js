@@ -114,6 +114,38 @@ async function reconcileAll(db, { limit = 50, budgetMs = 8000, olderThanMs = 10 
   return { checked, applied, cancelled, untouched: rows.length - checked, failed, ok: failed === 0 };
 }
 
+// The beacon's heartbeat. One statement, and it writes at most once per window: the `where not exists` is the whole
+// rate limit, so a page load costs one cheap indexed insert attempt and not a write. It is deliberately not a job run -
+// different table - because job_run_log is what staleness is computed from and a beacon is not a job executing.
+const BEACON_WINDOW_MS = 5 * 60e3;
+async function recordBeacon(db, { now = new Date(), windowMs = BEACON_WINDOW_MS } = {}) {
+  const at = now instanceof Date ? now.toISOString() : String(now);
+  const since = new Date(new Date(at).getTime() - windowMs).toISOString();
+  try {
+    await db.raw(
+      `insert into beacon_runs (ran_at) select $1::timestamptz
+        where not exists (select 1 from beacon_runs where ran_at > $2::timestamptz)`,
+      [at, since]
+    );
+    return { recorded: true };
+  } catch (e) {
+    // A beacon that cannot write its heartbeat still answers: the checks are what the bar is for.
+    log.debug('beacon_runs_unavailable', { error: why(e) });
+    return { recorded: false, reason: 'beacon_runs not writable' };
+  }
+}
+
+// When a page last got an answer. Null means never, which the console says rather than guessing.
+async function lastBeaconAt(db) {
+  try {
+    const rows = await db.raw('select max(ran_at) as last_at from beacon_runs');
+    return (Array.isArray(rows) && rows[0] && rows[0].last_at) || null;
+  } catch (e) {
+    log.debug('beacon_runs_unavailable', { what: 'read', error: why(e) });
+    return null;
+  }
+}
+
 /* ---------- invariants ----------
 
    Six statements that must be true of the money, checked and reported, never repaired. A repair here would be a
@@ -504,4 +536,4 @@ async function runLazy(db) {
   return out;
 }
 
-module.exports = { expireReservations, runLazy, reconcileAll, unappliedSummary, alertUnapplied, alertTelegram, runDaily, checkInvariants, recordRun, jobHealth, jobStaleness, JOBS, BATCH };
+module.exports = { expireReservations, runLazy, reconcileAll, unappliedSummary, alertUnapplied, alertTelegram, runDaily, checkInvariants, recordRun, recordBeacon, lastBeaconAt, jobHealth, jobStaleness, JOBS, BATCH };

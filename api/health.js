@@ -108,6 +108,10 @@ module.exports = async (req, res) => {
         log.warn('beacon', { check: 'incidents', error: String((e && e.message) || e).slice(0, 120) });
       }
     }
+    // The heartbeat, so an empty incident list has an age on screen instead of reading as a fact about now.
+    if (checks.db === 'ok') {
+      try { await require('./_jobs').recordBeacon(db); } catch (e) { /* recordBeacon already swallows its own errors */ }
+    }
     const allOk = Object.keys(checks).every(k => checks[k] === 'ok');
     return res.status(checks.db === 'fail' ? 503 : 200).json({
       ok: allOk,

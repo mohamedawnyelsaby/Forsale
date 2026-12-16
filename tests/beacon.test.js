@@ -47,6 +47,7 @@ test('a stale schema version or a nonce that is not echoed is red', () => {
 // cronRows: what the staleness query sees. firstCronAt: what min(ran_at) where source = 'cron' returns - null means
 // no cron has ever run, which is the state a lazy page load must not be able to disguise.
 function fake(seed = {}, { rawThrows = false, cronRows = null, firstCronAt = null } = {}) {
+  const beaconWrites = [];
   const tables = { profiles: [{ pi_uid: 'u-owner', username: 'owner', role: 'admin' }], listings: [], reservations: [], payments: [], job_run_log: [], ...seed };
   const rest = async (method, table, { query = '' } = {}) => {
     if (method !== 'GET') return [];
@@ -62,12 +63,14 @@ function fake(seed = {}, { rawThrows = false, cronRows = null, firstCronAt = nul
     if (/from job_run_log/.test(q) && /min\(ran_at\)/.test(q)) return [{ first_at: firstCronAt }];
     if (/from job_run_log/.test(q)) return cronRows || [];
     if (/from job_runs/.test(q)) return [];
+    if (/insert into beacon_runs/.test(q)) { beaconWrites.push(q); return []; }
+    if (/max\(ran_at\) from beacon_runs/.test(q)) return [{ last_at: new Date().toISOString() }];
     if (/count\(\*\)/.test(q)) return [{ n: 0, ids: [] }];
     return [];
   };
   // tx() is how the beacon sets its statement timeout now: one connection, and the setting dies with it.
   const tx = async fn => fn({ raw, rest });
-  return { configured: () => true, rest, raw, tx, tables };
+  return { configured: () => true, rest, raw, tx, tables, beaconWrites };
 }
 
 function load(db) {
@@ -218,4 +221,11 @@ test('the beacon never changes a pooled connection: the timeout is set locally, 
   assert.equal(usedTx, true, 'the timeout is set inside a transaction');
   assert.equal(top.some(q => /^(set|reset) statement_timeout/i.test(q)), false,
     'nothing sets a session timeout on a pooled connection: ' + top.join(' | '));
+});
+
+test('the beacon records its own heartbeat, so an empty incident list has an age', async () => {
+  const db = fake({}, { cronRows: healthyCron(), firstCronAt: now() });
+  const health = load(db);
+  await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
+  assert.equal(db.beaconWrites.length, 1, 'one heartbeat per answer, written once per window by the statement itself');
 });

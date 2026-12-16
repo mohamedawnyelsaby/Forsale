@@ -69,6 +69,24 @@ function fake(seed = {}) {
       }
       return Object.values(groups);
     }
+    if (/beacon_runs/.test(q)) {
+      const rows = tables.beacon_runs || (tables.beacon_runs = []);
+      if (/^insert into beacon_runs/i.test(q)) {
+        // The fake models the statement, so it also refuses a different one: the window guard lives in the SQL (one
+        // statement, no read), and a version without it would be a write on every page load - R7's exact complaint.
+        if (!/where not exists \(select 1 from beacon_runs where ran_at >/.test(q)) {
+          throw new Error('the heartbeat insert is not the one this fake models: ' + q.slice(0, 140));
+        }
+        const [at, since] = params;
+        if (!rows.some(r => String(r.ran_at) > String(since))) rows.push({ ran_at: at });
+        return [];
+      }
+      if (/max\(ran_at\)/.test(q)) {
+        const last = rows.map(r => r.ran_at).sort().pop() || null;
+        return [{ last_at: last }];
+      }
+      throw new Error('the beacon query is not the one this fake models: ' + q.slice(0, 140));
+    }
     if (/job_runs/.test(q)) {
       const runs = tables.job_runs || (tables.job_runs = []);
       if (/^insert into job_runs/i.test(q)) {
@@ -596,4 +614,22 @@ test('a clean run dated slightly in the future is not evidence either', async ()
   const out = await load(db).jobs.jobStaleness(db);
   assert.equal(out.jobs.expire.state, 'unknown', JSON.stringify(out.jobs.expire));
   assert.ok(out.stale.includes('expire'), 'and it is not counted as clean');
+});
+
+test('the beacon heartbeat writes at most once per window, and a beacon row is not a job run', async () => {
+  const db = fake();
+  const { jobs } = load(db);
+  const t0 = new Date('2026-12-16T10:00:00Z');
+  await jobs.recordBeacon(db, { now: t0 });
+  await jobs.recordBeacon(db, { now: new Date(t0.getTime() + 60e3) });
+  await jobs.recordBeacon(db, { now: new Date(t0.getTime() + 4 * 60e3) });
+  assert.equal((db.tables.beacon_runs || []).length, 1, 'three page loads in five minutes are one heartbeat');
+  await jobs.recordBeacon(db, { now: new Date(t0.getTime() + 6 * 60e3) });
+  assert.equal((db.tables.beacon_runs || []).length, 2, 'past the window it records again');
+  assert.equal(await jobs.lastBeaconAt(db), new Date(t0.getTime() + 6 * 60e3).toISOString());
+
+  // and it cannot be mistaken for a job: staleness is computed from job_run_log only
+  const st = await jobs.jobStaleness(db);
+  assert.equal(st.jobs.expire.state, 'never', 'a beacon heartbeat is not a cron run');
+  assert.equal((db.tables.job_run_log || []).length, 0, 'nothing was written to the job log');
 });

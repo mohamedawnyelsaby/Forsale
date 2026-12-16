@@ -92,7 +92,12 @@ function incidentsBlock(inc){
  const items=inc.items||[];
  // An empty table is not a fact about the world: it is an empty table. Saying "nothing is wrong" from it is how the
  // console told the owner everything was fine next to a red bar over a cron that had never been configured.
- if(!items.length) return head+`<p class="note">${esc(T('ovIncidentNone'))}</p>`;
+ if(!items.length) {
+  // With the age: a list that is empty because nothing is wrong and one that is empty because no page has asked in two
+  // days are different facts, and only the time can tell them apart.
+  const at=inc.last_beacon_at?stamp(inc.last_beacon_at):null;
+  return head+`<p class="note">${esc(T('ovIncidentNone'))}${at?' '+esc(T('ovIncidentAsOf'))+' '+esc(at):' '+esc(T('ovIncidentNever'))}</p>`;
+ }
  const rows=items.map(i=>{
   const state=i.state==='acknowledged'?T('incAck'):T('incOpen');
   const when=day(i.last_raised_at)+(i.raised_count>1?' · ×'+i.raised_count:'')+(i.note?' · '+i.note:'');

@@ -252,6 +252,7 @@ async function adminOverview(db, user) {
   // The same six invariants the health output reports, so the owner sees a broken money state where he works.
   const invariants = await require('./_jobs').checkInvariants(db).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return null; });
   // What is wrong right now, as the beacon recorded it. Read-only: the console lists incidents, it does not close them.
+  const lastBeacon = await require('./_jobs').lastBeaconAt(db);
   const incidents = await require('./_incidents').openIncidents(db)
     .catch(e => { log.warn('read_failed', { where: '_my_admin', what: 'incidents', error: String((e && e.message) || e).slice(0, 120) }); return null; });
   // Which optional migrations this database has. A missing one is not an error - the code degrades - but it has to be
@@ -273,7 +274,7 @@ async function adminOverview(db, user) {
     invariants: invariants ? { ok: invariants.ok, total: invariants.total, checks: invariants.checks } : null,
     jobs: jobs || null,
     schema: schema || null,
-    incidents: incidents || null,
+    incidents: incidents ? { ...incidents, last_beacon_at: lastBeacon } : null,
     totals: {
       accounts: Object.values(newAccounts).reduce((a, b) => a + b, 0),
       listings: Object.values(newListings).reduce((a, b) => a + b, 0),

@@ -476,6 +476,15 @@ create table if not exists job_run_log (
 );
 create index if not exists job_run_log_job_source_ran_at on job_run_log (job, source, ran_at desc);
 
+-- The beacon's own heartbeat: when a page last asked and got an answer. Its own table, not a row in job_run_log, because
+-- the log's whole value is that its rows are job executions - and because staleness reads that table, so a beacon row
+-- there would be one filter away from being mistaken for a run. Written at most once per window by one statement.
+create table if not exists beacon_runs (
+  id      bigserial primary key,
+  ran_at  timestamptz not null default now()
+);
+create index if not exists beacon_runs_ran_at on beacon_runs (ran_at desc);
+
 -- T2: one row per thing that is wrong, not one row per time it was noticed. The unique key is what makes a repeat a
 -- counter bump instead of a second incident, and it is what makes the ack/resolve transitions unambiguous.
 -- state: open -> acknowledged (a human has seen it) -> resolved (the check passed). Acknowledging never resolves:
