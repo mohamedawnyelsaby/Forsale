@@ -19,7 +19,11 @@ const FEATURES = {
   saved_searches: { from: 'information_schema.tables', where: "table_name = 'saved_searches'" },
   events: { from: 'information_schema.tables', where: "table_name = 'events'" },
   rate_hits: { from: 'information_schema.tables', where: "table_name = 'rate_hits'" },
-  job_runs: { from: 'information_schema.tables', where: "table_name = 'job_runs'" }
+  job_runs: { from: 'information_schema.tables', where: "table_name = 'job_runs'" },
+  // T1 and T2. Both degrade quietly by design (the jobs still run, the beacon still answers), which is exactly why
+  // their absence has to be visible here rather than inferred from a missing feature.
+  job_run_log: { from: 'information_schema.tables', where: "table_name = 'job_run_log'" },
+  incidents: { from: 'information_schema.tables', where: "table_name = 'incidents'" }
 };
 
 const sql = () => 'select ' + Object.entries(FEATURES)

@@ -251,6 +251,9 @@ async function adminOverview(db, user) {
   ]);
   // The same six invariants the health output reports, so the owner sees a broken money state where he works.
   const invariants = await require('./_jobs').checkInvariants(db).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return null; });
+  // Which optional migrations this database has. A missing one is not an error - the code degrades - but it has to be
+  // visible where the owner works, or "the bar never turns green" is a mystery.
+  const schema = await require('./_schema').probe(db).catch(e => { log.warn('read_failed', { where: '_my_admin', what: 'schema', error: String((e && e.message) || e).slice(0, 120) }); return null; });
   // And the same heartbeat: which job last finished, and whether one has gone quiet for more than a day and a half.
   const jobs = await require('./_jobs').jobHealth(db).catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return null; });
   const newAccounts = byDay(accounts), newListings = byDay(listings);
@@ -266,6 +269,7 @@ async function adminOverview(db, user) {
     refunds_due: total(owed),
     invariants: invariants ? { ok: invariants.ok, total: invariants.total, checks: invariants.checks } : null,
     jobs: jobs || null,
+    schema: schema || null,
     totals: {
       accounts: Object.values(newAccounts).reduce((a, b) => a + b, 0),
       listings: Object.values(newListings).reduce((a, b) => a + b, 0),

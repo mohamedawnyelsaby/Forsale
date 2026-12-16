@@ -525,3 +525,19 @@ test('grace is visible as grace, not as all clear', async () => {
   assert.equal(health.jobs.expire.state, 'grace');
   assert.equal(health.jobs.expire.stale, false);
 });
+
+test('jobHealth takes each job state from the staleness result, not from the stored heartbeat', async () => {
+  // The review found a mutation that reverted this wiring and passed all 503 tests: the console would then paint a
+  // green tick over a job whose cron had been dead for days. This pins the wiring.
+  const db = fake({ job_run_log: [
+    { job: 'expire', ran_at: iso(-4 * 24 * HOUR), source: 'cron', ok: true, count: 1, error: null }
+  ] });
+  const { jobs } = load(db);
+  const staleness = await jobs.jobStaleness(db);
+  const health = await jobs.jobHealth(db);
+
+  assert.equal(staleness.jobs.expire.state, 'overdue');
+  assert.equal(health.jobs.expire.state, staleness.jobs.expire.state, 'the console shows the computed state');
+  assert.ok(health.stale.includes('expire'), 'and the job is in the stale list the console reads');
+  assert.equal(health.jobs.expire.stale, true);
+});

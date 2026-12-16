@@ -73,6 +73,15 @@ function auditQuery(cursor){
 // Re-render the open tab: from the cache, or from the server when an action invalidated it.
 async function admRefresh(){const el=$('adm');if(!el||!admTab)return;el.innerHTML=admShell(admTab);await renderAdm(admTab)}
 
+// What this database is missing. The code degrades without these tables, which is why their absence must be said out
+// loud here rather than discovered as "the bar never turns green".
+function schemaBlock(sc){
+ if(!sc) return '';
+ const missing=Object.keys(sc).filter(k=>sc[k]===false);
+ if(!missing.length) return '';
+ return `<div class="mrow"><div class="av">⚠</div><div style="flex:1"><b>${esc(T('ovSchema'))}</b><small>${esc(missing.join(', '))}</small></div></div>`;
+}
+
 // The money invariants: eight counts that must all be zero. A count above zero is money in a state a human has to
 // settle, and an unavailable check is not a zero - the fourth one compared a uuid to text and had never run.
 function invBlock(inv){
@@ -120,6 +129,7 @@ const ADM_RENDER={
    +`<div class="mrow"><div class="av">🔖</div><div style="flex:1"><b>${esc(T('ovReservations'))}</b><small>${chips(d.reservations_by_status)}</small></div></div>`
    +stat('!',T('ovFlagged'),d.flagged_open||0)
    +stat('↩',T('ovRefunds'),d.refunds_due||0)
+   +schemaBlock(d.schema)
    +invBlock(d.invariants)
    +jobBlock(d.jobs)
    +`<h3 class="serif" style="font-size:20px;margin:24px 0 10px">${esc(T('ovPerDay'))}</h3>`+(dayRows||`<p class="note">${esc(T('admNothing'))}</p>`);
