@@ -479,3 +479,24 @@ create table if not exists job_run_log (
   error   text
 );
 create index if not exists job_run_log_job_source_ran_at on job_run_log (job, source, ran_at desc);
+
+-- T2: one row per thing that is wrong, not one row per time it was noticed. The unique key is what makes a repeat a
+-- counter bump instead of a second incident, and it is what makes the ack/resolve transitions unambiguous.
+-- state: open -> acknowledged (a human has seen it) -> resolved (the check passed). Acknowledging never resolves:
+-- only the check passing does, and a resolved incident may raise again after its re-arm window.
+create table if not exists incidents (
+  id                bigserial primary key,
+  kind              text not null,
+  subject           text not null default '',
+  state             text not null default 'open' check (state in ('open','acknowledged','resolved')),
+  first_raised_at   timestamptz not null default now(),
+  last_raised_at    timestamptz not null default now(),
+  raised_count      int not null default 1,
+  note              text,
+  acknowledged_at   timestamptz,
+  acknowledged_by   text,
+  resolved_at       timestamptz,
+  rearm_after       timestamptz,
+  unique (kind, subject)
+);
+create index if not exists incidents_unresolved on incidents (state) where state <> 'resolved';

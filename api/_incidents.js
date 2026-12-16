@@ -1,0 +1,88 @@
+// Incidents: one row per thing that is wrong, with the transitions the review asked for.
+//
+//   raise      -> open (a repeat bumps raised_count; after the re-arm window a resolved one reopens)
+//   acknowledge-> acknowledged. A human has seen it. It is still wrong, and it is still red.
+//   resolve    -> resolved. Only ever called because the underlying check passed, never because someone clicked.
+//
+// Every transition is one statement, so two callers cannot interleave into a state neither of them meant. Nothing here
+// repairs money or changes a listing: an incident is a record, not an action.
+const log = require('./_log');
+const { CONFIG } = require('./_beacon_config');
+
+const STATES = ['open', 'acknowledged', 'resolved'];
+const clean = v => String(v == null ? '' : v).slice(0, 200);
+
+// Raise, or bump. `now` is passed in so a test can move the clock without waiting for it.
+async function raise(db, { kind, subject = '', note = null, now = new Date() } = {}) {
+  const at = now instanceof Date ? now.toISOString() : String(now);
+  const rows = await db.raw(
+    `insert into incidents (kind, subject, state, first_raised_at, last_raised_at, raised_count, note)
+     values ($1, $2, 'open', $3, $3, 1, $4)
+     on conflict (kind, subject) do update set
+       raised_count  = incidents.raised_count + 1,
+       last_raised_at = excluded.last_raised_at,
+       note          = coalesce(excluded.note, incidents.note),
+       state         = case when incidents.state = 'resolved'
+                             and incidents.rearm_after is not null
+                             and excluded.last_raised_at >= incidents.rearm_after
+                            then 'open' else incidents.state end,
+       resolved_at   = case when incidents.state = 'resolved'
+                             and incidents.rearm_after is not null
+                             and excluded.last_raised_at >= incidents.rearm_after
+                            then null else incidents.resolved_at end,
+       acknowledged_at = case when incidents.state = 'resolved'
+                               and incidents.rearm_after is not null
+                               and excluded.last_raised_at >= incidents.rearm_after
+                              then null else incidents.acknowledged_at end,
+       acknowledged_by = case when incidents.state = 'resolved'
+                               and incidents.rearm_after is not null
+                               and excluded.last_raised_at >= incidents.rearm_after
+                              then null else incidents.acknowledged_by end
+     returning *`,
+    [clean(kind), clean(subject), at, note == null ? null : clean(note)]
+  );
+  return (Array.isArray(rows) && rows[0]) || null;
+}
+
+// A human has seen it. That is all it means: the state is still wrong and the bar is still red.
+async function acknowledge(db, { kind, subject = '', by = null, now = new Date() } = {}) {
+  const at = now instanceof Date ? now.toISOString() : String(now);
+  const rows = await db.raw(
+    `update incidents set state = 'acknowledged', acknowledged_at = $3, acknowledged_by = $4
+      where kind = $1 and subject = $2 and state = 'open'
+      returning *`,
+    [clean(kind), clean(subject), at, by == null ? null : clean(by)]
+  );
+  return (Array.isArray(rows) && rows[0]) || null;
+}
+
+// The check passed. This is the only path to 'resolved', and it is the caller's job to have actually checked.
+async function resolve(db, { kind, subject = '', now = new Date() } = {}) {
+  const at = now instanceof Date ? now.toISOString() : String(now);
+  const rearm = new Date(new Date(at).getTime() + CONFIG.rearm_ms).toISOString();
+  const rows = await db.raw(
+    `update incidents set state = 'resolved', resolved_at = $3, rearm_after = $4
+      where kind = $1 and subject = $2 and state <> 'resolved'
+      returning *`,
+    [clean(kind), clean(subject), at, rearm]
+  );
+  if (Array.isArray(rows) && rows[0]) return rows[0];
+  // already resolved: say what is there rather than failing, so a repeated passing check is not an error
+  const again = await db.raw('select * from incidents where kind = $1 and subject = $2', [clean(kind), clean(subject)]);
+  return (Array.isArray(again) && again[0]) || null;
+}
+
+// Everything that is still wrong. A resolved incident is history, not a problem.
+async function openIncidents(db) {
+  const rows = await db.raw(
+    `select kind, subject, state, first_raised_at, last_raised_at, raised_count, note, acknowledged_at, acknowledged_by
+       from incidents where state <> 'resolved' order by last_raised_at desc limit 100`
+  );
+  return (Array.isArray(rows) ? rows : []).map(r => ({
+    kind: r.kind, subject: r.subject, state: r.state, raised_count: Number(r.raised_count) || 0,
+    first_raised_at: r.first_raised_at, last_raised_at: r.last_raised_at,
+    note: r.note || null, acknowledged_at: r.acknowledged_at || null, acknowledged_by: r.acknowledged_by || null
+  }));
+}
+
+module.exports = { raise, acknowledge, resolve, openIncidents, STATES };
