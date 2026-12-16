@@ -179,8 +179,8 @@ const BLIND_SPOTS = [
   {
     class: 'browser_client',
     blind: true,
-    en: 'A page that never loads, or a browser that blocks our script, cannot report on itself. The bar is the only signal, and it only exists for the owner.',
-    ar: 'الصفحة التي لا تُحمَّل، أو المتصفح الذي يمنع سكربتنا، لا يستطيع الإبلاغ عن نفسه. الشريط هو الإشارة الوحيدة، وهو للمالك فقط.'
+    en: 'A page that never loads, or a browser that blocks our script, cannot report on itself. What we do have is the heartbeat: every answer is recorded, so the console shows how long ago any page last asked, and an empty incident list is shown with that age rather than as a fact about now. What the heartbeat cannot say is why it stopped - a page that failed to load and an owner who has not opened the app for two days look identical from here.',
+    ar: 'الصفحة التي لا تُحمَّل، أو المتصفح الذي يمنع سكربتنا، لا يستطيع الإبلاغ عن نفسه. ما لدينا هو النبض: كل إجابة تُسجَّل، فتعرض اللوحة كم مضى على آخر سؤال من أي صفحة، وتُعرض قائمة البلاغات الفارغة مع هذا العمر لا كحقيقة عن اللحظة. وما لا يستطيع النبض قوله هو السبب: صفحة فشل تحميلها ومالك لم يفتح التطبيق يومين يبدوان من هنا بالشكل نفسه.'
   },
   {
     class: 'notifications',
