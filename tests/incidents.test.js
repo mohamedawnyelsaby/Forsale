@@ -166,3 +166,31 @@ test('D7: the unavailable incident closes when every check runs again', async ()
   });
   assert.ok(repaired.resolved.includes('invariant:unavailable'), repaired.resolved.join(','));
 });
+
+/* ---------- the three rules a mutation sweep found no catcher for ---------- */
+test('acknowledge is not resolve: the row stays open and says a human has seen it', async () => {
+  const calls = [];
+  const db = { raw: async (sql, params) => { calls.push({ sql: String(sql).replace(/\s+/g, ' ').trim(), params }); return [{ kind: params[0], subject: params[1], state: 'acknowledged' }]; }, rest: async () => [] };
+  await incidents.acknowledge(db, { kind: 'job', subject: 'expire', by: 'owner' });
+  const sql = calls[0].sql;
+  assert.match(sql, /set state = 'acknowledged'/, 'the transition sets acknowledged');
+  assert.doesNotMatch(sql, /'resolved'/, 'and never resolved: only a passing check resolves');
+  assert.match(sql, /acknowledged_by/, 'and records who looked');
+});
+
+test('a resolved incident reopens immediately on the next raise, with no re-arm delay', async () => {
+  const calls = [];
+  const db = { raw: async (sql, params) => { calls.push({ sql: String(sql).replace(/\s+/g, ' ').trim(), params }); return [{ kind: params[0], subject: params[1], state: 'open' }]; }, rest: async () => [] };
+  await incidents.raise(db, { kind: 'job', subject: 'expire' });
+  const sql = calls[0].sql;
+  assert.match(sql, /state\s+= case when incidents\.state = 'resolved' then 'open'/, 'a resolved row reopens at once');
+  assert.doesNotMatch(sql, /rearm_after\s+and/, 'and the reopen is not gated on the re-arm window');
+});
+
+test("sync records a fault, not a state: 'unknown' and 'grace' raise nothing", async () => {
+  // A mutation sweep found this rule had no catcher: sync was changed to raise on 'unknown' and every test still passed.
+  const db = rec();
+  const out = await incidents.sync(db, { staleness: { available: true, jobs: { expire: { state: 'unknown' }, reconcile: { state: 'grace' } } } });
+  assert.deepEqual(out.raised, [], 'neither is a fault: unknown means the read failed, grace means the turn has not come');
+  assert.deepEqual(out.resolved, [], 'and neither resolves anything either');
+});
