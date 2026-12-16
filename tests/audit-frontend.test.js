@@ -57,3 +57,12 @@ test('N: the photo lightbox no longer covers the owner\'s health bar', () => {
   assert.ok(lb && beacon, 'both z-indexes are declared');
   assert.ok(Number(beacon[1]) > Number(lb[1]), 'the bar is above the lightbox: ' + beacon[1] + ' > ' + lb[1]);
 });
+
+test('E: a suspended seller keeps the reason on the dashboard, and is told who to write to', () => {
+  const dash = /function renderDash\(\)\{[\s\S]*?\n\}/.exec(html);
+  assert.ok(dash, 'the dashboard render is there');
+  assert.doesNotMatch(dash[0], /el\.innerHTML=susBanner\(\)/, 'the banner is not painted before a render that replaces it');
+  assert.match(dash[0], /renderSeller\(el,ls,rs\);[\s\S]*insertAdjacentHTML\('afterbegin',banner\)/, 'it goes in after the role render');
+  assert.match(html, /CFG&&CFG\.contact\)/, 'the contact address is read from where CFG actually keeps it');
+  assert.doesNotMatch(html, /CFG\.contact_email/, 'and not from a field CFG never sets');
+});

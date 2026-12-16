@@ -757,10 +757,12 @@ function openAdmin(tab){
 function closeAdm(){if(window.__admClose)window.__admClose()}
 
 function renderDash(){const {role,ls,rs,co}=dashData,el=$('dash').querySelector('.dw');
- if(susBanner())el.innerHTML=susBanner();
  if(role==='company')renderCompany(el,co,rs);
  else if(role==='buyer')renderBuyer(el,rs);
- else renderSeller(el,ls,rs)}
+ else renderSeller(el,ls,rs);
+ // The banner goes in after the role renders, never before: each of the three replaces the panel's whole contents, so
+ // a suspended seller was told why for one paint and then had the reason wiped by their own dashboard.
+ const banner=susBanner();if(banner)el.insertAdjacentHTML('afterbegin',banner)}
 
 /* seller: my listings and their state, who reserved each, and what is waiting on me */
 function renderSeller(el,ls,rs){
@@ -950,7 +952,9 @@ $('askSug').onclick=e=>{if(e.target.tagName==='BUTTON')askSend(e.target.textCont
 function susBlocked(){if(me&&me.suspended){toast(T('susBody'));return true}return false}
 function susBanner(){
  if(!me||!me.suspended)return '';
- const contact=(CFG&&CFG.contact_email)?`<div class="loc"><bdi dir="ltr">${esc(CFG.contact_email)}</bdi></div>`:'';
+ // CFG stores the address as `contact` (set from c.contact_email at boot); reading contact_email here meant the
+ // suspended seller was never shown who to write to.
+ const contact=(CFG&&CFG.contact)?`<div class="loc"><bdi dir="ltr">${esc(CFG.contact)}</bdi></div>`:'';
  return `<div class="warn" role="status" style="margin:0 0 14px"><b>${esc(T('susTitle'))}</b><div>${esc(T('susBody'))}</div>${contact?`<small>${esc(T('susContact'))}</small>${contact}`:''}</div>`;
 }
 
