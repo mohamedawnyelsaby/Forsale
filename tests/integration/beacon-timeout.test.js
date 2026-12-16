@@ -12,7 +12,11 @@ process.env.SESSION_SECRET = process.env.SESSION_SECRET || 'test-secret-for-the-
 async function fresh() {
   const c = await h.client();
   await h.rebuild(c);
-  return { c, ...h.app() };
+  const app = h.app();
+  // The beacon answers only the owner now, so a test that calls it has to be the owner: the profile is what the route
+  // checks, not the session alone.
+  await h.profile(app.db, 'u-owner', { role: 'admin' });
+  return { c, ...app };
 }
 const res = () => ({
   c: 200, body: null, headers: {},
