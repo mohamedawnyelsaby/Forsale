@@ -370,7 +370,7 @@ test('T6: a payment recorded as paid that bought nothing is detected, and nothin
   } finally { await c.end(); }
 });
 
-test('N2/N3: a listing fee bought a listing in ANY state - active, reserved, sold, hidden, flagged, deleted', { skip: h.SKIP }, async () => {
+test('N2/N3: listing fee on active, reserved, sold, hidden, flagged, deleted - 6 fees, 6 listings, 0 unfulfilled', { skip: h.SKIP }, async () => {
   const { c, db, jobs } = await fresh();
   try {
     await h.profile(db, 'seller-n2');
@@ -387,7 +387,7 @@ test('N2/N3: a listing fee bought a listing in ANY state - active, reserved, sol
   } finally { await c.end(); }
 });
 
-test('N2/N3: a listing fee on a listing that never published is not double counted', { skip: h.SKIP }, async () => {
+test('N2/N3: listing fee on a pending_payment listing - 1 named by the pending check, 0 unfulfilled', { skip: h.SKIP }, async () => {
   const { c, db, jobs } = await fresh();
   try {
     await h.profile(db, 'seller-n3');
@@ -401,7 +401,7 @@ test('N2/N3: a listing fee on a listing that never published is not double count
   } finally { await c.end(); }
 });
 
-test('N2/N3: a listing fee with no listing at all, and a reservation payment per reservation status', { skip: h.SKIP }, async () => {
+test('N2/N3: reservation paid 0, confirmed 0, expired 1, cancelled 1, missing 1, plus a missing listing 1 = 4 unfulfilled', { skip: h.SKIP }, async () => {
   const { c, db, jobs } = await fresh();
   try {
     await h.profile(db, 'buyer-n3');
@@ -423,7 +423,13 @@ test('N2/N3: a listing fee with no listing at all, and a reservation payment per
 
     const inv = await jobs.checkInvariants(db);
     // n3-missing, n3-res-expired, n3-res-cancelled, n3-res-none = 4
-    assert.equal(inv.checks.paid_not_fulfilled.count, 4, JSON.stringify(inv.checks.paid_not_fulfilled));
+    if (inv.checks.paid_not_fulfilled.count !== 4) {
+      // Self-diagnosing: when this disagrees between machines, the message says exactly what the database holds.
+      const rows = (await c.query(`select p.pi_payment_id, p.kind, p.status, r.status as res_status
+                                     from payments p left join reservations r on r.payment_id = p.pi_payment_id
+                                    where p.uid = 'buyer-n3' order by 1`)).rows;
+      assert.equal(inv.checks.paid_not_fulfilled.count, 4, JSON.stringify(inv.checks.paid_not_fulfilled) + ' rows=' + JSON.stringify(rows));
+    }
     for (const id of ['n3-missing', 'n3-res-expired', 'n3-res-cancelled', 'n3-res-none']) {
       assert.ok(inv.checks.paid_not_fulfilled.ids.includes(id), id + ' is named');
     }

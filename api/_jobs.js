@@ -222,8 +222,11 @@ async function checkInvariants(db, { sample = 10 } = {}) {
     // expired is the opposite case: the row exists but it stopped standing, so the money bought nothing.
     q('paid_not_fulfilled', `select count(*)::int as n, (array_agg(p.pi_payment_id))${slice} as ids from payments p
         where p.status = 'completed'
-          and not exists (select 1 from reservations r where r.payment_id = p.pi_payment_id)
-          and not exists (select 1 from listings l where l.id::text = p.listing_ref and l.status in ('active','reserved'))`)
+          and (
+            (p.kind = 'reservation' and not exists (select 1 from reservations r
+                where r.payment_id = p.pi_payment_id and r.status in ('paid','confirmed')))
+            or (p.kind = 'listing_fee' and not exists (select 1 from listings l where l.id::text = p.listing_ref))
+          )`)
   ]);
 
   const checks = {
