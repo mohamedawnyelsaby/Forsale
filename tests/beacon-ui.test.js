@@ -133,7 +133,7 @@ test('the bar sticks above the app\'s own screens, so it cannot scroll away or h
   // body is behind the overlay and therefore invisible. A health indicator that scrolls away or hides under a screen is
   // not an indicator.
   const css = read('beacon.css');
-  assert.match(css, /#beacon \{[^}]*position:\s*sticky/, 'the bar is sticky');
+  assert.match(css, /#beacon \{[^}]*position:\s*fixed/, 'the bar is fixed to the viewport');
   assert.match(css, /#beacon \{[^}]*top:\s*0/, 'pinned to the top');
   const barZ = Number((/#beacon \{[^}]*z-index:\s*(\d+)/.exec(css) || [])[1]);
   const html = read('index.html');
@@ -148,8 +148,10 @@ test('the bar sticks above the app\'s own screens, so it cannot scroll away or h
   // and it costs nothing when hidden: the overlays are padded by its height, which is 0 unless the bar is shown
   assert.match(css, /--beacon-h:\s*0px/, 'the height variable starts at zero');
   assert.match(css, /#dash, #adm, #pg \{ padding-block-start: var\(--beacon-h/, 'the overlays make room for it');
-  // and the page's own sticky header has to start below the bar, or the bar covers its first row
+  // and the page has to make room for it, or the bar covers the header's first row - which the first screenshot showed
   assert.match(css, /\.pgbar \{ top: var\(--beacon-h/, 'the sticky header is offset by the bar height');
+  assert.match(css, /nav \{ top: var\(--beacon-h/, 'and so is the page\'s own fixed header');
+  assert.match(css, /body \{ padding-block-start: var\(--beacon-h/, 'and the page itself is padded, so nothing is covered');
 });
 
 test('a page with no bar is not armed at all', () => {

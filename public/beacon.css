@@ -7,13 +7,18 @@
    own height so it covers nothing: --beacon-h is written by beacon.js when the bar is revealed and reset to 0 when it is
    concealed, which is why the padding disappears with it. */
 :root { --beacon-h: 0px; }
-/* The page's own header is sticky at top:0. With the bar pinned above it, the header has to start below the bar or the
-   bar covers its first row - which is what the first screenshot of this fix showed. */
+/* The bar is fixed at the top, so the page has to make room for it rather than be covered by it: the body is padded by
+   the bar's height, the page's own fixed header (nav, top:0, z-index 50) starts below it, and so does the sticky header
+   inside an overlay (.pgbar). All of it is driven by --beacon-h, which is 0 while the bar is hidden - so a page with no
+   bar looks exactly as it did before. */
+body { padding-block-start: var(--beacon-h, 0px); }
+nav { top: var(--beacon-h, 0px); }
 .pgbar { top: var(--beacon-h, 0px); }
 #dash, #adm, #pg { padding-block-start: var(--beacon-h, 0px); }
 
 #beacon {
-  position: sticky;
+  position: fixed;
+  inset-inline: 0;
   top: 0;
   z-index: 90;
   display: flex;
