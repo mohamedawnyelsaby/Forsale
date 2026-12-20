@@ -8,11 +8,11 @@ const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
 const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const ID1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const ID1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', ID2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const row = { id: ID1, title: 'Palm Residence', city: 'Alexandria, Egypt', type: 'apt', price_pi: 150, beds: 2, baths: 1, area: 95,
   description: 'Sea view', amenities: [], photos: [], status: 'active', seller: 'olivia' };
 
-function boot(hash = '') {
+function boot(hash = '', listings = [row]) {
   const searches = [];
   const w = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://x.test/' + hash, beforeParse(w) {
     w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
@@ -27,7 +27,7 @@ function boot(hash = '') {
       if (url.pathname === '/api/listings') {
         if (url.searchParams.get('id')) return ok(row);
         searches.push(url.searchParams);
-        return ok({ listings: [row] });
+        return ok({ listings });
       }
       return ok({});
     };
@@ -99,5 +99,70 @@ test('the listing, dashboard and console routes keep their own addresses', async
     await wait(300);
     assert.ok(d.getElementById('dash').classList.contains('on'), 'the dashboard still opens from its hash');
     assert.equal(w.location.hash, '#dash', 'and the dashboard address is not rewritten as a filter set');
+  } finally { w.close(); }
+});
+
+test('the "largest area" sort is in the address, and that address opens the same order', async () => {
+  const small = { ...row, id: ID1, title: 'Small Flat', area: 95 };
+  const big = { ...row, id: ID2, title: 'Big Villa', area: 500 };
+  const { w, d, searches } = boot('', [small, big]);
+  try {
+    await wait(400);
+    const sortEl = d.getElementById('sort');
+    assert.ok([...sortEl.options].some(o => o.value === 'ar'), 'the Largest area option is in the toolbar');
+    sortEl.value = 'ar';
+    sortEl.dispatchEvent(new w.Event('change'));
+    await wait(300);
+    const order = () => [...d.querySelectorAll('#grid .card')].map(c => c.dataset.id);
+    assert.deepEqual(order(), [ID2, ID1], 'the list on screen is ordered by area');
+    const hash = w.location.hash;
+    assert.match(hash, /(^|[?&])sort=area(&|$)/, 'the address says which order the list is in: ' + hash);
+    // the request is unchanged: the API has no area order and is still asked for newest
+    assert.equal(searches.at(-1).get('sort'), 'newest', 'the API request is untouched');
+    // and the address, opened fresh, is the same list in the same order
+    const again = boot(hash, [small, big]);
+    try {
+      await wait(500);
+      assert.equal(again.d.getElementById('sort').value, 'ar', 'the sort comes back as itself');
+      assert.deepEqual([...again.d.querySelectorAll('#grid .card')].map(c => c.dataset.id), [ID2, ID1], 'and the order with it');
+      assert.equal(again.searches.at(-1).get('sort'), 'newest');
+    } finally { again.w.close(); }
+  } finally { w.close(); }
+});
+
+test('a value the toolbar cannot show is neither sent nor kept in the address', async () => {
+  const { w, d, searches } = boot('#s?q=palm&type=boat&beds=5');
+  try {
+    await wait(500);
+    const asked = searches.at(-1);
+    assert.equal(asked.get('q'), 'palm');
+    assert.equal(asked.get('type'), null, 'the server is not asked for a type the page cannot show');
+    assert.equal(asked.get('beds'), null, 'nor for a bed count the toolbar cannot show');
+    assert.equal(d.getElementById('t').value, '', 'the type select holds no value');
+    assert.deepEqual([...d.querySelectorAll('#chips .chip.on')].map(b => b.dataset.k), [''], 'and no type chip is lit');
+    const hash = w.location.hash;
+    assert.doesNotMatch(hash, /type=boat/, 'the address does not claim a filter the page is not using: ' + hash);
+    assert.doesNotMatch(hash, /beds=5/);
+    assert.match(hash, /q=palm/, 'the filter it did accept stays: ' + hash);
+  } finally { w.close(); }
+});
+
+test('typing writes the address once when the typing pauses, not on every keystroke', async () => {
+  const { w, d } = boot();
+  try {
+    await wait(400);
+    let writes = 0;
+    const real = w.history.replaceState.bind(w.history);
+    w.history.replaceState = (...args) => { writes++; return real(...args); };
+    const q = d.getElementById('q');
+    for (const v of ['p', 'pa', 'pal', 'palm', 'palm ', 'palm r']) {
+      q.value = v;
+      q.dispatchEvent(new w.Event('input'));
+    }
+    await wait(100);
+    assert.equal(writes, 0, 'nothing is written while the typing is still going');
+    await wait(700);
+    assert.equal(writes, 1, 'one write once it pauses, not one per keystroke');
+    assert.match(w.location.hash, /q=palm/, 'and it is the text that is in the box: ' + w.location.hash);
   } finally { w.close(); }
 });

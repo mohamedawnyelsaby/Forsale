@@ -454,10 +454,8 @@ function searchQS(){
  p.set('sort',SORTS[sortBy]||'newest'); p.set('limit','20');
  return p;
 }
-/* A filtered search is a link. The toolbar's filter set is written into the hash as #s?q=...&type=..., and read back
-   on load and on hashchange, so a reload keeps the list and a copied address opens the same one. The names and the
-   values are the ones searchQS() already sends to /api/listings - nothing new reaches the API, and the API's
-   contract is unchanged. #p, #dash and #admin keep their own meaning: a hash that is not #s? is theirs. */
+/* A filtered search is a link: the toolbar's filter set is the hash #s?q=...&type=..., written on change and read on
+   load and hashchange. The names and values are the ones searchQS() already sends; #p, #dash and #admin keep theirs. */
 const URL_FILTERS=['q','city','type','max_price','beds','available','sort'];
 function filtersFromHash(h){
  const m=/^#s\?(.*)$/.exec(String(h||''));
@@ -466,16 +464,22 @@ function filtersFromHash(h){
  for(const k of URL_FILTERS){const v=String(p.get(k)||'').trim();if(v)f[k]=v}
  return f;
 }
-// The filter set the controls describe, as a hash. Empty when nothing is filtered: an address with no search in it.
+// 'area' is the page's own order: the request still asks for newest, and the address says what the list shows.
+const URL_SORTS={feat:'newest',pa:'price_asc',pd:'price_desc',ar:'area'};
+// The filter set the controls describe, as a hash; empty when nothing is filtered.
 function filterHash(){
  const f=currentFilters();if($('availF')&&$('availF').checked)f.available='1';
+ const srt=URL_SORTS[sortBy]||'newest';if(srt==='newest')delete f.sort;else f.sort=srt;
  const p=new URLSearchParams();
  for(const k of URL_FILTERS){const v=f[k];if(v!=null&&v!=='')p.set(k,String(v))}
  const qs=p.toString();return qs?'#s?'+qs:'';
 }
-// The address belongs to the search only while it holds a filter set or nothing at all. A listing, the dashboard or
-// the console in the hash is somebody else's address, and rewriting it there would lose the thing being linked to.
+// The address is the search's only while it holds a filter set or nothing; a listing, the dashboard or the console in
+// it is somebody else's and is left alone.
 let hashApplied=null;
+// One write after the typing pauses: Safari stops honouring replaceState after about 100 calls in 30 seconds.
+let hashTimer=null;
+function queueFilterHash(){clearTimeout(hashTimer);hashTimer=setTimeout(syncFilterHash,500)}
 function syncFilterHash(){
  if(!CFG.db)return;
  if(location.hash&&!/^#s\?/.test(location.hash))return;
@@ -571,7 +575,7 @@ const toast=m=>{const e=$('toast');
  const d=document.querySelector('dialog[open]');if(d&&!d.contains(e))d.appendChild(e);else if(!d&&e.parentNode!==document.body)document.body.appendChild(e);
  e.textContent=m;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',3000)};
 $('lang').onclick=()=>{lang=lang==='en'?'ar':'en';ST.set('fs-lang',lang);applyLang()};
-$('q').addEventListener('input',()=>{savedText=null;render();syncFilterHash()});
+$('q').addEventListener('input',()=>{savedText=null;render();queueFilterHash()});
 ['t','p'].forEach(i=>$(i).addEventListener('input',()=>{render();syncFilterHash()}));
 // typing filters what is loaded, instantly; Enter and Search ask the server, so the page can be paged
 $('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();if(CFG.db)reloadListings();$('browse').scrollIntoView()}});
@@ -1035,8 +1039,7 @@ function route(){
  closeDash();
  const f=filtersFromHash(h);
  if(f){
-  // A shared or reloaded search: the filters in the address go back onto the controls and are searched for. Applied
-  // once per address, because the search repaints and routes again and re-applying would search forever.
+  // Applied once per address: the search repaints and routes again, so re-applying would search forever.
   if(h!==hashApplied){hashApplied=h;hidePg();applyFilters(f)}
   return}
  hashApplied=null;
@@ -1185,16 +1188,14 @@ async function saveCurrentSearch(){
 function applyFilters(f){
  $('q').value=f.q||f.city||'';
  savedText={value:$('q').value,filters:{...(f.q?{q:f.q}:{}),...(f.city?{city:f.city}:{})}};
- // The controls are the truth: a value one of them has no option for (an old link's beds=5) is not invented back
- // into the toolbar, and the address is rewritten from what the page can actually filter by, so the link and the
- // list it opens never disagree.
- $('t').value=f.type||'';cat=f.type||'';
+ // The controls are the truth: a value they cannot show is neither sent nor kept in the address, so the link and the
+ // list never disagree. The chips say what the type select says.
+ $('t').value=f.type||'';cat=$('t').value||'';
  $('p').value=f.max_price||'';
  $('bedsF').value=f.beds||'';
  if($('availF'))$('availF').checked=f.available==='1';
- // the chips are the toolbar's second way of saying the type, so they say the same thing the select does
  if($('chips'))[...$('chips').children].forEach(b=>b.classList.toggle('on',(b.dataset.k||'')===cat));
- sortBy=f.sort==='price_asc'?'pa':f.sort==='price_desc'?'pd':'feat';
+ sortBy=f.sort==='price_asc'?'pa':f.sort==='price_desc'?'pd':f.sort==='area'?'ar':'feat';
  if($('sort'))$('sort').value=sortBy;
  onlyFav=false;if(CFG.db)reloadListings();else render();$('browse').scrollIntoView({behavior:'smooth'});
 }
