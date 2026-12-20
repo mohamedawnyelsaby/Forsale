@@ -23,12 +23,29 @@ const threshold = () => {
 
 // Names that must never carry a value into a log line.
 const SENSITIVE = /(token|secret|key|passw|authorization|cookie|session|txid|tx_id|body|dsn|signature|credential)/i;
-// A string that looks like a credential: long, unbroken, base64/hex/JWT shaped.
+// A string that looks like a credential: long, unbroken, base64/hex/JWT shaped. Forty characters is the generic
+// backstop - it is also the length at which an underscore-joined identifier (an incident subject, a job name) stops
+// being a word, so lowering it would redact the app's own vocabulary.
 const OPAQUE = /[A-Za-z0-9_\-\.]{40,}/g;
+
+// A credential is usually shorter than that. These are the shapes keys are actually issued at: a provider prefix
+// with a short body, a bearer token, a bare hex secret. Each is anchored on something a word does not have - a
+// prefix, an auth scheme, or a hex run with no vowels to speak of - so ordinary prose and identifiers survive.
+const SECRET_SHAPES = [
+  /\b(?:sk|pk|rk)_(?:live|test|prod)_[A-Za-z0-9]{2,}\b/g,   // Stripe-style secret/publishable key
+  /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{8,}\b/g,            // GitHub token
+  /\bgithub_pat_[A-Za-z0-9_]{10,}\b/g,                       // GitHub fine-grained token
+  /\bxox[abposr]-[A-Za-z0-9-]{8,}\b/g,                       // Slack token
+  /\b(?:AKIA|ASIA)[0-9A-Z]{12,}\b/g,                         // AWS access key id
+  /\b[0-9a-f]{32,}\b/g                                       // a bare hex secret: a key, a txid, a hash
+];
+const AUTH_SCHEME = /\b(Bearer)\s+[A-Za-z0-9._~+\/=\-]{8,}/gi;
 
 const scrubString = s => {
   const cut = s.length > MAX_STRING ? s.slice(0, MAX_STRING) + '...' : s;
-  return cut.replace(OPAQUE, '[redacted]');
+  let out = cut.replace(AUTH_SCHEME, (m, scheme) => scheme + ' [redacted]');
+  for (const shape of SECRET_SHAPES) out = out.replace(shape, '[redacted]');
+  return out.replace(OPAQUE, '[redacted]');
 };
 
 function clean(value, depth = 0) {

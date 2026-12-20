@@ -9,6 +9,7 @@
 // cannot express faithfully. Nothing here guesses: an unsupported shape is an error, never a quiet wrong answer.
 const { translate } = require('./_pg');
 const { signRequest } = require('./_s3');
+const log = require('./_log');
 
 const BUCKET = 'listing-photos';
 const DATABASE_URL = () => (process.env.DATABASE_URL || '').trim();
@@ -72,8 +73,9 @@ async function restOn(runner, method, table, { query = '', body, prefer } = {}) 
   } catch (e) {
     const code = e && e.code;
     const status = BAD_REQUEST.has(code) ? 400 : 502;
-    // never log values: they can carry a session token or a payment id
-    if (status >= 500) console.error('[db]', method, table, code || e.name, String(e.message).slice(0, 200));
+    // never log values: they can carry a session token or a payment id. One structured line, like every other
+    // failure in this app: a raw console print is a line nothing indexes and nothing scrubs.
+    if (status >= 500) log.error('db_error', { method, table, code: code || e.name, error: String(e.message).slice(0, 200) });
     throw Object.assign(new Error(status === 400 ? 'database rejected the request' : 'database error'), { status, code });
   }
 }
@@ -118,10 +120,13 @@ async function raw(text, values) {
   return (await db().query(text, values)).rows;
 }
 
-// Used by /api/health?test=1 to prove the connection and the schema are there.
-async function ping() {
-  await db().query('select 1');
-  await db().query('select 1 from "listings" limit 1');
+// Prove the connection AND the schema are there: `select 1` answers on a connection to a database whose tables are
+// missing, so the second statement is the one that says the app can read what it writes. `runner` lets a caller run
+// both through a connection it already holds (the beacon's transaction, which carries its own statement timeout).
+async function ping(runner = null) {
+  const run = runner || ((text, values) => db().query(text, values));
+  await run('select 1');
+  await run('select 1 from "listings" limit 1');
   return true;
 }
 

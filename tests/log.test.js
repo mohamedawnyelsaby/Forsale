@@ -98,3 +98,27 @@ test('Sentry is a no-op when SENTRY_DSN is not set', () => {
     assert.equal(log.capture(new Error('x'), { route: '/api/x' }), false);
   } finally { if (saved !== undefined) process.env.SENTRY_DSN = saved; }
 });
+
+/* ---------- N2: the redaction rule starts at the length keys are actually issued at ---------- */
+test('N2: a provider key at its real length is redacted', () => {
+  const out = log.clean({ error: 'invalid key sk_live_9f8a' });
+  assert.equal(out.error, 'invalid key [redacted]', 'a twelve-character key is still a key');
+});
+
+test('N2: redaction does not mangle ordinary words and identifiers', () => {
+  const kept = [
+    'reserved_without_one_paid_reservation',
+    'job_run_log_job_source_ran_at',
+    'the reservation expired without an answer from the seller',
+    'listings_live_newest',
+    '/api/my?what=threads',
+    'payments_unapplied'
+  ];
+  for (const s of kept) assert.equal(log.clean({ s }).s, s, s + ' is a word, not a secret');
+});
+
+test('N2: the other shapes a secret arrives in are cut too', () => {
+  assert.equal(log.clean({ e: 'Bearer abcdef123456ghijkl' }).e, 'Bearer [redacted]');
+  assert.equal(log.clean({ e: 'ghp_abcdefghij1234567890' }).e, '[redacted]');
+  assert.equal(log.clean({ e: 'a bare hex secret 0123456789abcdef0123456789abcdef here' }).e, 'a bare hex secret [redacted] here');
+});

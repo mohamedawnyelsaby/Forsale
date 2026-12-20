@@ -18,7 +18,9 @@ const canRead = (user, r, l, member) => Boolean(user && r && l) && (String(r.buy
 // of threads: the reservations, the messages for all of them at once, and the read marks.
 async function threadsView(db, user) {
   const mine = await db.rest('GET', 'reservations', {
-    query: `buyer_uid=eq.${enc(user.uid)}&select=id,listing_id,status,created_at,expires_at,resolved_at,listing:listings(id,title,city,owner_uid,company_uid)`
+    // buyer_uid is selected because the role below is computed from it: a projection that left it out made the buyer
+    // of their own thread read as 'other' on a real database, while a fake that returned whole rows hid it.
+    query: `buyer_uid=eq.${enc(user.uid)}&select=id,listing_id,buyer_uid,status,created_at,expires_at,resolved_at,listing:listings(id,title,city,owner_uid,company_uid)`
   });
   // listings this person manages, so a seller sees their own threads too
   const owned = await db.rest('GET', 'listings', { query: `owner_uid=eq.${enc(user.uid)}&select=id` });
@@ -32,7 +34,7 @@ async function threadsView(db, user) {
   const managed = new Set(managedIds);
   const sellerRows = managedIds.length
     ? await db.rest('GET', 'reservations', {
-        query: `listing_id=in.(${managedIds.map(enc).join(',')})&select=id,listing_id,status,created_at,expires_at,resolved_at,listing:listings(id,title,city,owner_uid,company_uid)`
+        query: `listing_id=in.(${managedIds.map(enc).join(',')})&select=id,listing_id,buyer_uid,status,created_at,expires_at,resolved_at,listing:listings(id,title,city,owner_uid,company_uid)`
       })
     : [];
   const byId = new Map();

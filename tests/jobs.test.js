@@ -660,3 +660,70 @@ test('D5: a future-dated row is a named incident, not a silent red', async () =>
   const insert = db.calls.find(c => /^insert into incidents/.test(c.sql));
   assert.equal(insert.params[3], 'future', 'and the note says what happened');
 });
+
+/* ---------- D7: a backlog above one batch must drain, with a cap ---------- */
+function backlog(n, { listingStatus = () => 'reserved' } = {}) {
+  const at = new Date(Date.now() - 3600e3).toISOString();
+  return {
+    reservations: Array.from({ length: n }, (_, i) => ({ id: 'r' + i, listing_id: 'L' + i, buyer_uid: 'u' + i, payment_id: 'p' + i, status: 'paid', expires_at: at })),
+    listings: Array.from({ length: n }, (_, i) => ({ id: 'L' + i, owner_uid: 'u' + i, status: listingStatus(i) })),
+    payments: Array.from({ length: n }, (_, i) => ({ pi_payment_id: 'p' + i, uid: 'u' + i, kind: 'reservation', listing_ref: 'L' + i, amount: 5, status: 'completed' }))
+  };
+}
+
+test('D7: 250 expired holds are all released, not only the first batch of 200', async () => {
+  clear();
+  const db = fake(backlog(250));
+  const { jobs } = load(db);
+  const out = await jobs.expireReservations(db);
+  assert.equal(out.expired, 250, 'a backlog above the batch size is drained in the same run');
+  assert.equal(db.tables.reservations.filter(r => r.status === 'expired').length, 250);
+  assert.equal(db.tables.listings.filter(l => l.status === 'active').length, 250, 'every home went back on the market');
+  assert.equal(db.tables.payments.filter(p => p.status === 'refund_due').length, 250, 'and every buyer is owed a refund');
+});
+
+test('D7: the drain has a safety cap, and says when it stopped there', async () => {
+  clear();
+  const db = fake(backlog(250));
+  const { jobs } = load(db);
+  const lines = [];
+  const realLog = console.log, realErr = console.error;
+  console.log = (...a) => lines.push(a.join(' '));
+  console.error = (...a) => lines.push(a.join(' '));
+  let out;
+  try { out = await jobs.expireReservations(db, { maxBatches: 1 }); } finally { console.log = realLog; console.error = realErr; }
+  assert.equal(out.expired, 200, 'one batch was done');
+  assert.equal(out.capped, true, 'and the run says it stopped at the cap');
+  const warn = lines.map(l => { try { return JSON.parse(l); } catch (e) { return null; } })
+    .filter(Boolean).find(l => l.level === 'warn' && l.job === 'expire' && /cap/.test(String(l.reason || '')));
+  assert.ok(warn, 'the cap is logged with the count: ' + lines.join(' | '));
+  assert.equal(warn.batches, 1);
+});
+
+test('D7: a hold that can never expire does not spin the loop for ever', async () => {
+  clear();
+  // the home is not reserved, so the statement matches nothing and the row stays 'paid' in every batch
+  const db = fake(backlog(3, { listingStatus: () => 'active' }));
+  const { jobs } = load(db);
+  const out = await jobs.expireReservations(db, { limit: 2 });
+  assert.equal(out.expired, 0);
+  assert.equal(out.ok, true);
+  assert.ok(out.batches <= 2, 'it stops when a batch brings nothing new: batches=' + out.batches);
+});
+
+test('N1: the alert with no webhook is a structured line, not a raw console line', async () => {
+  clear();
+  const db = fake({ payments: [{ pi_payment_id: 'p', uid: 'u', status: 'unapplied', created_at: new Date().toISOString() }] });
+  const { jobs } = load(db);
+  const lines = [];
+  const realLog = console.log, realErr = console.error;
+  console.log = (...a) => lines.push(a.join(' '));
+  console.error = (...a) => lines.push(a.join(' '));
+  let out;
+  try { out = await jobs.alertUnapplied(db); } finally { console.log = realLog; console.error = realErr; }
+  assert.equal(out.logged, true);
+  assert.equal(lines.some(l => l.includes('[jobs] payments needing attention')), false, 'the raw line is gone: ' + lines.join(' | '));
+  const ev = lines.map(l => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean).filter(l => l.event === 'payments_attention');
+  assert.equal(ev.length, 1, 'exactly one structured line');
+  assert.equal(ev[0].unapplied, 1);
+});

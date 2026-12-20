@@ -117,3 +117,26 @@ test('the header names the endpoint, and the policy is still report-only', () =>
     assert.ok(headers.some(h => h.key === k), `${k} is still there`);
   }
 });
+
+/* ---------- N3: the ceiling comes before the body ---------- */
+test('N3: a caller over the limit is answered before its body is read', async () => {
+  const limitPath = require.resolve('../api/_limit.js');
+  const cfgPath = require.resolve('../api/config.js');
+  const hadLimit = require.cache[limitPath];
+  require.cache[limitPath] = { id: limitPath, filename: limitPath, loaded: true, children: [], paths: [], exports: { limit: async () => false } };
+  delete require.cache[cfgPath];
+  const gated = require('../api/config.js');
+  const reads = [];
+  const req = {
+    method: 'POST', url: '/api/config?csp=1', query: { csp: '1' },
+    headers: { 'content-type': 'application/csp-report', 'x-forwarded-for': '203.0.113.9' },
+    on(ev, fn) { reads.push(ev); if (ev === 'end') setImmediate(fn); }
+  };
+  const r = res();
+  try { await gated(req, r); } finally {
+    delete require.cache[cfgPath];
+    if (hadLimit) require.cache[limitPath] = hadLimit; else delete require.cache[limitPath];
+  }
+  assert.equal(r.c, 204, 'a browser still sees 204');
+  assert.deepEqual(reads, [], 'the body was not read for a caller over the limit: ' + reads.join(','));
+});

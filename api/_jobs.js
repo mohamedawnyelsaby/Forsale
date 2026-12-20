@@ -9,56 +9,72 @@ const { CONFIG } = require('./_beacon_config');
 const { applyEffects, piPayment, storePayer } = require('./_pay');
 
 const BATCH = 200;
+// A run may read more than one batch - a backlog above the batch size was left half-processed - but never for ever:
+// fifty batches is ten thousand reservations, and a row that cannot be expired (its home is no longer reserved)
+// stays 'paid' and would be handed back by every read. The cap is a number, and hitting it is logged with the count.
+const EXPIRE_MAX_BATCHES = 50;
 
 // A paid reservation whose week is up: the buyer is owed their Pi back, and the home is available again.
 // One statement per reservation: the reservation expires, the listing goes back on the market and the payment is
 // marked owed, together or not at all. A failure is logged with the reservation id and counted, never swallowed.
 const EXPIRED_NOTE = 'the reservation expired without an answer from the seller';
-async function expireReservations(db, { limit = BATCH } = {}) {
+async function expireReservations(db, { limit = BATCH, maxBatches = EXPIRE_MAX_BATCHES } = {}) {
   const now = new Date().toISOString();
-  // A failed read is not a quiet day. It is reported as a failure, with ok:false, so the caller and the alert can
-  // see the difference between "nothing to expire" and "we could not ask".
-  let rows;
-  try {
-    rows = await db.rest('GET', 'reservations', {
-      query: `status=eq.paid&expires_at=lt.${enc(now)}&select=id,listing_id,payment_id&limit=${limit}`
-    });
-  } catch (e) {
-    log.error('job', { job: 'expire', error: String(e.message || e).slice(0, 160) });
-    return { expired: 0, failed: 1, ok: false };
-  }
-  let expired = 0, failed = 0;
-  for (const r of rows) {
+  let expired = 0, failed = 0, batches = 0, capped = false;
+  // Ids this run has already looked at. A reservation whose home is no longer reserved can never be expired by the
+  // statement, so it stays 'paid' and comes back in every batch; without this it would eat the whole cap.
+  const seen = new Set();
+  for (;;) {
+    if (batches >= maxBatches) { capped = true; break; }
+    // A failed read is not a quiet day. It is reported as a failure, with ok:false, so the caller and the alert can
+    // see the difference between "nothing to expire" and "we could not ask".
+    let rows;
     try {
-      const out = await db.raw(
-        `with expired as (
-           update reservations set status = 'expired', resolved_at = $2
-            where id = $1 and status = 'paid'
-              and exists (select 1 from listings where id = $3 and status = 'reserved')
-            returning id
-         ), freed as (
-           update listings set status = 'active', updated_at = $2
-            where id = $3 and status = 'reserved' and exists (select 1 from expired)
-            returning id
-         ), owed as (
-           update payments set status = 'refund_due', note = $4, refund_note = $4, status_at = $2
-            where pi_payment_id = $5 and status in ('completed','approved','unapplied')
-              and exists (select 1 from freed)
-            returning pi_payment_id
-         )
-         select (select id from expired) as reservation_id, (select id from freed) as listing_id,
-                (select pi_payment_id from owed) as payment_id`,
-        [r.id, now, r.listing_id, EXPIRED_NOTE, r.payment_id || null]
-      );
-      if (!out.length || !out[0].reservation_id) continue;   // another runner got there first
-      if (r.payment_id && !out[0].payment_id) log.error('job', { job: 'expire', reservation_id: r.id, reason: 'the refund could not be recorded' });
-      expired++;
+      rows = await db.rest('GET', 'reservations', {
+        query: `status=eq.paid&expires_at=lt.${enc(now)}&select=id,listing_id,payment_id&limit=${limit}`
+      });
     } catch (e) {
-      failed++;
-      log.error('job', { job: 'expire', reservation_id: r.id, error: String(e.message || e).slice(0, 160) });
+      log.error('job', { job: 'expire', error: String(e.message || e).slice(0, 160) });
+      return { expired, failed: failed + 1, ok: false };
     }
+    batches++;
+    const batch = rows.filter(r => r && !seen.has(String(r.id)));
+    if (!batch.length) break;          // nothing new: the rows that are left cannot be expired by this statement
+    for (const r of batch) {
+      seen.add(String(r.id));
+      try {
+        const out = await db.raw(
+          `with expired as (
+             update reservations set status = 'expired', resolved_at = $2
+              where id = $1 and status = 'paid'
+                and exists (select 1 from listings where id = $3 and status = 'reserved')
+              returning id
+           ), freed as (
+             update listings set status = 'active', updated_at = $2
+              where id = $3 and status = 'reserved' and exists (select 1 from expired)
+              returning id
+           ), owed as (
+             update payments set status = 'refund_due', note = $4, refund_note = $4, status_at = $2
+              where pi_payment_id = $5 and status in ('completed','approved','unapplied')
+                and exists (select 1 from freed)
+              returning pi_payment_id
+           )
+           select (select id from expired) as reservation_id, (select id from freed) as listing_id,
+                  (select pi_payment_id from owed) as payment_id`,
+          [r.id, now, r.listing_id, EXPIRED_NOTE, r.payment_id || null]
+        );
+        if (!out.length || !out[0].reservation_id) continue;   // another runner got there first
+        if (r.payment_id && !out[0].payment_id) log.error('job', { job: 'expire', reservation_id: r.id, reason: 'the refund could not be recorded' });
+        expired++;
+      } catch (e) {
+        failed++;
+        log.error('job', { job: 'expire', reservation_id: r.id, error: String(e.message || e).slice(0, 160) });
+      }
+    }
+    if (rows.length < limit) break;    // the read returned less than a full batch: there is nothing behind it
   }
-  return { expired, failed, ok: failed === 0 };
+  if (capped) log.warn('job', { job: 'expire', reason: 'batch cap reached', batches, expired, failed });
+  return { expired, failed, ok: failed === 0, batches, capped };
 }
 
 // Every payment Pi has already approved, checked against Pi's own record. The per-user reconcile in api/_pay.js
@@ -334,7 +350,7 @@ async function alertUnapplied(db, {
   const url = String(process.env.ALERT_WEBHOOK_URL || '').trim();
   let result;
   if (!url || !fetchFn) {
-    console.log('[jobs] payments needing attention:', JSON.stringify(summary));
+    log.info('payments_attention', summary);
     result = { ...summary, alerted: false, logged: true };
   } else {
     try {

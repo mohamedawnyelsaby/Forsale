@@ -76,18 +76,18 @@ async function report(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const type = String((req.headers || {})['content-type'] || '');
   if (!REPORT_TYPES.test(type)) return res.status(204).end();
-  // The body is read before the answer so the connection is drained rather than reset, and it is bounded twice:
-  // by size in readBody and by a two second timer for a client that opens the request and goes away.
-  const body = await readBody(req);
   const ip = String(((req.headers || {})['x-forwarded-for'] || '')).split(',')[0].trim() || 'unknown';
   // Browsers retry and a broken page can report in a loop. Over the limit the report is dropped, not answered with
   // an error: the caller is a browser, and a 429 there would be noise, not information.
+  // The ceiling comes first, before the body: a caller that is over it costs one counter bump, not an 8 KB read.
+  // The body is still read (and bounded twice: by size in readBody, and by a two second timer for a client that
+  // opens the request and goes away) for every report that is actually looked at.
   const allowed = await limit('csp:' + ipKey(ip), 60, 600).catch(() => true);
-  if (allowed) {
-    const facts = factsOf(body);
-    if (facts && (facts.directive || facts.blocked)) {
-      log.info('csp_violation', { directive: facts.directive, blocked: facts.blocked, document: facts.document });
-    }
+  if (!allowed) return res.status(204).end();
+  const body = await readBody(req);
+  const facts = factsOf(body);
+  if (facts && (facts.directive || facts.blocked)) {
+    log.info('csp_violation', { directive: facts.directive, blocked: facts.blocked, document: facts.document });
   }
   return res.status(204).end();
 }

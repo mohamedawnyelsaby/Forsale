@@ -46,7 +46,7 @@ test('a stale schema version or a nonce that is not echoed is red', () => {
 /* ---------- the endpoint, through the real handler ---------- */
 // cronRows: what the staleness query sees. firstCronAt: what min(ran_at) where source = 'cron' returns - null means
 // no cron has ever run, which is the state a lazy page load must not be able to disguise.
-function fake(seed = {}, { rawThrows = false, cronRows = null, firstCronAt = null, profileThrows = false } = {}) {
+function fake(seed = {}, { rawThrows = false, cronRows = null, firstCronAt = null, profileThrows = false, listingsUnreadable = false } = {}) {
   const beaconWrites = [];
   const tables = { profiles: [{ pi_uid: 'u-owner', username: 'owner', role: 'admin' }], listings: [], reservations: [], payments: [], job_run_log: [], ...seed };
   const rest = async (method, table, { query = '' } = {}) => {
@@ -61,6 +61,8 @@ function fake(seed = {}, { rawThrows = false, cronRows = null, firstCronAt = nul
     const q = String(sql);
     if (/^\s*set |^\s*reset /i.test(q)) return [];
     if (rawThrows) throw new Error('the database is not answering');
+    // a connection to a database whose schema is not there: select 1 answers, the listings read does not
+    if (listingsUnreadable && /from "listings" limit 1/.test(q)) throw new Error('relation "listings" does not exist');
     if (/select 1 as ok/.test(q)) return [{ ok: 1 }];
     if (/from job_run_log/.test(q) && /min\(ran_at\)/.test(q)) return [{ first_at: firstCronAt }];
     if (/from job_run_log/.test(q)) return cronRows || [];
@@ -72,7 +74,9 @@ function fake(seed = {}, { rawThrows = false, cronRows = null, firstCronAt = nul
   };
   // tx() is how the beacon sets its statement timeout now: one connection, and the setting dies with it.
   const tx = async fn => fn({ raw, rest });
-  return { configured: () => true, rest, raw, tx, tables, beaconWrites };
+  // the real db.ping: the connection and the schema, both through whatever runner it is given
+  const ping = async (runner = raw) => { await runner('select 1'); await runner('select 1 from "listings" limit 1'); return true; };
+  return { configured: () => true, rest, raw, tx, ping, tables, beaconWrites };
 }
 
 function load(db) {
@@ -354,4 +358,15 @@ test('N1: the owner read succeeds and the role is not admin - 404, unchanged', a
   const doc = stubDoc();
   await beacon.run({ doc, win: {}, token: 't', nonce: 'n-1', fetch: async () => ({ status: r.c, json: async () => r.body }) });
   assert.equal(doc.el.attrs.hidden, '', 'not the owner: nothing on the page');
+});
+
+/* ---------- N6: the beacon has to prove the database can read ---------- */
+test('N6: a database that answers select 1 but cannot read its tables is not a healthy database', async () => {
+  // `select 1` answers on a connection to a database whose schema is not there, and the beacon called that db:ok.
+  // The probe is db.ping(), which reads the listings table, so a schema that cannot be read is a red bar.
+  const db = fake({}, { cronRows: healthyCron(), firstCronAt: now(), listingsUnreadable: true });
+  const health = load(db);
+  const r = await get(health, { beacon: '1', nonce: 'n-1' }, { authorization: token() });
+  assert.equal(r.body.checks.db, 'fail', JSON.stringify(r.body));
+  assert.equal(r.c, 503, 'and the bar goes red rather than green over an unreadable schema');
 });

@@ -151,3 +151,45 @@ test('a thread older than 30 days past its resolution is read-only', async () =>
   assert.equal(t.c, 200, 'still readable');
   assert.equal(t.body.closed, true);
 });
+
+/* ---------- A8: the buyer's own thread says buyer ---------- */
+test('A8: the buyer\'s own thread reads role buyer, because the read asks for buyer_uid', async () => {
+  // api/_my_messages.js built the role from r.buyer_uid, but the reservations read for the caller's own threads did
+  // not select it, so on a real database (which returns only the selected columns) the buyer was labelled 'other'.
+  const base = fake();
+  // PostgREST returns the columns the query names; the shared fake returns whole rows, which is why this was invisible.
+  const project = (row, query) => {
+    const m = /(?:^|&)select=([^&]*)/.exec(query || '');
+    if (!m) return row;
+    const sel = decodeURIComponent(m[1]);
+    const parts = []; let depth = 0, cur = '';
+    for (const ch of sel) {
+      if (ch === '(') depth++;
+      if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; } else cur += ch;
+    }
+    parts.push(cur);
+    const out = {};
+    for (const part of parts) {
+      const embed = /^([A-Za-z_]+):/.exec(part);
+      if (embed) { if (row[embed[1]] !== undefined) out[embed[1]] = row[embed[1]]; continue; }
+      if (row[part] !== undefined) out[part] = row[part];
+    }
+    return out;
+  };
+  const db = {
+    ...base,
+    rest: async (method, table, opts = {}) => {
+      const rows = await base.rest(method, table, opts);
+      if (method === 'GET' && table === 'reservations' && Array.isArray(rows)) return rows.map(r => project(r, opts.query));
+      return rows;
+    }
+  };
+  const api = routes(db);
+  const r = await call(api, { uid: BUYER, query: { what: 'threads' } });
+  assert.equal(r.c, 200);
+  assert.equal(r.body.threads[0].role, 'buyer', 'the person who paid is the buyer of their own thread');
+  const own = db.calls.filter(c => c.method === 'GET' && c.table === 'reservations' && /buyer_uid=eq\./.test(c.query));
+  assert.equal(own.length, 1, 'one read for the caller\'s own reservations');
+  assert.match(own[0].query, /select=[^&]*buyer_uid/, 'and it carries the column the role is computed from');
+});

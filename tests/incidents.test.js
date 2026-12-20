@@ -90,7 +90,9 @@ function fakeDb({ rows = [], invariantsBroken = false } = {}) {
     if (/count\(\*\)/.test(q)) return [{ n: invariantsBroken ? 2 : 0, ids: ['x'] }];
     return [];
   };
-  return { configured: () => true, rest: async (m, t) => tables[t] || [], raw, tx: async fn => fn({ raw, rest: async () => [] }), tables };
+  // db.ping is the real module's "connection and schema answer" probe: two statements through the runner it is given
+  const ping = async (runner = raw) => { await runner('select 1'); await runner('select 1 from "listings" limit 1'); return true; };
+  return { configured: () => true, rest: async (m, t) => tables[t] || [], raw, tx: async fn => fn({ raw, rest: async () => [] }), ping, tables };
 }
 
 function loadHealth(db) {
@@ -174,7 +176,7 @@ test('acknowledge is not resolve: the row stays open and says a human has seen i
   await incidents.acknowledge(db, { kind: 'job', subject: 'expire', by: 'owner' });
   const sql = calls[0].sql;
   assert.match(sql, /set state = 'acknowledged'/, 'the transition sets acknowledged');
-  assert.doesNotMatch(sql, /'resolved'/, 'and never resolved: only a passing check resolves');
+  assert.doesNotMatch(sql, /set state = 'resolved'/, 'and never resolved: only a passing check resolves');
   assert.match(sql, /acknowledged_by/, 'and records who looked');
 });
 
@@ -214,4 +216,30 @@ test('finding 9: acknowledge records the quiet window on the row, so it is visib
   assert.match(calls[0].sql, /rearm_after = \$5/, 'the window is written on the row');
   assert.equal(new Date(row.rearm_after).getTime() - now.getTime(), require('../api/_beacon_config').CONFIG.rearm_ms,
     'and it is the configured window from the moment of acknowledgement');
+});
+
+/* ---------- N5: a report already seen can be seen again ---------- */
+test('N5: a second acknowledgement on the same report is recorded, not lost', async () => {
+  // The ack matched state='open' only, so the second press - the one that says "yes, I have seen it, and again" -
+  // returned null and wrote nothing, while the console showed an acknowledged row that could never be re-acknowledged.
+  const rows = [{ kind: 'job', subject: 'expire', state: 'open' }];
+  const db = {
+    raw: async (sql, params) => {
+      const q = String(sql).replace(/\s+/g, ' ').trim();
+      if (!/^update incidents set state = 'acknowledged'/.test(q)) return [];
+      const row = rows.find(r => r.kind === params[0] && r.subject === params[1]);
+      if (!row) return [];
+      // the WHERE clause decides which rows match: 'open' only is the bug, anything unresolved is the rule
+      if (/state = 'open'/.test(q) && row.state !== 'open') return [];
+      if (/state <> 'resolved'/.test(q) && row.state === 'resolved') return [];
+      row.state = 'acknowledged';
+      return [{ ...row }];
+    },
+    rest: async () => []
+  };
+  const first = await incidents.acknowledge(db, { kind: 'job', subject: 'expire', by: 'owner' });
+  const second = await incidents.acknowledge(db, { kind: 'job', subject: 'expire', by: 'owner-again' });
+  assert.ok(first, 'the first acknowledgement is recorded');
+  assert.ok(second, 'the second one is too');
+  assert.equal(second.state, 'acknowledged');
 });
