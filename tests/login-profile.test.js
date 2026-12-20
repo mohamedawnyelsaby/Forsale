@@ -8,12 +8,13 @@ const assert = require('node:assert/strict');
 
 process.env.SESSION_SECRET = 'test-secret-for-login-profile';
 
-function boot({ profileError } = {}) {
+function boot({ profileError, profileReadError } = {}) {
   const calls = [];
   const db = {
     configured: () => true,
     rest: async (method, table, opts = {}) => {
       calls.push({ method, table, body: opts.body });
+      if (table === 'profiles' && method === 'GET' && profileReadError) throw profileReadError;
       if (table === 'profiles' && method === 'POST' && profileError) throw profileError;
       return [];
     },
@@ -71,4 +72,22 @@ test('a successful sign-in logs nothing about the profile', async () => {
   cap.restore(); restore();
   assert.equal(r.c, 200);
   assert.equal(parsed(cap.lines).filter(l => l.event === 'profile_write_failed').length, 0);
+});
+
+test('a profile read that fails does not put a deleted account back', async () => {
+  // api/login.js:122 answered null when the profiles read itself failed, and the upsert at :129 ran anyway: a
+  // database blip during sign-in could restore the username of an account that had been deleted.
+  const { handler, calls, restore } = boot({ profileReadError: new Error('the database is not answering') });
+  const cap = capture();
+  const r = res();
+  await handler(req(), r);
+  cap.restore(); restore();
+
+  assert.equal(r.c, 200, 'the sign-in still succeeds: a profile write is not worth refusing entry over');
+  assert.match(String(r.body.sessionToken), /\S+/);
+  assert.equal(calls.filter(c => c.table === 'profiles' && c.method === 'POST').length, 0,
+    'and nothing was written on a read we could not make');
+  const warned = parsed(cap.lines).filter(l => l.event === 'profile_read_failed');
+  assert.equal(warned.length, 1, 'the failed read is one line, not silence');
+  assert.equal(/u-real-uid|blackstyle|database is not answering/.test(JSON.stringify(warned[0])), false, 'and it names nobody');
 });

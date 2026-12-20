@@ -71,8 +71,10 @@ async function acknowledge(db, { kind, subject = '', by = null, now = new Date()
   // reason. A repeat raise still reopens/bumps the row - the window governs notification, not truth.
   const quietUntil = new Date(new Date(at).getTime() + CONFIG.rearm_ms).toISOString();
   const rows = await db.raw(
+    // Any unresolved state, not only 'open': the second acknowledgement of the same report - the one that says "yes,
+    // and again" - matched nothing and wrote nothing, so the console showed an acknowledged row nobody could re-ack.
     `update incidents set state = 'acknowledged', acknowledged_at = $3, acknowledged_by = $4, rearm_after = $5
-      where kind = $1 and subject = $2 and state = 'open'
+      where kind = $1 and subject = $2 and state <> 'resolved'
       returning *`,
     [clean(kind), subjectKey(subject), at, by == null ? null : clean(by), quietUntil]
   );

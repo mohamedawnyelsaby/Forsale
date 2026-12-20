@@ -81,3 +81,26 @@ test('a transaction takes one connection, and gives it back', async () => {
   assert.equal(queries[0].text, 'begin');
   assert.equal(queries[queries.length - 1].text, 'commit');
 });
+
+/* ---------- N1: the data layer logs like everything else ---------- */
+test('N1: a refused statement is one structured line, not a raw console print', async () => {
+  const db = fresh();
+  const lines = [];
+  const realErr = console.error;
+  console.error = (...a) => lines.push(a.join(' '));
+  const original = FakePool.prototype.query;
+  FakePool.prototype.query = () => Promise.reject(Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }));
+  let err = null;
+  try {
+    await db.rest('GET', 'profiles', { query: 'select=pi_uid' });
+  } catch (e) { err = e; } finally {
+    FakePool.prototype.query = original;
+    console.error = realErr;
+  }
+  assert.ok(err && err.status === 502, 'the caller still gets the same 502');
+  assert.equal(lines.some(l => l.startsWith('[db]')), false, 'no raw line: ' + lines.join(' | '));
+  const ev = lines.map(l => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean).filter(l => l.event === 'db_error');
+  assert.equal(ev.length, 1, 'one line for the failure');
+  assert.equal(ev[0].code, '57014');
+  assert.equal(ev[0].table, 'profiles');
+});

@@ -98,8 +98,9 @@ const { ipKey } = require('./_util');
     const checks = { db: 'unknown', jobs: 'unknown', invariants: 'unknown' };
     let staleness = null, invariants = null;   // kept for the incidents, which record what the checks found
     let jobsReason = null;                     // why the jobs check is not ok, when it is not
-    // A live select 1, with a short statement timeout, so an outage is detected here rather than by a job that may
-    // itself be dead. The timeout is set and reset on the pooled connection it borrows.
+    // A live read of the schema, with a short statement timeout, so an outage is detected here rather than by a job
+    // that may itself be dead. It is db.ping(), not `select 1`: a connection to a database whose tables are missing
+    // answers select 1 happily, and the beacon called that db:ok.
     // The timeout is set with `set local` inside one transaction, so it dies with that transaction and its connection
     // goes back to the pool as it was. Setting it with a plain `set` and resetting it later was two pool.query calls
     // on a pool: with two overlapping invocations the set and the reset landed on different connections, and the one
@@ -107,7 +108,7 @@ const { ipKey } = require('./_util');
     try {
       await db.tx(async t => {
         await t.raw('set local statement_timeout = 2000');
-        await t.raw('select 1 as ok');
+        await db.ping(t.raw);
       });
       checks.db = 'ok';
     } catch (e) {

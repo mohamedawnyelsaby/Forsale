@@ -516,7 +516,12 @@ create table if not exists incidents (
   rearm_after       timestamptz,
   unique (kind, subject)
 );
-create index if not exists incidents_unresolved on incidents (state) where state <> 'resolved';
+-- N4: the console lists what is not resolved, newest first (api/_incidents.js openIncidents:
+-- `where state <> 'resolved' order by last_raised_at desc`). The index was on (state), which can find the unresolved
+-- rows but cannot answer that order, so every call sorted them. This one is keyed on the column the query orders by,
+-- with the same predicate. Dropped first by name: databases that ran the previous version still carry the old one.
+drop index if exists incidents_unresolved;
+create index if not exists incidents_unresolved on incidents (last_raised_at desc) where state <> 'resolved';
 
 /* ---------- The indexes the read paths actually need ----------
 

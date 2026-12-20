@@ -69,3 +69,11 @@ test('every new constraint is dropped by name first, so running the file twice i
     assert.match(flat, new RegExp('drop constraint if exists ' + name), name + ' is not dropped before it is added');
   }
 });
+
+/* ---------- N4: the index has to serve the order the console reads ---------- */
+test('N4: the unresolved-incident index is keyed on the order the console asks for', () => {
+  assert.match(flat, /create index if not exists incidents_unresolved on incidents \(last_raised_at desc\) where state <> 'resolved'/,
+    'the open list is state <> resolved, ordered by last_raised_at desc');
+  assert.equal(/incidents_unresolved on incidents \(state\)/.test(flat), false, 'an index on (state) alone cannot answer that order by');
+  assert.match(flat, /drop index if exists incidents_unresolved/, 'the old definition is dropped first, so the file stays re-runnable');
+});
