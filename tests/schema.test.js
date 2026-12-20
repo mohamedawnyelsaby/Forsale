@@ -77,3 +77,29 @@ test('N4: the unresolved-incident index is keyed on the order the console asks f
   assert.equal(/incidents_unresolved on incidents \(state\)/.test(flat), false, 'an index on (state) alone cannot answer that order by');
   assert.match(flat, /drop index if exists incidents_unresolved/, 'the old definition is dropped first, so the file stays re-runnable');
 });
+
+/* ---------- T5: the city filter's index, and what the README says about it ---------- */
+// The extension and its two trigram indexes were dropped from this file by accident in bd39eb6. `city ilike '%...%'`
+// is the filter the search page sends, and a leading wildcard cannot use a btree, so without them the city filter
+// reads the whole table. Read as text, the way the rest of this file checks DDL: the real plan is measured against
+// PostgreSQL in tests/integration/schema.test.js.
+test('T5: pg_trgm and its two trigram indexes are in the schema file, idempotently', () => {
+  assert.match(flat, /create extension if not exists pg_trgm/, 'the extension is created if it is missing');
+  assert.match(flat, /create index if not exists listings_city_trgm on listings using gin \(city gin_trgm_ops\)/, 'the city index is created if it is missing');
+  assert.match(flat, /create index if not exists listings_title_trgm on listings using gin \(title gin_trgm_ops\)/, 'the title index is created if it is missing');
+  const ext = flat.indexOf('create extension if not exists pg_trgm');
+  assert.ok(ext >= 0 && ext < flat.indexOf('listings_city_trgm'), 'the extension is created before the indexes that need its operator class');
+  assert.equal(/drop index[^;]*trgm/i.test(flat), false, 'and the file never drops them again');
+});
+
+test('T5: the README tells a local-database reader exactly what this file creates and a no-contrib server lacks', () => {
+  const readme = fs.readFileSync(path.join(__dirname, '../README.md'), 'utf8');
+  const note = /For a local database,[\s\S]*?\n\n/.exec(readme);
+  assert.ok(note, 'the local-database note is in the README');
+  const created = [...sql.matchAll(/create extension if not exists ([a-z0-9_]+)/gi)].map(m => m[1].toLowerCase());
+  assert.ok(created.includes('pg_trgm'), 'the file creates the trigram extension this note is about');
+  for (const ext of created) assert.match(note[0], new RegExp(ext), 'the note names ' + ext + ', which the file creates');
+  // and it does not send anyone to remove a line the file no longer has
+  assert.doesNotMatch(note[0], /pgcrypto/, 'pgcrypto is not in this file, so the note must not ask for its line to be removed');
+  assert.match(note[0], /gin_trgm_ops/, 'the two indexes that depend on the extension are named too');
+});

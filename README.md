@@ -138,15 +138,15 @@ only for the length of the job. A drill against a shared database is forbidden e
 statement that must run on production is the owner's to run, not a drill.
 
 For a local database, `pip install pgserver` gives a PostgreSQL 16 binary with no contrib: the schema's
-`create extension pgcrypto` and `pg_trgm` statements fail, so a local run needs those two lines (and the two
-`gin_trgm_ops` indexes) removed from a **temporary copy** of `db/schema.sql`, restored afterwards. Point the tests at
-it with
+`create extension if not exists pg_trgm` line fails there, and so do the two `gin_trgm_ops` indexes that need it, so a
+local run needs that one line and those two index lines removed from a **temporary copy** of `db/schema.sql`, restored
+afterwards. Point the tests at it with
 
     TEST_DATABASE_URL='postgresql://postgres:@/forsale_test?host=<pgdata>&application_name=localhost' npm run test:integration
 
 The `application_name` is load-bearing: `api/_db.js` turns TLS on for anything that is not localhost, and a unix socket
 cannot do TLS. A local pass is evidence that the SQL is well formed; it is **not** the gate, because the schema it runs
-against is missing the extensions and the trigram indexes CI has.
+against is missing the trigram extension and the two indexes CI's `postgres:16` container has.
 
 ## Continuous integration and dependency updates
 

@@ -241,11 +241,19 @@ create table if not exists rate_hits (
 
    The two composite indexes match the two sort orders: price ascending and descending both read the same
    (status, price_pi) index, newest reads listings_status_created from above. Idempotent throughout.
+
+   pg_trgm is what makes the two trigram indexes below possible. `city ilike '%...%'` cannot be answered by a btree
+   (the leading wildcard defeats it), so without them the city filter reads the whole table; the same goes for a
+   title match. It is a contrib extension, so a server built without contrib cannot apply this file: see the
+   local-database note in the README.
 */
+create extension if not exists pg_trgm;
 alter table listings
   add column if not exists search_tsv tsvector
   generated always as (to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(city, '') || ' ' || coalesce(description, ''))) stored;
 create index if not exists listings_search_tsv on listings using gin (search_tsv);
+create index if not exists listings_city_trgm on listings using gin (city gin_trgm_ops);
+create index if not exists listings_title_trgm on listings using gin (title gin_trgm_ops);
 create index if not exists listings_status_price on listings (status, price_pi, id);
 create index if not exists listings_status_type_city on listings (status, type, city);
 
