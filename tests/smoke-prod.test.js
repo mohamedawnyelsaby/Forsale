@@ -12,6 +12,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const SCRIPT = path.join(__dirname, '../scripts/smoke-prod.js');
 const PAGE = `<!doctype html><html><head><title>Forsale — The world's homes, in Pi</title>
 <meta property="og:title" content="Forsale — The world's homes, in Pi">
+<meta property="og:image" content="https://forsale-homes.vercel.app/og.png">
 <script src="https://sdk.minepi.com/pi-sdk.js" defer></script></head><body>ok</body></html>`;
 
 function serve(overrides = {}) {
@@ -22,6 +23,11 @@ function serve(overrides = {}) {
     '/api/config': { status: 200, body: JSON.stringify({ db: true, sandbox: false, show_samples: true }), type: 'application/json' },
     '/api/listings': { status: 200, body: JSON.stringify({ listings: [], next: null }), type: 'application/json' },
     '/api/health': { status: 401, body: JSON.stringify({ error: 'key required' }), type: 'application/json' },
+    '/icon-1024.png': { status: 200, body: 'png', type: 'image/png' },
+    '/apple-touch-icon.png': { status: 200, body: 'png', type: 'image/png' },
+    '/og.png': { status: 200, body: 'png', type: 'image/png' },
+    '/favicon.ico': { status: 200, body: 'ico', type: 'image/x-icon' },
+    '/manifest.webmanifest': { status: 200, body: JSON.stringify({ icons: [{ src: '/icons/icon-192x192.png', sizes: '192x192', type: 'image/png' }] }), type: 'application/manifest+json' },
     ...overrides
   };
   const server = http.createServer((req, res) => {
@@ -59,7 +65,7 @@ test('every check passes against a healthy environment', async () => {
   const out = await run(port);
   server.close();
   assert.equal(out.status, 0, out.stdout + out.stderr);
-  assert.match(out.stdout, /8\/8 passed/);
+  assert.match(out.stdout, /9\/9 passed/);
   assert.equal(/FAIL/.test(out.stdout), false);
   assert.match(out.stdout, /the report-only policy names an endpoint|report-only CSP/, 'the header check ran');
 });
@@ -70,7 +76,20 @@ test('a wrong database flag fails the run with a non-zero exit', async () => {
   server.close();
   assert.equal(out.status, 1, 'a broken check must fail the run');
   assert.match(out.stdout, /FAIL.*\/api\/config/);
-  assert.match(out.stdout, /7\/8 passed/);
+  assert.match(out.stdout, /8\/9 passed/);
+});
+
+test('a listing page that advertises a storage photo fails the run', async () => {
+  // The shell's own og.png is allowed; a photo on the upload host is a listing's image, and one of those outlives
+  // the listing it belongs to.
+  const photo = 'https://br-dry-rice-bhsprww1.storage.c-10.eu-central-1.aws.neon.tech/forsale/u-seller/one.jpg';
+  // one og:image in the page, as the server sends it: the listing's own replaces the site card
+  const page = PAGE.replace(/<meta property="og:image"[^>]*>/, `<meta property="og:image" content="${photo}">`);
+  const { server, port } = await serve({ '/listing/00000000-0000-4000-8000-000000000000': { status: 200, body: page, type: 'text/html' } });
+  const out = await run(port);
+  server.close();
+  assert.equal(out.status, 1, out.stdout + out.stderr);
+  assert.match(out.stdout, /FAIL.*\/listing/);
 });
 
 test('a missing security header fails the run', async () => {

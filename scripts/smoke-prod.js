@@ -83,8 +83,26 @@ const json = text => { try { return JSON.parse(text); } catch (e) { throw new Er
     const title = (/<meta property="og:title" content="([^"]*)"/.exec(r.text) || [])[1] || '';
     must(title.length > 0, 'no og:title');
     must(!/π/.test(title) && !/\d{2,}/.test(title), `og:title carries listing data: ${title}`);
-    must(!/og:image/.test(r.text), 'a listing that does not exist must not advertise an image');
-    return `og:title "${title.slice(0, 40)}", no image`;
+    // The shell carries the site's own share card now. What a page for a listing that does not exist must never
+    // carry is that listing's photo, so the only image allowed here is /og.png.
+    const image = (/<meta property="og:image" content="([^"]*)"/.exec(r.text) || [])[1] || '';
+    must(!image || /^https:\/\/[^/]+\/og\.png$/.test(image), `a listing that does not exist advertises an image: ${image}`);
+    return `og:title "${title.slice(0, 40)}", image ${image || 'none'}`;
+  });
+
+  await check('the icon, the touch icon, the share card and the manifest are served', async () => {
+    const files = [['/icon-1024.png', 'image/png'], ['/apple-touch-icon.png', 'image/png'], ['/og.png', 'image/png'], ['/favicon.ico', 'image/']];
+    for (const [p, type] of files) {
+      const r = await get(p);
+      must(r.status === 200, `${p} is ${r.status}`);
+      const ct = String(r.headers.get('content-type') || '');
+      must(ct.startsWith(type), `${p} is served as ${ct || 'no content type'}`);
+    }
+    const m = await get('/manifest.webmanifest');
+    must(m.status === 200, `/manifest.webmanifest is ${m.status}`);
+    const manifest = json(m.text);
+    must(Array.isArray(manifest.icons) && manifest.icons.length > 0, 'the manifest names no icons');
+    return `${files.length} images, ${manifest.icons.length} manifest icons`;
   });
 
   await check('/privacy and /terms answer 200', async () => {

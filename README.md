@@ -64,6 +64,11 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST $H/api/my \
 curl -s -o /dev/null -w '%{http_code}\n' $H/api/health                       # 401: HEALTH_KEY is set in production and the call had no key. 404 would mean the key is unset (both are the door being closed, not a fault)
 curl -s -o /dev/null -w '%{http_code}\n' $H/privacy                          # 200
 curl -s -o /dev/null -w '%{http_code}\n' $H/terms                            # 200
+curl -s -o /dev/null -w '%{http_code} %{content_type}\n' $H/icon-1024.png    # 200 image/png
+curl -s -o /dev/null -w '%{http_code} %{content_type}\n' $H/apple-touch-icon.png  # 200 image/png
+curl -s -o /dev/null -w '%{http_code} %{content_type}\n' $H/og.png           # 200 image/png
+curl -s -o /dev/null -w '%{http_code} %{content_type}\n' $H/favicon.ico      # 200, an image type
+curl -s $H/manifest.webmanifest | head -c 120                                 # JSON with an "icons" array
 ```
 
 Then, by eye (a phone width and a desktop width, Arabic and English, light and dark):
