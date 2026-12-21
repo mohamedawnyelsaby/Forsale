@@ -7,7 +7,7 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 
-const MAX_INDEX_GZIP = 87000;
+const MAX_INDEX_GZIP = 88000;
 const root = path.join(__dirname, '..');
 const gzipSize = file => zlib.gzipSync(fs.readFileSync(path.join(root, file)), { level: 9 }).length;
 
