@@ -60,13 +60,25 @@ test('nothing opens a new window or navigates off this origin', () => {
   }
 });
 
-test('Pi.authenticate asks for exactly the username and payments scopes, and nothing else signs anyone in', () => {
+test('Pi.authenticate asks for the username, payments and wallet scopes, and nothing else signs anyone in', () => {
   const src = pub('index.html');
   const calls = [...src.matchAll(/Pi\.authenticate\s*\(([^)]*)\)/g)].map(m => m[1]);
   assert.ok(calls.length > 0, 'the page never calls Pi.authenticate, so nobody can sign in');
+  // The scope lists live in two named constants, and those lists are what is checked. wallet_address is required:
+  // without the recipient's consent to it Pi answers an app-to-user refund with 401 missing_scope, and the refund it
+  // will not resolve an address for is the one that pays a buyer back. The base pair is the fallback for a person
+  // who declines the wallet prompt, so a refusal costs the app nothing but the refund it cannot send for them.
+  const list = name => {
+    const m = src.match(new RegExp('\\b' + name + '\\s*=\\s*(\\[[^\\]]*\\])'));
+    assert.ok(m, 'the page has no ' + name + ' scope list');
+    return m[1].replace(/\s+/g, '').replace(/"/g, "'");
+  };
+  assert.equal(list('SCOPES'), "['username','payments','wallet_address']", 'the scopes asked for first are not username, payments and wallet_address');
+  assert.equal(list('SCOPES_BASE'), "['username','payments']", 'the fallback list is not exactly username and payments');
   for (const args of calls) {
-    const scopes = args.replace(/\s+/g, '').replace(/"/g, "'");
-    assert.ok(scopes.startsWith("['username','payments']"), 'Pi.authenticate asks for scopes other than username and payments: ' + args);
+    const arg = args.replace(/\s+/g, '').replace(/"/g, "'");
+    assert.ok(/^(?:SCOPES|SCOPES_BASE)\s*,/.test(arg) || /^\['username','payments'(?:,'wallet_address')?\]\s*,/.test(arg),
+      'Pi.authenticate is called with a scope list that is neither of the two the page names: ' + args);
   }
   // the only other way in is the preview fence, and that is checked against production below
   for (const file of PAGES) {

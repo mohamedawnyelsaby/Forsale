@@ -102,11 +102,13 @@ Both are listed in `.env.example` with the same defaults, and `tests/env-docs.te
 ## The first load has a budget
 
 `public/index.html` is what every visitor downloads before anything appears, so its size is a test:
-`tests/budget.test.js` fails if it gzips past **87,000 bytes** (it was 84,834 on 16 December 2026, after the audit's
-accessibility and failure-path fixes: the focus trap and inert background for the full-screen panels, the photo
-fallback, the share dialog and the two-step saved-search delete). It was 81,222 earlier the same day, after the owner
-console moved to `public/admin.js`. The budget is deliberately a little above the measured size: enough room for a
-feature, not enough to hide a habit.
+`tests/budget.test.js` fails if it gzips past **88,000 bytes**. It measured 84,834 on 16 December 2026, after the
+audit's accessibility and failure-path fixes: the focus trap and inert background for the full-screen panels, the photo
+fallback, the share dialog and the two-step saved-search delete. It was 81,222 earlier the same day, after the owner
+console moved to `public/admin.js`. The budget went to 88,000 on 21 December 2026: the seller-dashboard arming change
+had already taken the page to 86,858, within 142 bytes of the old 87,000, and the wallet_address scope with the scope
+version key that makes an older stored session ask for it again measured 87,148. The budget is deliberately a little
+above the measured size: enough room for a feature, not enough to hide a habit.
 
 If you genuinely need more room, raise `MAX_INDEX_GZIP` in that file and say here why, with the new measured size and
 the date. Moving code out of the page - into `public/admin.js`, or anywhere loaded on demand - is almost always the
