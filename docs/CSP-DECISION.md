@@ -8,8 +8,10 @@
 Last updated: 21 December 2026, at commit `831d10a`.
 
 `docs/MAINNET.md` section F asks for one of two things: promote the report-only policy to enforcing, or write down the
-decision to keep it report-only with the reason and a review date. Until this file existed the repository said
-neither, so F could not close and a reader could reasonably think enforcing had simply been forgotten. It was not.
+decision to keep it report-only with the reason and a review date. `docs/SETUP-AR.md` line 58 already says the policy
+is report-only and where its reports go, but that is the state and not the decision: nothing in the repository gave a
+reason or a review date. So F could not close, and a reader could reasonably think enforcing had simply been
+forgotten. It was not.
 
 ## What is sent today
 
@@ -46,13 +48,14 @@ older, narrower header with the wider policy, which is what README already says.
 ## Why report-only at this stage
 
 1. The page is one file with its script and its styles inside it. Measured at `831d10a`: `public/index.html` is 1,338
-   lines and 244,853 characters, carrying one `<style>` block of 29,256 characters and one inline `<script>` of
-   128,964 characters, plus a 264-character bootstrap in the head that sets language and theme before paint.
-   `script-src` and `style-src` therefore have to keep `'unsafe-inline'`, or the app does not run. Enforcing
+   lines, 236,852 characters and 244,853 bytes, carrying one `<style>` block of 29,256 characters and one inline
+   `<script>` of 128,964 characters, plus a 264-character bootstrap in the head that sets language and theme before
+   paint. `script-src` and `style-src` therefore have to keep `'unsafe-inline'`, or the app does not run. Enforcing
    `script-src` while it still says `'unsafe-inline'` leaves an injected inline script working; what it adds is a
-   host allowlist, and the page loads exactly two scripts from anywhere today, `https://sdk.minepi.com/pi-sdk.js` and
-   its own `/beacon.js`, both already covered by the policy as written. Enforcing it now closes almost nothing that is
-   open.
+   host allowlist, and the page loads four scripts from anywhere today: `https://sdk.minepi.com/pi-sdk.js`,
+   `/beacon.js`, `/admin.js` (injected when the owner console opens) and `/vendor/leaflet/leaflet.js` (injected when
+   a map draws) - one external origin and three of its own, all already covered by the policy as written. Enforcing
+   it now closes almost nothing that is open.
 2. What enforcing would actually change is the directives that are not enforced yet, and the one that matters is
    `frame-ancestors`. Pi Browser embeds the app, and it is the only browser the app is built for. A wrong
    `frame-ancestors` does not degrade the page: it stops the app loading in the one client that has users, and
