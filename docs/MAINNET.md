@@ -14,17 +14,22 @@ Evidence: ____________________  Date: __________
 
 ## B. The placeholders are resolved
 
-- [ ] `[[OWNER_LEGAL_NAME]]` in `public/terms.html` and `public/privacy.html` replaced with the real legal name.
-- [ ] `[[CONTACT_EMAIL]]` replaced with an address someone actually reads, and `CONTACT_EMAIL` set in the environment so the site shows it.
-- [ ] `[[GOVERNING_LAW]]` replaced with the governing law, confirmed with a lawyer.
-- [ ] `[[RETENTION_PERIOD_DECISION]]` answered: the retention period the owner has decided is written into
-  `public/privacy.html` in both languages, and the maintainer comment that carries the token is removed with it. The
-  token sits in that comment today, which is why a reader could think there are only three.
-- [ ] `npm run check:mainnet` exits 0 (it lists every remaining placeholder and refuses while any remain).
+The four values are the owner's, confirmed by him on 21 December 2026, and written into `public/privacy.html` and
+`public/terms.html` in both languages: his legal name (he is an individual, not a company), an address he reads, Egypt
+as the governing law, and a retention period of 24 months from the account's last activity.
 
-These four are exactly the tokens the gate refuses on, and `tests/mainnet-doc.test.js` fails if this list and the
-gate ever drift apart again: a fourth token appeared in a page and not here, so section B could be ticked green while
-`npm run check:mainnet` was still red.
+- [x] The legal name in `public/terms.html` and `public/privacy.html` replaced with the real one, in both languages.
+- [ ] The contact address replaced with an address someone actually reads, and `CONTACT_EMAIL` set in the environment
+  so the app shows it. The address is on both pages; the variable is still the owner's to set on each Vercel project.
+- [ ] The governing law replaced, and confirmed with a lawyer. It is written in both pages; no lawyer has seen it yet.
+- [x] The retention period the owner decided (24 months from the account's last activity) written into
+  `public/privacy.html` in both languages, and the maintainer comment that carried the token replaced with the values.
+- [x] `npm run check:mainnet` exits 0 (it lists every remaining placeholder and refuses while any remain).
+
+These four were exactly the tokens the gate refused on, and `tests/mainnet-doc.test.js` fails if this list and the
+gate drift apart again: a fourth token once appeared in a page and not here, so section B could be ticked green while
+`npm run check:mainnet` was still red. The gate is green now, and the same test holds the line from the other side: a
+placeholder added later has to be named here.
 
 These are the owner's decisions, not engineering's. The app never invents a legal name, an address or a jurisdiction.
 

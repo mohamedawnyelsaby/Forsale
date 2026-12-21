@@ -32,8 +32,10 @@ function sectionB() {
 }
 
 test('section B names every placeholder the gate refuses on', () => {
+  // While the gate refuses on something, section B has to name it: otherwise B could be ticked green while the gate
+  // was red. Once the owner has resolved all four, the gate refuses on nothing and there is nothing left to name, so
+  // the comparison holds on an empty list by design rather than being skipped.
   const refusing = gate();
-  assert.ok(refusing.length > 0, 'the gate is refusing on nothing, so the comparison below would be vacuous');
   const missing = refusing.filter(p => !named(sectionB()).includes(p));
   assert.deepEqual(missing, [],
     `docs/MAINNET.md section B does not name ${missing.join(', ')} - the gate refuses on them, so B cannot be ticked`);
