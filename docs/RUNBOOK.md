@@ -218,7 +218,8 @@ Rules during an incident: change one thing at a time, write down what you change
 ## 12. Owner decisions still open
 
 - Admin role on production (nothing in the console works until an account has it).
-- The three legal placeholders: `[[OWNER_LEGAL_NAME]]`, `[[CONTACT_EMAIL]]`, `[[GOVERNING_LAW]]`.
+- The four placeholders `npm run check:mainnet` refuses on: `[[OWNER_LEGAL_NAME]]`, `[[CONTACT_EMAIL]]`, `[[GOVERNING_LAW]]`,
+  `[[RETENTION_PERIOD_DECISION]]`.
 - Retention for anonymised payment rows, and for the `events` table.
 - `ALERT_WEBHOOK_URL`, and now optionally the Telegram sink.
 - The Neon scale-to-zero delay, the pooled connection string, and a separate database for preview (section 9).

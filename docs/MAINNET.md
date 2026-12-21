@@ -17,7 +17,14 @@ Evidence: ____________________  Date: __________
 - [ ] `[[OWNER_LEGAL_NAME]]` in `public/terms.html` and `public/privacy.html` replaced with the real legal name.
 - [ ] `[[CONTACT_EMAIL]]` replaced with an address someone actually reads, and `CONTACT_EMAIL` set in the environment so the site shows it.
 - [ ] `[[GOVERNING_LAW]]` replaced with the governing law, confirmed with a lawyer.
+- [ ] `[[RETENTION_PERIOD_DECISION]]` answered: the retention period the owner has decided is written into
+  `public/privacy.html` in both languages, and the maintainer comment that carries the token is removed with it. The
+  token sits in that comment today, which is why a reader could think there are only three.
 - [ ] `npm run check:mainnet` exits 0 (it lists every remaining placeholder and refuses while any remain).
+
+These four are exactly the tokens the gate refuses on, and `tests/mainnet-doc.test.js` fails if this list and the
+gate ever drift apart again: a fourth token appeared in a page and not here, so section B could be ticked green while
+`npm run check:mainnet` was still red.
 
 These are the owner's decisions, not engineering's. The app never invents a legal name, an address or a jurisdiction.
 
@@ -50,6 +57,10 @@ Evidence: ____________________  Date: __________
 
 - [ ] Either the report-only policy was promoted to enforcing after the conditions in the README held for about a week of real Pi Browser sessions, or the decision to keep it report-only is written down with the reason and a review date.
 - [ ] If promoted: the enforcing policy keeps the same allowlist, and `frame-ancestors` still permits Pi Browser.
+
+Written down: `docs/CSP-DECISION.md` (21 December 2026) - report-only on purpose, what the enforcing header covers
+today, why the rest is not enforced yet, the four conditions the README sets, and a review date of 18 January 2027.
+The tick on the first line and the date below are the owner's, not the document's.
 
 Evidence: ____________________  Date: __________
 
@@ -93,5 +104,5 @@ Evidence: ____________________  Date: __________
 
 - The per-listing "checked" badge: specified, not built.
 - The Vite split (`docs/T14-VITE-PLAN.md`): stopped on its own escape clause, five jsdom harnesses would need rewriting first.
-- Enforcing CSP: the decision in section F, not a default.
+- Enforcing CSP: the decision in section F, written down in `docs/CSP-DECISION.md`, not a default.
 - Automatic refunds and payouts: Pi App-to-User payments are not implemented, so refunds are manual and the RUNBOOK says so.
