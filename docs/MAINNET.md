@@ -68,7 +68,9 @@ The Launch page describes the official incoming wallet step and the conditional 
 - [ ] A production domain verified for one app only, and the mainnet app registered in the Developer Portal.
 - [ ] `PI_SANDBOX=false`, the mainnet app key in `PI_NETWORK_API_KEY`, the mainnet `PI_VALIDATION_KEY`, and
   `/validation-key.txt` reachable. `npm run smoke:prod` fails while a deployment says mainnet and serves the testnet
-  fallback key, so this line is checked on every deploy, not only read.
+  fallback key, or a value that is not a 128-character hex key, so this line is checked by that run rather than left to
+  be read. The run is a manual step (RUNBOOK section 1): nothing in CI or in the Vercel build calls it, so it proves
+  this line only on the days someone runs it.
 - [ ] Generate the app wallet keypair, apply for an Incoming Multisig Wallet for U2A, allow time for Pi Core Team review, and connect the approved wallet in the Developer Portal.
 - [ ] If the app needs A2U, check eligibility and apply for an Outgoing Wallet. Pi currently limits A2U to testnet and selected mainnet apps.
   Forsale does not implement A2U; keep using the manual refund procedure in RUNBOOK section 2.

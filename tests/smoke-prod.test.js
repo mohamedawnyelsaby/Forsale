@@ -148,6 +148,21 @@ test('a mainnet deployment serving the testnet validation key fails the run', as
   assert.match(out.stdout, /9\/10 passed/);
 });
 
+// "Not the fallback" is not enough on mainnet: a truncated paste would pass it, and the manual line in README asks for
+// 128 hex characters. The script has to carry that half of the rule too.
+test('a mainnet deployment serving a truncated validation key fails the run', async () => {
+  const { server, port } = await serve({
+    '/api/config': { status: 200, body: JSON.stringify({ db: true, sandbox: false, show_samples: false }), type: 'application/json' },
+    '/validation-key.txt': { status: 200, body: MAINNET_KEY.slice(0, 40), type: 'text/plain' }
+  });
+  const out = await run(port);
+  server.close();
+  assert.equal(out.status, 1, out.stdout + out.stderr);
+  assert.match(out.stdout, /FAIL.*validation key/);
+  assert.match(out.stdout, /not a 128-character hex validation key/);
+  assert.match(out.stdout, /9\/10 passed/);
+});
+
 // A testnet deployment serving the testnet key is correct, and is what production is once PI_SANDBOX is not 'false'.
 test('a testnet deployment serving the testnet validation key passes', async () => {
   const { server, port } = await serve({
