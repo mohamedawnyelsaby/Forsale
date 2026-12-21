@@ -8,6 +8,8 @@
 // non-zero if any check failed, so a deploy pipeline can gate on it.
 //
 // The README's manual smoke set and this script are the same list; when one changes, change both.
+const { keyProblem } = require('./validation-key-guard');
+
 const WARN_MS = 2000;
 const TIMEOUT_MS = 15000;
 
@@ -64,6 +66,22 @@ const json = text => { try { return JSON.parse(text); } catch (e) { throw new Er
     must(c.db === true, `db is ${JSON.stringify(c.db)}, expected true`);
     must(typeof c.sandbox === 'boolean', 'sandbox flag missing');
     return `db true, sandbox ${c.sandbox}`;
+  });
+
+  // The failure this check exists for: on 21 December production published "sandbox":false and served a validation
+  // key byte-identical to the testnet fallback, so Pi would have been told mainnet and answered with the wrong app's
+  // key. Both halves are read from the deployment itself; the rule lives in scripts/validation-key-guard.js, which
+  // takes the fallback from the handler rather than keeping a copy of it.
+  await check('mainnet mode is not served the testnet validation key', async () => {
+    const c = await get('/api/config');
+    must(c.status === 200, `status ${c.status}`);
+    const config = json(c.text);
+    if (config.sandbox !== false) return 'testnet mode: the fallback key is this deployment\'s own';
+    const k = await get('/validation-key.txt');
+    must(k.status === 200, `/validation-key.txt is ${k.status} on a deployment that says mainnet`);
+    const problem = keyProblem({ sandbox: config.sandbox, key: k.text });
+    must(!problem, problem);
+    return 'mainnet mode: a key that is not the testnet fallback is served';
   });
 
   await check('/api/listings?limit=1 has the expected shape', async () => {
