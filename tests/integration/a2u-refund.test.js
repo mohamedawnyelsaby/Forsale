@@ -225,3 +225,96 @@ test('a payment that already has an app-to-user refund cannot also be marked ref
     assert.equal(pay.refund_txid, TXID);
   } finally { await c.end(); }
 });
+
+// ---------- the states around a refund that fails the first time ----------
+// Every one of these was a real defect found by review on the first version of this PR, and every one of them only
+// shows up against a real database: a fake that models the intent rather than the trigger cannot fail this way.
+
+test('a failed attempt at the full amount can be retried on its own row', { skip: h.SKIP }, async () => {
+  const { c, db, admin } = await fresh();
+  try {
+    stubSdk({ errors: { create: new Error('Payment service unavailable') } });
+    await h.profile(db, ADMIN, { role: 'admin' });
+    await h.profile(db, BUYER);
+    await h.payment(db, 'pay-9', BUYER, 'reservation', R(9), 'refund_due', { amount: 5, payer_address: ADDRESS });
+
+    await assert.rejects(app_refund({ db, admin }, { pi_payment_id: 'pay-9', note: 'the seller released the reservation' }),
+      e => e.status === 502);
+    let row = (await db.rest('GET', 'payment_refunds', { query: 'payment_id=eq.pay-9&select=*' }))[0];
+    assert.equal(row.status, 'failed');
+
+    // The guard trigger used to count the failed row against the payment, so this retry raised 23514 and the payment
+    // could never be refunded through the app again.
+    const calls = stubSdk();
+    const out = await app_refund({ db, admin }, { pi_payment_id: 'pay-9', note: 'the seller released the reservation' });
+    assert.equal(out.payment.status, 'refunded');
+    assert.equal(calls.filter(x => x.op === 'create').length, 1);
+    row = (await db.rest('GET', 'payment_refunds', { query: 'payment_id=eq.pay-9&select=*' }))[0];
+    assert.equal(row.status, 'completed');
+    assert.equal((await db.rest('GET', 'payment_refunds', { query: 'payment_id=eq.pay-9&select=payment_id' })).length, 1);
+  } finally { await c.end(); }
+});
+
+test('a claim that crashed before reaching Pi can be taken over after fifteen minutes, and only then', { skip: h.SKIP }, async () => {
+  const { c, db, admin } = await fresh();
+  try {
+    const calls = stubSdk();
+    await h.profile(db, ADMIN, { role: 'admin' });
+    await h.profile(db, BUYER);
+    await h.payment(db, 'pay-10', BUYER, 'reservation', R(10), 'refund_due', { amount: 5, payer_address: ADDRESS });
+
+    // A claim written by a process that died before it created the Pi payment: no pi_payment_id, and old. The guard
+    // trigger stamps updated_at with now() on every write - which is right, and is why the row has to be aged with
+    // the trigger off. Real time does this by itself: a crashed claim is fifteen minutes old fifteen minutes later.
+    await c.query('alter table payment_refunds disable trigger payment_refunds_guard');
+    await c.query(`insert into payment_refunds (payment_id, amount, destination, status, admin_uid, note, created_at, updated_at)
+                   values ('pay-10', 5, $1, 'claimed', $2, 'crashed', now() - interval '1 hour', now() - interval '1 hour')`, [ADDRESS, ADMIN]);
+    await c.query('alter table payment_refunds enable trigger payment_refunds_guard');
+
+    const out = await app_refund({ db, admin }, { pi_payment_id: 'pay-10', note: 'the seller released the reservation' });
+    assert.equal(out.payment.status, 'refunded');
+    assert.equal(calls.filter(x => x.op === 'create').length, 1);
+    assert.equal((await db.rest('GET', 'payment_refunds', { query: 'payment_id=eq.pay-10&select=payment_id' })).length, 1);
+  } finally { await c.end(); }
+});
+
+test('a fresh claim is not taken over: another refund may be in flight right now', { skip: h.SKIP }, async () => {
+  const { c, db, admin } = await fresh();
+  try {
+    const calls = stubSdk();
+    await h.profile(db, ADMIN, { role: 'admin' });
+    await h.profile(db, BUYER);
+    await h.payment(db, 'pay-11', BUYER, 'reservation', R(11), 'refund_due', { amount: 5, payer_address: ADDRESS });
+    await c.query(`insert into payment_refunds (payment_id, amount, destination, status, admin_uid, note)
+                   values ('pay-11', 5, $1, 'claimed', $2, 'in flight')`, [ADDRESS, ADMIN]);
+    await assert.rejects(app_refund({ db, admin }, { pi_payment_id: 'pay-11', note: 'the seller released the reservation' }),
+      e => e.status === 409);
+    assert.equal(calls.filter(x => x.op === 'create').length, 0);
+  } finally { await c.end(); }
+});
+
+test('after a failed attempt the manual refund still works, and after a sent one it does not', { skip: h.SKIP }, async () => {
+  const { c, db, admin } = await fresh();
+  try {
+    stubSdk({ errors: { create: new Error('Payment service unavailable') } });
+    await h.profile(db, ADMIN, { role: 'admin' });
+    await h.profile(db, BUYER);
+    await h.payment(db, 'pay-12', BUYER, 'reservation', R(12), 'refund_due', { amount: 5, payer_address: ADDRESS });
+    await assert.rejects(app_refund({ db, admin }, { pi_payment_id: 'pay-12', note: 'the seller released the reservation' }),
+      e => e.status === 502);
+
+    // The app sent nothing, so the operator must still be able to send it by hand - this used to be refused.
+    const manual = await admin.paymentRefunded(db, { uid: ADMIN, username: 'owner' },
+      { pi_payment_id: 'pay-12', note: 'sent from the wallet app', refund_txid: TXID });
+    assert.equal(manual.payment.status, 'refunded');
+
+    // And once the app has actually sent one, the manual path refuses.
+    await h.payment(db, 'pay-13', BUYER, 'reservation', R(13), 'refund_due', { amount: 5, payer_address: ADDRESS });
+    stubSdk();
+    await app_refund({ db, admin }, { pi_payment_id: 'pay-13', note: 'the seller released the reservation' });
+    await assert.rejects(
+      admin.paymentRefunded(db, { uid: ADMIN, username: 'owner' }, { pi_payment_id: 'pay-13', note: 'sent from the wallet app' }),
+      e => e.status === 400 || e.status === 409
+    );
+  } finally { await c.end(); }
+});

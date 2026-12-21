@@ -63,12 +63,16 @@ function fakeDb({ payments, refunds = [] } = {}) {
         .reduce((a, r) => a + Number(r.amount), 0);
       return [{ total: String(total) }];
     }
+    if (/^select payment_id, status, pi_payment_id, txid, updated_at from payment_refunds/.test(q)) {
+      return tables.payment_refunds.filter(r => r.payment_id === params[0]).map(r => ({ ...r }));
+    }
     if (/^insert into payment_refunds/.test(q)) {
       const [id, amount, admin, note] = params;
       const p = tables.payments.find(r => r.pi_payment_id === id);
       if (!p || !['unapplied', 'refund_due'].includes(String(p.status)) || !p.payer_address) return [];
       if (!(Number(amount) > 0) || Number(amount) > Number(p.amount)) return [];
-      if (tables.payment_refunds.some(r => r.payment_id === id)) return [];   // the primary key
+      // the primary key: a second row for one payment is a unique violation, as it is in PostgreSQL
+      if (tables.payment_refunds.some(r => r.payment_id === id)) throw Object.assign(new Error('duplicate key value violates unique constraint'), { code: '23505' });
       const row = { payment_id: id, amount: Number(amount), destination: p.payer_address, status: 'claimed', admin_uid: admin, note, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
       tables.payment_refunds.push(row);
       return [{ payment_id: row.payment_id, amount: row.amount, destination: row.destination }];
@@ -82,6 +86,10 @@ function fakeDb({ payments, refunds = [] } = {}) {
       const stale = row.status === 'claimed' && !row.pi_payment_id
         && Date.parse(row.updated_at || 0) < Date.now() - 15 * 60e3;
       if (row.status !== 'failed' && !stale) return [];
+      // a failed attempt sent nothing, so it does not count toward what the payment took
+      const other = tables.payment_refunds.filter(r => r.payment_id === id && r !== row && r.status !== 'failed')
+        .reduce((a, r) => a + Number(r.amount), 0);
+      if (other + Number(amount) > Number(p.amount)) return [];
       Object.assign(row, { status: 'claimed', pi_payment_id: null, txid: null, error: null, amount: Number(amount), destination: p.payer_address, admin_uid: admin, note, updated_at: new Date().toISOString() });
       return [{ payment_id: row.payment_id, amount: row.amount, destination: row.destination }];
     }
@@ -113,7 +121,9 @@ function fakeSdk({ dto = {}, errors = {}, create = 'pi-a2u-1', submit = TXID, op
     createPayment: async args => { calls.push({ op: 'create', args }); if (errors.create) throw errors.create; return create; },
     getPayment: async id => {
       calls.push({ op: 'get', id });
-      if (errors.get) throw errors.get;
+      // getAfterSubmit models the one case that matters for a failed submit: the payment can be read before signing
+      // and not after, so nothing can be concluded about whether the money moved.
+      if (errors.get && (!errors.getAfterSubmit || calls.some(c => c.op === 'submit'))) throw errors.get;
       // Pi's record of the payment it just created: the amount asked for, the account it belongs to, and the wallet
       // it will pay. A test overrides any of it to model Pi disagreeing.
       const asked = (calls.filter(c => c.op === 'create').pop() || { args: {} }).args || {};
@@ -399,6 +409,45 @@ test('a failure after submitting leaves the refund saying a transaction may exis
   // And a retry does not send a second time: the row is no longer claimable.
   assert.equal(await status(a2u.refund(db, owner, { pi_payment_id: PAYMENT, note: 'released reservation' })), 409);
   assert.equal(sdk.calls.filter(c => c.op === 'create').length, 1);
+});
+
+test('a submit failure Pi confirms never happened is retryable, not a payment locked for ever', async () => {
+  const db = fakeDb({});
+  const sdk = fakeSdk({ errors: { submit: new Error('transaction submit failed') } });
+  let { a2u } = stub(sdk.module);
+  const err = await a2u.refund(db, owner, { pi_payment_id: PAYMENT, note: 'released reservation' }).catch(e => e);
+  assert.equal(err.status, 502);
+  assert.match(err.message, /nothing was sent/);
+  assert.equal(db.tables.payment_refunds[0].status, 'failed', 'Pi\'s record shows no transaction, so the attempt sent nothing');
+  assert.equal(db.tables.payment_refunds[0].txid, undefined);
+
+  const working = fakeSdk();
+  ({ a2u } = stub(working.module));
+  const out = await a2u.refund(db, owner, { pi_payment_id: PAYMENT, note: 'released reservation' });
+  assert.equal(out.payment.status, 'refunded');
+  assert.equal(db.tables.payment_refunds.length, 1, 'the retry reused the same row');
+});
+
+test('a submit failure Pi says did happen keeps the transaction id and refuses a retry', async () => {
+  const db = fakeDb({});
+  const sdk = fakeSdk({ errors: { submit: new Error('timeout') }, dto: { transaction: { txid: TXID, verified: true } } });
+  const { a2u } = stub(sdk.module);
+  const err = await a2u.refund(db, owner, { pi_payment_id: PAYMENT, note: 'released reservation' }).catch(e => e);
+  assert.equal(err.status, 502);
+  assert.match(err.message, /check payment/i);
+  assert.equal(db.tables.payment_refunds[0].status, 'submitted');
+  assert.equal(db.tables.payment_refunds[0].txid, TXID, 'the txid Pi knows about is kept');
+  assert.equal(await status(a2u.refund(db, owner, { pi_payment_id: PAYMENT, note: 'released reservation' })), 409);
+  assert.equal(sdk.calls.filter(c => c.op === 'create').length, 1);
+});
+
+test('a submit failure Pi cannot be asked about stays locked, because a retry could send twice', async () => {
+  const db = fakeDb({});
+  const sdk = fakeSdk({ errors: { submit: new Error('timeout'), get: new Error('Pi unreachable'), getAfterSubmit: true } });
+  const { a2u } = stub(sdk.module);
+  const err = await a2u.refund(db, owner, { pi_payment_id: PAYMENT, note: 'released reservation' }).catch(e => e);
+  assert.equal(err.status, 502);
+  assert.equal(db.tables.payment_refunds[0].status, 'submitted');
 });
 
 test('an outstanding A2U payment that is ours is adopted instead of blocking the refund for ever', async () => {

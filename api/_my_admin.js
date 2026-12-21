@@ -378,11 +378,15 @@ async function paymentRefunded(db, user, b) {
   if (!row) throw httpErr(404, 'not found');
   if (!['unapplied', 'refund_due'].includes(row.status)) throw httpErr(400, 'this payment is not waiting for a refund');
   // A payment that already has an app-to-user refund must not also be marked refunded by hand: the two paths would
-  // disagree about who sent what, and the A2U row is the one Pi can prove. A database without the table has no A2U
-  // refund to find, so the read is allowed to come back empty rather than blocking the manual procedure.
-  const a2u = await db.rest('GET', 'payment_refunds', { query: `payment_id=eq.${enc(id)}&select=payment_id,status` })
+  // disagree about who sent what, and the A2U row is the one Pi can prove. But an attempt that sent nothing must not
+  // lock the manual path out: 'failed', and a 'claimed' row that never reached Pi, are exactly the states in which
+  // the app sent no Pi and the operator still has to send it. Only created/submitted/completed block this.
+  // A database without the table has no A2U refund to find, so the read may come back empty rather than blocking.
+  const a2u = await db.rest('GET', 'payment_refunds', { query: `payment_id=eq.${enc(id)}&select=payment_id,status,pi_payment_id` })
     .catch(e => { log.warn('read_failed', { where: '_my_admin', what: 'payment_refunds', error: String((e && e.message) || e).slice(0, 120) }); return []; });
-  if (a2u.length) throw httpErr(409, `an app-to-user refund already exists for this payment (${a2u[0].status})`);
+  const sent = a2u.find(r => ['created', 'submitted', 'completed'].includes(String(r.status))
+    || (String(r.status) === 'claimed' && r.pi_payment_id));
+  if (sent) throw httpErr(409, `an app-to-user refund already exists for this payment (${sent.status})`);
   await db.tx(async t => {
     const body = { status: 'refunded', refund_note: why, refunded_at: new Date().toISOString() };
     if (rawTx) body.refund_txid = rawTx;

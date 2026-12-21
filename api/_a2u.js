@@ -82,6 +82,15 @@ function reason(e) {
    - a row left at 'failed' provably sent nothing, so it may be claimed again - the same row, not a second one. A
      'claimed' row that never reached Pi (no pi_payment_id) may be taken over after STALE_CLAIM, which is the only
      way a crashed attempt stops blocking the refund for ever. */
+const EXISTING = `select payment_id, status, pi_payment_id, txid, updated_at
+  from payment_refunds where payment_id = $1 for update`;
+
+// No ON CONFLICT here, deliberately. A BEFORE INSERT trigger runs before a conflict can be swallowed, so an
+// `on conflict do nothing` insert of a payment that already has a row fires the guard first and raises 23514
+// instead of doing nothing - which made the retry path unreachable after a failed full-amount attempt and turned a
+// double-click into a raw database error. The claim now reads the row FOR UPDATE first (the advisory lock above is
+// what makes that read-then-write safe) and only inserts when there is no row at all. The primary key stays the
+// hard guarantee: if two claims ever did race, the second insert fails on it and is answered as a 409.
 const CLAIM = `insert into payment_refunds (payment_id, amount, destination, status, admin_uid, note)
   select p.pi_payment_id, $2::numeric, p.payer_address, 'claimed', $3, $4
     from payments p
@@ -90,7 +99,6 @@ const CLAIM = `insert into payment_refunds (payment_id, amount, destination, sta
      and p.payer_address is not null
      and $2::numeric > 0
      and $2::numeric <= p.amount
-  on conflict (payment_id) do nothing
   returning payment_id, amount, destination`;
 
 const RECLAIM = `update payment_refunds r
@@ -148,12 +156,21 @@ async function whyNot(t, id) {
 async function claim(db, id, amount, admin, note) {
   return db.tx(async t => {
     await t.raw('select pg_advisory_xact_lock(hashtext($1))', ['payment_refunds']);
+    const held = (await t.raw(EXISTING, [id]))[0] || null;
     const total = Number(((await t.raw(SENT_TODAY))[0] || {}).total || 0);
     if (total + amount > capPi()) {
       throw httpErr(409, `this refund would pass the daily app-to-user cap of ${capPi()} π (${total} π already sent today)`);
     }
-    let rows = await t.raw(CLAIM, [id, amount, admin.uid, note]);
-    if (!rows.length) rows = await t.raw(RECLAIM, [id, amount, admin.uid, note]);
+    let rows = [];
+    if (!held) {
+      rows = await t.raw(CLAIM, [id, amount, admin.uid, note]).catch(e => {
+        // The primary key doing its job under a race the lock did not cover: one refund per payment, still.
+        if (e && e.code === '23505') return [];
+        throw e;
+      });
+    } else {
+      rows = await t.raw(RECLAIM, [id, amount, admin.uid, note]);
+    }
     if (!rows.length) throw httpErr(409, await whyNot(t, id));
     return rows[0];
   });
@@ -276,13 +293,37 @@ async function refund(db, admin, body = {}) {
   try {
     txid = await pi.submitPayment(piId);
   } catch (e) {
-    await mark(db, id, 'created', { status: 'submitted', error: reason(e) });
-    log.error('a2u', { payment_id: id, amount, destination, what: 'the refund transaction did not come back', error: reason(e) });
-    throw httpErr(502, `the refund transaction did not come back (${reason(e)}). It may have been sent: check payment ${piId} in Pi before trying again`);
+    // Pi's own README gives the recovery: read the payment back rather than guess. No transaction on Pi's record
+    // means nothing was signed, so the attempt is retryable; a transaction means the money may be gone and the row
+    // must say so. A read that fails leaves the row 'submitted' - the conservative direction, because a retry of an
+    // unknown outcome is the one thing that could send twice.
+    const state = await pi.getPayment(piId).catch(() => null);
+    const sent = state && state.transaction && state.transaction.txid;
+    if (sent) {
+      await mark(db, id, 'created', { status: 'submitted', txid: String(sent), error: reason(e) });
+      log.error('a2u', { payment_id: id, amount, destination, what: 'the refund transaction was sent but did not come back', error: reason(e) });
+      throw httpErr(502, `the refund was sent but Pi did not confirm it to us (${reason(e)}). Check payment ${piId} in Pi`);
+    }
+    if (!state) {
+      await mark(db, id, 'created', { status: 'submitted', error: reason(e) });
+      log.error('a2u', { payment_id: id, amount, destination, what: 'the refund transaction did not come back and Pi could not be asked', error: reason(e) });
+      throw httpErr(502, `the refund transaction did not come back (${reason(e)}) and Pi could not be asked whether it was sent. Check payment ${piId} before trying again`);
+    }
+    await mark(db, id, 'created', { status: 'failed', error: reason(e) });
+    log.warn('a2u', { payment_id: id, amount, destination, what: 'the refund transaction was not sent', error: reason(e) });
+    throw httpErr(502, `Pi did not send the refund (${reason(e)}) and its record shows no transaction, so nothing was sent. The refund can be tried again`);
   }
   if (!txid) {
-    await mark(db, id, 'created', { status: 'submitted', error: 'Pi returned no transaction id' });
-    throw httpErr(502, `Pi returned no transaction id for ${piId}. The money may have moved: check it before trying again`);
+    const state = await pi.getPayment(piId).catch(() => null);
+    const sent = state && state.transaction && state.transaction.txid;
+    if (sent) {
+      await mark(db, id, 'created', { status: 'submitted', txid: String(sent), error: 'Pi returned no transaction id' });
+      throw httpErr(502, `Pi returned no transaction id, but its record shows one for ${piId}: check it before trying again`);
+    }
+    await mark(db, id, 'created', { status: state ? 'failed' : 'submitted', error: 'Pi returned no transaction id' });
+    throw httpErr(502, state
+      ? `Pi returned no transaction id and its record shows no transaction, so nothing was sent: the refund can be tried again`
+      : `Pi returned no transaction id and could not be asked whether the refund was sent: check payment ${piId} before trying again`);
   }
   await mark(db, id, 'created', { status: 'submitted', txid: String(txid) });
 

@@ -82,10 +82,44 @@ Configuration, on the deployment that sends refunds and nowhere else:
 
 The wallet has to hold testnet Pi to send any: a refund fails at the blockchain step if the app wallet is empty.
 
-To produce the five distinct A2U transfers Pi asks for before it grants a mainnet app wallet: five different Pi
-accounts each make a small payment in the testnet app (a reservation is the natural one), and each is refunded once
-from the console. Five payments from five accounts means five refunds to five wallets - one refund per payment, so
-nothing can be doubled up.
+**This reverses an earlier rule, on the owner's decision, and the reversal is the point of this section.** This file
+used to say, in the strongest terms, that a wallet seed or private key must never be stored in this project's
+environment or repository. The owner decided on 21 December 2026 to build A2U so refunds stop being a manual chore
+and so the testnet app can meet Pi's five-wallet condition; A2U cannot be built without the app wallet signing, and
+that needs the seed. So the rule is now the opposite, with the conditions above: environment only, never the
+repository, never a log line, and only on the deployment that sends refunds.
+
+Say it plainly to anyone who has access: **`PI_WALLET_PRIVATE_SEED` is the testnet app wallet's spending key.** Any
+person who can read that deployment's environment variables - a Vercel dashboard login, a CI secret, a `.env` file
+copied to a laptop - can move that wallet's entire balance. That is acceptable while the wallet holds test play-Pi
+and nothing else. It is not acceptable for a wallet holding real Pi, and it is one of the reasons A2U is refused
+when `PI_SANDBOX=false`.
+
+### When the refund is refused because the payer changed wallets
+
+Pi may report a different wallet for a user than the one that paid, because a person can change their active Pi
+wallet. The refund then stops before anything is signed: the app-to-user payment is cancelled, the refund row is
+left `failed`, the payment stays `refund_due`, and the console shows the refusal as the error.
+
+What the operator does next:
+
+1. Ask the payer for their **current** wallet address in the reservation thread. Do not guess it and do not reuse the
+   old one: a payment to a wallet somebody no longer holds is money lost.
+2. Send the Pi by hand from the wallet app, to the address they gave you (section 2, steps 2 to 4). The manual path
+   still works after a `failed` attempt - that is deliberate, because the app sent nothing.
+3. Record it with **Refund sent**, pasting the transaction id, and put "address from the buyer in the thread" in the
+   reason. The audit row then says where the address came from.
+
+### The five transfers Pi asks for before it grants the mainnet app wallet
+
+Five different Pi accounts each make a small payment in the testnet app (a reservation is the natural one), and each
+is refunded once from the console. Five payments from five accounts means five refunds to five distinct wallets -
+one refund per payment, so nothing can be doubled up.
+
+**Raise `A2U_DAILY_CAP_PI` for that session.** The default is 10 Pi, which is deliberately low, and five refunds of
+the default 5 Pi reservation is 25 Pi: the third refund would be refused by the cap and the run would stop there.
+Set it to 30 for the session, do the five, then put it back to the default. The cap is per calendar day, counted
+from the refund rows, so a run spread over midnight starts again from zero.
 
 ## 3. Reservations
 

@@ -656,14 +656,16 @@ begin
   if taken is null then
     raise exception 'payment_refunds: no payment %', new.payment_id using errcode = '23503';
   end if;
-  -- An INSERT counts every row already written for this payment; an UPDATE must not count the row it is updating,
-  -- and in a BEFORE UPDATE trigger NEW.ctid is not the row's identity yet - OLD.ctid is.
+  -- What counts toward the total is what may have left the wallet: a failed attempt sent nothing, so it does not
+  -- count against the payment - otherwise a failed refund at the full amount could never be retried on its own row.
+  -- An INSERT counts every other row for this payment; an UPDATE must not count the row it is updating, and in a
+  -- BEFORE UPDATE trigger NEW.ctid is not the row's identity yet - OLD.ctid is.
   if tg_op = 'UPDATE' then
     select coalesce(sum(r.amount), 0) into sent from payment_refunds r
-     where r.payment_id = new.payment_id and r.ctid <> old.ctid;
+     where r.payment_id = new.payment_id and r.ctid <> old.ctid and r.status <> 'failed';
   else
     select coalesce(sum(r.amount), 0) into sent from payment_refunds r
-     where r.payment_id = new.payment_id;
+     where r.payment_id = new.payment_id and r.status <> 'failed';
   end if;
   if new.amount + sent > taken then
     raise exception 'payment_refunds: % already refunded plus % is more than the % this payment took', sent, new.amount, taken
