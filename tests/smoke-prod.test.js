@@ -10,6 +10,9 @@ const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 
 const SCRIPT = path.join(__dirname, '../scripts/smoke-prod.js');
+const { FALLBACK } = require('../api/validation-key');
+// A key that is not the testnet fallback: what a mainnet deployment has to serve.
+const MAINNET_KEY = 'c3d1'.repeat(32);
 const PAGE = `<!doctype html><html><head><title>Forsale — The world's homes, in Pi</title>
 <meta property="og:title" content="Forsale — The world's homes, in Pi">
 <meta property="og:image" content="https://forsale-homes.vercel.app/og.png">
@@ -21,6 +24,7 @@ function serve(overrides = {}) {
     '/privacy': { status: 200, body: PAGE, type: 'text/html' },
     '/terms': { status: 200, body: PAGE, type: 'text/html' },
     '/api/config': { status: 200, body: JSON.stringify({ db: true, sandbox: false, show_samples: true }), type: 'application/json' },
+    '/validation-key.txt': { status: 200, body: MAINNET_KEY, type: 'text/plain' },
     '/api/listings': { status: 200, body: JSON.stringify({ listings: [], next: null }), type: 'application/json' },
     '/api/health': { status: 401, body: JSON.stringify({ error: 'key required' }), type: 'application/json' },
     '/icon-1024.png': { status: 200, body: 'png', type: 'image/png' },
@@ -65,7 +69,7 @@ test('every check passes against a healthy environment', async () => {
   const out = await run(port);
   server.close();
   assert.equal(out.status, 0, out.stdout + out.stderr);
-  assert.match(out.stdout, /9\/9 passed/);
+  assert.match(out.stdout, /10\/10 passed/);
   assert.equal(/FAIL/.test(out.stdout), false);
   assert.match(out.stdout, /the report-only policy names an endpoint|report-only CSP/, 'the header check ran');
 });
@@ -76,7 +80,7 @@ test('a wrong database flag fails the run with a non-zero exit', async () => {
   server.close();
   assert.equal(out.status, 1, 'a broken check must fail the run');
   assert.match(out.stdout, /FAIL.*\/api\/config/);
-  assert.match(out.stdout, /8\/9 passed/);
+  assert.match(out.stdout, /9\/10 passed/);
 });
 
 test('a listing page that advertises a storage photo fails the run', async () => {
@@ -128,4 +132,31 @@ test('an unauthenticated health answer that describes the deployment is a failur
   server.close();
   assert.equal(out.status, 1);
   assert.match(out.stdout, /FAIL.*\/api\/health is closed/);
+});
+
+// The defect of 21 December, reproduced: the deployment says mainnet and serves the testnet key. The smoke run has to
+// fail on it, because the run is what a deploy is gated on and this is what it used to pass.
+test('a mainnet deployment serving the testnet validation key fails the run', async () => {
+  const { server, port } = await serve({
+    '/api/config': { status: 200, body: JSON.stringify({ db: true, sandbox: false, show_samples: false }), type: 'application/json' },
+    '/validation-key.txt': { status: 200, body: FALLBACK, type: 'text/plain' }
+  });
+  const out = await run(port);
+  server.close();
+  assert.equal(out.status, 1, out.stdout + out.stderr);
+  assert.match(out.stdout, /FAIL.*validation key/);
+  assert.match(out.stdout, /9\/10 passed/);
+});
+
+// A testnet deployment serving the testnet key is correct, and is what production is once PI_SANDBOX is not 'false'.
+test('a testnet deployment serving the testnet validation key passes', async () => {
+  const { server, port } = await serve({
+    '/api/config': { status: 200, body: JSON.stringify({ db: true, sandbox: true, show_samples: true }), type: 'application/json' },
+    '/validation-key.txt': { status: 200, body: FALLBACK, type: 'text/plain' }
+  });
+  const out = await run(port);
+  server.close();
+  assert.equal(out.status, 0, out.stdout + out.stderr);
+  assert.match(out.stdout, /10\/10 passed/);
+  assert.equal(/FAIL/.test(out.stdout), false);
 });
