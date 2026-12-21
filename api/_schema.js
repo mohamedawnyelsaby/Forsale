@@ -28,7 +28,10 @@ const FEATURES = {
   // table reads as a fact about the world - "no beacon has answered since this database was created" - when the truth
   // is that the record is gone. The beacon still answers without it (recordBeacon swallows its own errors), which is
   // exactly why its absence has to be visible here rather than inferred from a missing feature.
-  beacon_runs: { from: 'information_schema.tables', where: "table_name = 'beacon_runs'" }
+  beacon_runs: { from: 'information_schema.tables', where: "table_name = 'beacon_runs'" },
+  // A2U. Without it the console's refund path refuses and says why, which is the safe direction; the probe is what
+  // makes the missing migration visible instead of a mystery.
+  payment_refunds: { from: 'information_schema.tables', where: "table_name = 'payment_refunds'" }
 };
 
 const sql = () => 'select ' + Object.entries(FEATURES)

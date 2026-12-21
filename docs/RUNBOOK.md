@@ -19,7 +19,7 @@ Everything below is a step someone can follow without guessing. If a step is imp
 Two different situations, and the difference matters:
 
 - **`unapplied`** means Pi took the payment and the effect did not land, but it may still land: the daily job retries these. Look at `note` (it says why) and at the age. Younger than a day: wait for the next daily run and look again. Older than a day, or the note names a permanent cause (a listing deleted, a seller gone): treat it as `refund_due`.
-- **`refund_due`** means a human owes this person Pi. Nothing in the app ever moves money back by itself: Pi App-to-User payments are not implemented, so the refund is manual, in Pi, to the payer.
+- **`refund_due`** means a human owes this person Pi. The console can send it back from the app's own testnet wallet, once per payment (section 2a), or a person can send it by hand from the wallet app (section 2). Either way the record is what proves it.
 
 ### The refund, step by step
 
@@ -33,9 +33,9 @@ Two different situations, and the difference matters:
    the button answers "Address copied" / "تم نسخ العنوان". Never retype it: 56 characters typed by hand is how a
    refund goes to the wrong account. If a row has no address, Pi did not return one for that payment; ask the payer
    for theirs in the reservation thread before sending anything.
-3. **Send the Pi from Pi's own wallet app**, to that address, in the amount on the row, as one transaction. Do this in
-   the wallet, not in this app: there is no app-to-user payment path here (see below), and there must not be one
-   until Pi has approved it.
+3. **Send the Pi.** Either let the app send it (section 2a: **Refund from the app wallet** on the same row, testnet
+   only), or send it from Pi's own wallet app to that address, in the amount on the row, as one transaction. A
+   refund the app sent is recorded by itself and the row leaves the list; the steps below are for the manual path.
 4. **Record it.** Back in the row: type the reason (5 to 500 characters, it goes into the audit log), paste the
    transaction id into the optional **refund txid** field, and press **Refund sent**. That calls
    `admin-payment-refunded` with `{pi_payment_id, note, refund_txid?}`, which in one transaction sets the status to
@@ -51,22 +51,86 @@ Two different situations, and the difference matters:
 Never mark `refunded` before the Pi is actually sent. The status is the only record that the obligation was met, and
 the buyer sees it.
 
-## 2a. App-to-user payments (not built)
+## 2a. App-to-user refunds (the app wallet sends the Pi back)
 
-The app can take Pi and cannot send it. That is deliberate.
+Pi's App-to-User (A2U) payment moves Pi from the app's own wallet to a person, and Pi currently allows it on
+**Testnet only** (`https://pi-apps.github.io/pi-sdk-docs/platform/PaymentsAdvanced`). Forsale uses it for one thing:
+refunding a payment the app owes back. The code is `api/_a2u.js`; the console action is
+`admin-payment-refund-a2u` on `POST /api/my`.
 
-- Sending Pi from the app is an App-to-User (A2U) payment, and Pi's documentation describes it as a separate Platform
-  API capability (`POST /payments` with a server key) rather than something the app can simply do. The brief the
-  owner forwarded says A2U needs a separately approved outgoing wallet, available to testnet apps and selected
-  mainnet apps. That requirement is **not** on the official pages read for `docs/PI-POLICY-AUDIT.md`, so it is
-  recorded there as secondary, but it is the assumption this project works to.
-- So: nothing here calls A2U, no refund is automatic, and every refund is a person sending Pi from a wallet and
-  writing down what they sent.
-- Before any of that changes: the owner applies for the outgoing wallet through Pi's developer channels, Pi approves
-  it, and the code is written and reviewed as its own task. The refund procedure above is what runs until then.
-- A wallet seed or private key must never be stored in this project's environment or repository. Not in `.env`, not
-  in Vercel's variables, not in a script. If a future task needs to sign anything, that is a separate security
-  review with the owner, and the answer will probably be "no, keep it in the wallet app".
+What makes it safe, and what a reviewer should check:
+
+- **Testnet only.** The refund refuses to run when `PI_SANDBOX` is `false`, so a mainnet deployment cannot send Pi
+  from the app wallet even if the variables below are set there by mistake.
+- **The destination is never an input.** It is `payments.payer_address` - the address Pi recorded for the payment
+  being refunded - copied into the refund row by the claim statement itself. Pi's own record of the new payment is
+  then read back and compared with it before anything is signed; a mismatch cancels the payment and sends nothing.
+- **One refund per payment, by primary key.** `payment_refunds.payment_id` is the key. The row is written before Pi
+  is called, so a second admin, a retry or a replayed request finds the claim taken and stops. A failure that
+  provably sent nothing (`failed`) may be retried on the same row; a failure after submitting never is.
+- **The amount cannot exceed the payment**, and the refunds for one payment cannot add up to more. The claim
+  statement carries the bound and a trigger on the table carries it again.
+- **Admin only, with the console's own authorization**, and a **daily cap** on the total value sent
+  (`A2U_DAILY_CAP_PI`, default 10 π). A refund that would pass the cap is refused, not queued.
+
+Configuration, on the deployment that sends refunds and nowhere else:
+
+| Variable | What it is |
+| --- | --- |
+| `PI_WALLET_PRIVATE_SEED` | The testnet app wallet's secret seed: 56 characters, starting with `S`. Its public key must be the wallet that received the payments. A real secret: environment only, never the repository, never a log line. |
+| `A2U_DAILY_CAP_PI` | The most Pi one day of refunds may send. Default 10. |
+
+The wallet has to hold testnet Pi to send any: a refund fails at the blockchain step if the app wallet is empty.
+
+**This reverses an earlier rule, on the owner's decision, and the reversal is the point of this section.** This file
+used to say, in the strongest terms, that a wallet seed or private key must never be stored in this project's
+environment or repository. The owner decided on 21 December 2026 to build A2U so refunds stop being a manual chore
+and so the testnet app can meet Pi's five-wallet condition; A2U cannot be built without the app wallet signing, and
+that needs the seed. So the rule is now the opposite, with the conditions above: environment only, never the
+repository, never a log line, and only on the deployment that sends refunds.
+
+Say it plainly to anyone who has access: **`PI_WALLET_PRIVATE_SEED` is the testnet app wallet's spending key.** Any
+person who can read that deployment's environment variables - a Vercel dashboard login, a CI secret, a `.env` file
+copied to a laptop - can move that wallet's entire balance. That is acceptable while the wallet holds test play-Pi
+and nothing else. It is not acceptable for a wallet holding real Pi, and it is one of the reasons A2U is refused
+when `PI_SANDBOX=false`.
+
+### When the refund is refused because the payer changed wallets
+
+Pi may report a different wallet for a user than the one that paid, because a person can change their active Pi
+wallet. The refund then stops before anything is signed: the app-to-user payment is cancelled, the refund row is
+left `failed`, the payment stays `refund_due`, and the console shows the refusal as the error.
+
+What the operator does next:
+
+1. Ask the payer for their **current** wallet address in the reservation thread. Do not guess it and do not reuse the
+   old one: a payment to a wallet somebody no longer holds is money lost.
+2. Send the Pi by hand from the wallet app, to the address they gave you (section 2, steps 2 to 4). The manual path
+   still works after a `failed` attempt - that is deliberate, because the app sent nothing.
+3. Record it with **Refund sent**, pasting the transaction id, and put "address from the buyer in the thread" in the
+   reason. The audit row then says where the address came from.
+
+### When a refund reports that nothing was sent
+
+The console can say "nothing was sent" after a submit that failed. That sentence is Pi's record talking, not a
+guarantee: if the submit hung rather than failed, the transaction may have reached the chain with its response lost,
+and Pi's own record can lag the chain for a moment.
+
+So before pressing again: open that payment in Pi (the message names its payment id) and look for a transaction.
+A transaction means the money moved - record it with **Refund sent** and the transaction id, and do not press
+refund again. No transaction, a minute or two later, means it is safe to try again; the app will let you, because
+the attempt is recorded as `failed`.
+
+### The five transfers Pi asks for before it grants the mainnet app wallet
+
+Five different Pi accounts each make a small payment in the testnet app (a reservation is the natural one), and each
+is refunded once from the console. Five payments from five accounts means five refunds to five distinct wallets -
+one refund per payment, so nothing can be doubled up.
+
+**Raise `A2U_DAILY_CAP_PI` for that session.** The default is 10 Pi, which is deliberately low, and five refunds of
+the default 5 Pi reservation is 25 Pi: the third refund would be refused by the cap and the run would stop there.
+Set it to 30 for the session, do the five, then put it back to the default. The cap is per calendar day, counted
+from the refund rows, so a run spread over midnight starts again from zero.
 
 ## 3. Reservations
 

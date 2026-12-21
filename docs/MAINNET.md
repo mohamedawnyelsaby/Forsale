@@ -89,7 +89,10 @@ The Launch page describes the official incoming wallet step and the conditional 
   this line only on the days someone runs it.
 - [ ] Generate the app wallet keypair, apply for an Incoming Multisig Wallet for U2A, allow time for Pi Core Team review, and connect the approved wallet in the Developer Portal.
 - [ ] If the app needs A2U, check eligibility and apply for an Outgoing Wallet. Pi currently limits A2U to testnet and selected mainnet apps.
-  Forsale does not implement A2U; keep using the manual refund procedure in RUNBOOK section 2.
+  Forsale implements A2U **on testnet only** (RUNBOOK section 2a): it refuses to send when `PI_SANDBOX=false`. A
+  mainnet refund is the manual procedure in RUNBOOK section 2 until Pi approves an outgoing wallet for this app.
+- [ ] The testnet app has made A2U payments to five distinct wallets, which is Pi's condition for the mainnet app
+  wallet. RUNBOOK section 2a says how to produce them.
 - [ ] A second Vercel project (or environment) for mainnet, with its own Neon branch and its own environment variables.
 - [ ] The Pi App Studio / mainnet checklist read in full, and any item not covered here written into this file.
 
@@ -113,4 +116,4 @@ Evidence: ____________________  Date: __________
 - The per-listing "checked" badge: specified, not built.
 - The Vite split (`docs/T14-VITE-PLAN.md`): stopped on its own escape clause, five jsdom harnesses would need rewriting first.
 - Enforcing CSP: the decision in section F, written down in `docs/CSP-DECISION.md`, not a default.
-- Automatic refunds and payouts: Pi App-to-User payments are not implemented, so refunds are manual and the RUNBOOK says so.
+- Automatic refunds and payouts on mainnet: A2U is implemented for testnet only, so a mainnet refund is still manual and the RUNBOOK says so.
