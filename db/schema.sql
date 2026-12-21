@@ -603,3 +603,81 @@ begin
       check (status not in ('paid', 'confirmed') or expires_at is not null);
   end if;
 end $$;
+
+/* ---------- App-to-user refunds (A2U) ----------
+
+   Pi's App-to-User flow moves Pi from the app's own wallet to a person, and Pi currently allows it on Testnet only
+   (https://pi-apps.github.io/pi-sdk-docs/platform/PaymentsAdvanced). It is the refund path a released or expired
+   reservation needs: until it existed, every refund was a person sending Pi from the wallet app by hand.
+
+   This table is the claim on a payment, and the reason a second attempt cannot send twice. payment_id is the
+   primary key: one refund row per payment, ever, so a second request has nowhere to write itself and the code has
+   nothing to send. The row is written BEFORE any Pi call, which is what makes "one refund" true even if two admins
+   press the button at the same moment or the function is retried after a crash.
+
+   destination is copied from payments.payer_address inside the claim statement itself - the address Pi recorded for
+   the payment being refunded. It is never taken from a request body, a query string or an admin's typing, so there
+   is no code path in which a caller decides where the Pi goes.
+
+   status: claimed (nothing sent yet) -> created (Pi knows the A2U payment) -> submitted (a transaction is on the
+   chain, txid stored) -> completed (Pi confirmed it and the ledger was closed). failed means the attempt provably
+   sent nothing and may be retried on the same row.
+*/
+create table if not exists payment_refunds (
+  payment_id    text primary key references payments(pi_payment_id),
+  amount        numeric not null check (amount > 0),
+  destination   text not null check (destination ~ '^G[A-Z2-7]{55}$'),
+  status        text not null default 'claimed'
+                check (status in ('claimed','created','submitted','completed','failed')),
+  pi_payment_id text unique,
+  txid          text check (txid is null or txid ~ '^[0-9a-f]{64}$'),
+  error         text,
+  note          text,
+  admin_uid     text,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  completed_at  timestamptz
+);
+
+-- The daily cap counts the rows written today, so the day is the read pattern.
+create index if not exists payment_refunds_created on payment_refunds (created_at);
+
+/* The rules the application also checks, enforced where they cannot be skipped: in the database.
+   - a refund can never be more than the payment took, and the refunds for one payment can never add up to more
+     than it took. The claim statement carries the same bound; this is the backstop for every other writer,
+     including a person at a psql prompt.
+   - once Pi knows the payment (status created or later) the amount and the destination are frozen: a later write
+     cannot redirect a refund that may already be on its way.
+   Both raise a check-violation, which api/_db.js turns into a 400 rather than a 500. */
+create or replace function payment_refunds_guard() returns trigger language plpgsql as $fn$
+declare taken numeric; sent numeric;
+begin
+  select p.amount into taken from payments p where p.pi_payment_id = new.payment_id;
+  if taken is null then
+    raise exception 'payment_refunds: no payment %', new.payment_id using errcode = '23503';
+  end if;
+  -- An INSERT counts every row already written for this payment; an UPDATE must not count the row it is updating,
+  -- and in a BEFORE UPDATE trigger NEW.ctid is not the row's identity yet - OLD.ctid is.
+  if tg_op = 'UPDATE' then
+    select coalesce(sum(r.amount), 0) into sent from payment_refunds r
+     where r.payment_id = new.payment_id and r.ctid <> old.ctid;
+  else
+    select coalesce(sum(r.amount), 0) into sent from payment_refunds r
+     where r.payment_id = new.payment_id;
+  end if;
+  if new.amount + sent > taken then
+    raise exception 'payment_refunds: % already refunded plus % is more than the % this payment took', sent, new.amount, taken
+      using errcode = '23514';
+  end if;
+  if tg_op = 'UPDATE' and old.status in ('created', 'submitted', 'completed')
+     and (new.amount <> old.amount or new.destination <> old.destination) then
+    raise exception 'payment_refunds: the amount and the destination are fixed once Pi knows the payment'
+      using errcode = '23514';
+  end if;
+  new.updated_at := now();
+  return new;
+end $fn$;
+
+drop trigger if exists payment_refunds_guard on payment_refunds;
+create trigger payment_refunds_guard before insert or update on payment_refunds
+  for each row execute function payment_refunds_guard();

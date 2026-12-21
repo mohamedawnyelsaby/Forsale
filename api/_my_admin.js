@@ -377,6 +377,12 @@ async function paymentRefunded(db, user, b) {
   const row = (await db.rest('GET', 'payments', { query: `pi_payment_id=eq.${enc(id)}&select=pi_payment_id,status` }))[0];
   if (!row) throw httpErr(404, 'not found');
   if (!['unapplied', 'refund_due'].includes(row.status)) throw httpErr(400, 'this payment is not waiting for a refund');
+  // A payment that already has an app-to-user refund must not also be marked refunded by hand: the two paths would
+  // disagree about who sent what, and the A2U row is the one Pi can prove. A database without the table has no A2U
+  // refund to find, so the read is allowed to come back empty rather than blocking the manual procedure.
+  const a2u = await db.rest('GET', 'payment_refunds', { query: `payment_id=eq.${enc(id)}&select=payment_id,status` })
+    .catch(e => { log.warn('read_failed', { where: '_my_admin', what: 'payment_refunds', error: String((e && e.message) || e).slice(0, 120) }); return []; });
+  if (a2u.length) throw httpErr(409, `an app-to-user refund already exists for this payment (${a2u[0].status})`);
   await db.tx(async t => {
     const body = { status: 'refunded', refund_note: why, refunded_at: new Date().toISOString() };
     if (rawTx) body.refund_txid = rawTx;
@@ -390,6 +396,15 @@ async function paymentRefunded(db, user, b) {
   });
   return { payment: { pi_payment_id: id, status: 'refunded', refund_txid: rawTx || null } };
 }
+/* Refunding through Pi instead of by hand: the app's own wallet sends the Pi back, so nobody has to copy an address
+   into a wallet app and hope. Everything that makes that safe lives in api/_a2u.js; this is the console's door to it,
+   with the same admin authorization and the same reason every other decision on this screen carries. */
+async function paymentRefundA2U(db, user, b) {
+  await requireAdmin(db, user);
+  const why = note(b.note);
+  return require('./_a2u').refund(db, user, { pi_payment_id: b.pi_payment_id, amount: b.amount, note: why });
+}
+
 // Retrying an unapplied payment: the one way a payment that Pi completed but this server could not apply gets
 // finished without a refund. It is deliberately narrow - only 'unapplied', only when Pi's own record says
 // developer_completed - and it runs the same atomic applyEffects a completion does, then writes the audit row.
@@ -630,6 +645,6 @@ async function funnel(db, user) {
 }
 
 module.exports = { adminAckIncident, funnel,
-  adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, paymentRetry,
+  adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, paymentRefundA2U, paymentRetry,
   verify, unverify, suspendUser, unsuspendUser, adminUsers, adminAudit, requireAdmin, setVerified, setSuspended, NOTE_MIN, NOTE_MAX
 };

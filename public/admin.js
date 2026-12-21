@@ -259,7 +259,7 @@ const ADM_RENDER={
    // the wrong account. The note and the optional txid live on the row they belong to.
    const stuck=p.stuck?`<span class="chip2">${esc(T('admStuck'))}</span> `:'';
    const addr=p.payer_address?`<div class="loc"><bdi dir="ltr">${esc(p.payer_address)}</bdi> <button class="ib" data-aact="copyaddr" data-addr="${esc(p.payer_address)}" aria-label="${esc(T('admCopy'))}" title="${esc(T('admCopy'))}">⧉</button></div>`:'';
-   return `<div class="mrow rrow"><div class="av">π</div><div style="flex:1"><b>${esc(p.kind)} · ${esc(String(p.amount))} π</b><small>${stuck}${esc(p.status)} · ${esc(day(p.created_at))} · <bdi dir="ltr">@${esc(p.payer||p.uid||'')}</bdi></small>${p.listing_title?`<div class="loc">${esc(p.listing_title)}</div>`:''}${addr}<div class="loc">${esc(p.refund_note||p.note||'')}</div><input class="rnote" maxlength="500" placeholder="${esc(T('admNotePh'))}" aria-label="${esc(T('admNotePh'))}"><input class="txi" maxlength="64" dir="ltr" placeholder="${esc(T('admTxidPh'))}" aria-label="${esc(T('admTxid'))}"></div><div class="acts">${p.status==='unapplied'?`<button class="pri" data-aact="retry" data-pid="${esc(p.pi_payment_id)}">${esc(T('admRetry'))}</button>`:''}<button class="pri" data-aact="refunded" data-pid="${esc(p.pi_payment_id)}">${esc(T('admRefunded'))}</button></div></div>`;
+   return `<div class="mrow rrow"><div class="av">π</div><div style="flex:1"><b>${esc(p.kind)} · ${esc(String(p.amount))} π</b><small>${stuck}${esc(p.status)} · ${esc(day(p.created_at))} · <bdi dir="ltr">@${esc(p.payer||p.uid||'')}</bdi></small>${p.listing_title?`<div class="loc">${esc(p.listing_title)}</div>`:''}${addr}<div class="loc">${esc(p.refund_note||p.note||'')}</div><input class="rnote" maxlength="500" placeholder="${esc(T('admNotePh'))}" aria-label="${esc(T('admNotePh'))}"><input class="txi" maxlength="64" dir="ltr" placeholder="${esc(T('admTxidPh'))}" aria-label="${esc(T('admTxid'))}"></div><div class="acts">${p.status==='unapplied'?`<button class="pri" data-aact="retry" data-pid="${esc(p.pi_payment_id)}">${esc(T('admRetry'))}</button>`:''}${p.payer_address?`<button class="pri" data-aact="a2u" data-pid="${esc(p.pi_payment_id)}">${esc(T('admA2U'))}</button>`:''}<button class="pri" data-aact="refunded" data-pid="${esc(p.pi_payment_id)}">${esc(T('admRefunded'))}</button></div></div>`;
   }).join('');
   const mig=d.migrated===false?`<p class="note">${esc(T('admNoMig'))}</p>`:'';
   return `<h3 class="serif" style="font-size:24px;margin:0 0 12px">${esc(T('admPayments'))}</h3>`+mig+(rows||`<p class="note">${esc(T('admNoPayments'))}</p>`);
@@ -367,12 +367,12 @@ function admBind(){
    }catch(err){toast(err.message||T('err'))}
    return;
   }
-  if(a==='review'||a==='restore'||a==='ldelete'||a==='refunded'||a==='retry'){
+  if(a==='review'||a==='restore'||a==='ldelete'||a==='refunded'||a==='retry'||a==='a2u'){
    const why=admNoteOf(act);
    if(why.length<5)return toast(a==='review'?T('admClearNeed'):T('admNoteNeed'));
    if(act.dataset.armed!=='1'){
     act.dataset.armed='1';act.textContent=T('admAsk');
-    setTimeout(()=>{if(act.isConnected){act.dataset.armed='';act.textContent=a==='review'?T('admClear'):a==='restore'?T('admRestore'):a==='ldelete'?T('admDelete'):a==='retry'?T('admRetry'):T('admRefunded')}},6000);
+    setTimeout(()=>{if(act.isConnected){act.dataset.armed='';act.textContent=a==='review'?T('admClear'):a==='restore'?T('admRestore'):a==='ldelete'?T('admDelete'):a==='retry'?T('admRetry'):a==='a2u'?T('admA2U'):T('admRefunded')}},6000);
     return;
    }
    const lid=act.dataset.lid,pid=act.dataset.pid,row=admRow(act);
@@ -381,6 +381,7 @@ function admBind(){
     :a==='ldelete'?{action:'admin-listing-delete',id:lid,note:why}
     :a==='review'?{action:'admin-review-clear',id:lid,note:why}
     :a==='retry'?{action:'admin-payment-retry',pi_payment_id:pid,note:why}
+    :a==='a2u'?{action:'admin-payment-refund-a2u',pi_payment_id:pid,note:why}
     :{action:'admin-payment-refunded',pi_payment_id:pid,note:why,...(tx?{refund_txid:tx}:{})};
    try{await api('/api/my',{method:'POST',body});admData[admTab]=undefined;await admRefresh();toast(T('admDone'))}catch(err){toast(err.message||T('err'))}
   }

@@ -15,6 +15,8 @@
 //   GET  /api/my?what=messages&reservation_id=...  one thread
 //   POST /api/my {action:'role'}                 choose buyer / seller / company (changeable later)
 //   POST /api/my {action:'team-add'|'team-remove'}  the company holder manages its team
+//   POST /api/my {action:'admin-payment-refund-a2u', pi_payment_id, note, amount?}  owner only: the app wallet
+//                                   sends the Pi back on testnet (api/_a2u.js), once per payment
 //   POST /api/my {action:'admin-company-verify'|'admin-company-unverify', uid, note}  owner only
 //   POST /api/my {action:'admin-user-suspend'|'admin-user-unsuspend', uid, note}     owner only
 //   POST /api/my {action:'reservation-confirm'|'reservation-release', id}  the seller of that listing
@@ -37,7 +39,7 @@ const { companyView, team } = require('./_my_company');
 const { listingsView } = require('./_my_listings');
 const { reservationsView, reservationAction } = require('./_my_reservations');
 const { deleteAccount, exportData } = require('./_my_privacy');
-const { adminAckIncident, adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, paymentRetry, verify, unverify, suspendUser, unsuspendUser, adminUsers, adminAudit, funnel } = require('./_my_admin');
+const { adminAckIncident, adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, paymentRefundA2U, paymentRetry, verify, unverify, suspendUser, unsuspendUser, adminUsers, adminAudit, funnel } = require('./_my_admin');
 const { record: recordEvent } = require('./_events');
 const { threadsView, threadView, sendMessage, markRead } = require('./_my_messages');
 const { saveSearch, deleteSearch, alerts, seen } = require('./_my_alerts');
@@ -93,6 +95,7 @@ module.exports = wrap(async (req, res) => {
     if (action === 'admin-review-clear') return res.json(await reviewClear(db, user, req.body || {}));
     if (action === 'admin-listing-delete') return res.json(await listingDecision(db, user, req.body || {}, 'deleted'));
     if (action === 'admin-payment-refunded') return res.json(await paymentRefunded(db, user, req.body || {}));
+    if (action === 'admin-payment-refund-a2u') return res.json(await paymentRefundA2U(db, user, req.body || {}));
     if (action === 'admin-payment-retry') return res.json(await paymentRetry(db, user, req.body || {}));
     if (action === 'admin-incident-ack') return res.json(await adminAckIncident(db, user, req.body || {}));
     if (action === 'admin-company-verify') return res.json(await verify(db, user, req.body || {}));
