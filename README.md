@@ -56,6 +56,7 @@ H=https://forsale-homes.vercel.app
 curl -s -o /dev/null -w '%{http_code}\n' $H                                   # 200
 curl -s $H | grep -c 'flushEvents'                                            # >= 1: the funnel batcher is in the page
 curl -s -o /dev/null -w '%{http_code}\n' $H/api/config                       # 200
+curl -s $H/validation-key.txt | wc -c                                              # 128: 128 hex characters; in mainnet mode it must be a real key, never the testnet fallback, and `smoke:prod` fails on either
 curl -s $H/api/listings | head -c 120                                         # JSON containing a "listings" array
 curl -s -o /dev/null -w '%{http_code}\n' "$H/api/my?what=alerts"             # 401 without a session
 curl -s -o /dev/null -w '%{http_code}\n' "$H/api/my?what=admin-funnel"       # 401 without a session

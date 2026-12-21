@@ -12,7 +12,7 @@ Everything below is a step someone can follow without guessing. If a step is imp
    - `schema` shows a `false` for a migration you deployed → that migration did not reach this database. Section 8.
    - `runtime.db_ms` in the thousands on a first request is a cold start, not a fault (section 9). `runtime.sharp.ok: false` means the image pipeline is down: photo uploads will fail.
 2. Open the console as an admin: Funnel, Activity, Photos to review, Money waiting, Flagged listings. Each section says "Nothing is waiting" when it is empty; that sentence is the good answer.
-3. Run `npm run smoke:prod -- https://forsale-homes.vercel.app` from the repo. Eight checks, exit 0, nothing slower than two seconds.
+3. Run `npm run smoke:prod -- https://forsale-homes.vercel.app` from the repo. Ten checks, exit 0, nothing slower than two seconds.
 
 ## 2. Money: `unapplied` and `refund_due`
 
