@@ -6,8 +6,9 @@
 //    string is a page that shows English to an Arabic user, and nothing else in the suite would catch it.
 // 2. The page's deletion request carries the typed username and nothing else: no uid, no admin flag, no target.
 //    The server takes the account from the session, and this proves the client does not even offer another one.
-// 3. The two public pages are real bilingual pages, and the four things that are the owner's to decide are visible
-//    placeholders rather than values invented here.
+// 3. The two public pages are real bilingual pages, and the four things that are the owner's to decide - the legal
+//    name, the contact address, the governing law and the retention period - are the values he gave, stated in both
+//    languages rather than left as tokens or invented here.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -86,27 +87,40 @@ test('the account sheet offers the export and the deletion, both only for a sign
   assert.match(html, /api\/my\?what=export/);
 });
 
-test('the privacy page keeps the pending owner decisions in a comment, not in page text', () => {
-  for (const token of ['[[OWNER_LEGAL_NAME]]', '[[CONTACT_EMAIL]]', '[[GOVERNING_LAW]]', '[[RETENTION_PERIOD_DECISION]]']) {
-    const comments = privacy.match(/<!--[\s\S]*?-->/g) || [];
-    assert.ok(comments.some(comment => comment.includes(token)), token);
-  }
-  assert.doesNotMatch(privacy.replace(/<!--[\s\S]*?-->/g, ''), /\[\[|\]\]/);
+// Occurrences, so "in both languages" is a check rather than a hope. Each value appears once in the English section
+// and once in the Arabic one.
+const count = (src, needle) => src.split(needle).length - 1;
+const OWNER = 'Mohamed Awny Elsaby';
+const EMAIL = 'mohamed.awny.00000@gmail.com';
+
+test('the privacy page states the legal name, contact address, governing law and retention period in both languages', () => {
+  // The owner confirmed all four on 21 December 2026. A token on a page a visitor reads tells them nothing, and a
+  // value in one language only is the same defect as an untranslated string.
+  assert.doesNotMatch(privacy, /\[\[|\]\]/);
+  assert.equal(count(privacy, OWNER), 2, 'the legal name, once per language');
+  assert.equal(count(privacy, EMAIL), 2, 'the contact address, once per language');
+  assert.match(privacy, /governed by the law of Egypt/);
+  assert.match(privacy, /وتخضع هذه السياسة لقانون مصر/);
+  // the retention period is a period in both languages, not a sentence saying it is undecided
+  assert.match(privacy, /24 months from the account's last activity/);
+  assert.match(privacy, /24 شهرًا من آخر نشاط على الحساب/);
+  assert.doesNotMatch(privacy, /not yet (specified|published)/);
   assert.match(privacy, /id="en"/);
   assert.match(privacy, /id="ar"/);
   assert.match(privacy, /dir = lang === 'ar' \? 'rtl' : 'ltr'/);
-  // the retention period is named as the operator's open decision, not asserted as a number of days
-  assert.equal(/\b\d+\s*(days?|months?|years?)\b/i.test(privacy), false, privacy.match(/\b\d+\s*(days?|months?|years?)\b/i));
 });
 
-test('the terms page describes the refund path the code actually has, and names a lawyer review', () => {
+test('the terms page names the operator, the contact address and the governing law in both languages, and still asks for a lawyer', () => {
+  assert.doesNotMatch(terms, /\[\[|\]\]/);
+  assert.equal(count(terms, OWNER), 2, 'the operator, once per language');
+  assert.equal(count(terms, EMAIL), 2, 'the contact address, once per language');
+  assert.match(terms, /These terms are governed by the law of Egypt/);
+  assert.match(terms, /تخضع هذه الشروط لقانون مصر/);
   assert.match(terms, /id="en"/);
   assert.match(terms, /id="ar"/);
+  // the wording still follows the code, not a lawyer's draft, and the review is still asked for
   assert.match(terms, /Refunds are sent by hand, in Pi, by the platform owner/);
   assert.match(terms, /A lawyer should review this/);
-  for (const token of ['[[OWNER_LEGAL_NAME]]', '[[CONTACT_EMAIL]]', '[[GOVERNING_LAW]]']) {
-    assert.ok(terms.includes(token), token);
-  }
 });
 
 test('the pages are linked from the app', () => {
