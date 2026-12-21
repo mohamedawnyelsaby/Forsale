@@ -23,7 +23,7 @@ test('A: the sell dialog scrolls, and its submit row stays at the bottom', () =>
 });
 
 test('B: a toast raised inside a dialog is moved into it, so the top layer cannot hide it', () => {
-  const fn = /const toast=m=>\{[\s\S]*?\};/.exec(html);
+  const fn = /const toast=\(?[^)]*\)?=>\{[\s\S]*?\};/.exec(html);
   assert.ok(fn, 'the toast function is there');
   assert.match(fn[0], /querySelector\('dialog\[open\]'\)/, 'it looks for the open dialog');
   assert.match(fn[0], /appendChild\(e\)/, 'and moves itself into it');

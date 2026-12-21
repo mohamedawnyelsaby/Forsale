@@ -161,7 +161,7 @@ dialog::backdrop{background:#1d1409b3;backdrop-filter:blur(6px)}
 .tabs button i svg{display:block;width:20px;height:20px}
 .x{position:absolute;top:14px;inset-inline-end:14px;width:40px;height:40px;border-radius:50%;background:var(--surf);color:var(--ink);z-index:3;font-size:18px}
 footer{background:var(--ftr);color:var(--ftrc);padding:44px 0;font-size:14px}footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
-#toast{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--tbg);color:#fff;padding:14px 22px;border-radius:16px;display:none;z-index:99;font-weight:500;box-shadow:0 14px 34px #e55b0044}
+#toast{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--tbg);color:#fff;padding:14px 22px;border-radius:16px;display:none;z-index:99;font-weight:500;box-shadow:0 14px 34px #e55b0044;pointer-events:none}
 @media(max-width:900px){.links{display:none}.sbar{grid-template-columns:1fr}.sbar label{border:0;border-bottom:1px solid var(--line)}.go{padding:16px}.fg,.ai{grid-template-columns:1fr}.hero{min-height:760px}}
 @media(max-width:900px){.hero{min-height:0}.hero .wrap{padding-top:96px;padding-bottom:44px}section{padding:52px 0}
 .stats{gap:22px;flex-wrap:nowrap;margin-top:28px}.stats b{font-size:26px}.stats span{font-size:12px}
@@ -575,10 +575,10 @@ function setView(v){view=v;$('vList').classList.toggle('on',v==='list');$('vMap'
 $('vList').onclick=()=>setView('list');
 $('vMap').onclick=()=>setView('map');
 window.scene=scene;window.FS=L;
-const toast=m=>{const e=$('toast');
+const toast=(m,ms)=>{const e=$('toast');
  // a modal dialog is in the top layer, above every z-index: the toast moves into it
  const d=document.querySelector('dialog[open]');if(d&&!d.contains(e))d.appendChild(e);else if(!d&&e.parentNode!==document.body)document.body.appendChild(e);
- e.textContent=m;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',3000)};
+ e.textContent=m;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',ms||3000)};
 $('lang').onclick=()=>{lang=lang==='en'?'ar':'en';ST.set('fs-lang',lang);applyLang()};
 $('q').addEventListener('input',()=>{savedText=null;render();queueFilterHash()});
 ['t','p'].forEach(i=>$(i).addEventListener('input',()=>{render();syncFilterHash()}));
@@ -913,6 +913,8 @@ if(msgSendEl)msgSendEl.onclick=async()=>{
  finally{delete msgSendEl.dataset.busy;msgSendEl.disabled=false}
 };
 const availEl=$('availF');if(availEl)availEl.onchange=()=>reloadListings();
+// The armed decision and its deadline: module state, not a flag on the button, so a re-render cannot drop it.
+let armed={key:'',until:0};
 $('dash').onclick=async e=>{
  if(e.target.closest('#dBack'))return dashBack();
  if(e.target.closest('#dRole'))return openRolePicker();
@@ -920,9 +922,16 @@ $('dash').onclick=async e=>{
 const b=e.target.closest('[data-act]');if(!b)return;const act=b.dataset.act;
  if(act==='msg'){openThread(b.dataset.rid);return}
  if(act==='viewres'){window._fromCard=true;location.hash='p'+b.dataset.lid;return}
- if(act==='resconfirm'||act==='resrelease'){const rid=b.dataset.rid,msg=act==='resconfirm'?T('resConfirmAsk'):T('resReleaseAsk');
-  if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent=msg;setTimeout(()=>{if(b.isConnected){b.dataset.armed='';b.textContent=act==='resconfirm'?T('resConfirm'):T('resRelease')}},6000);return}
-  try{await api('/api/my',{method:'POST',body:{action:act==='resconfirm'?'reservation-confirm':'reservation-release',id:rid}});await openDash();toast(T('ok'))}catch(err){toast(err.message||T('err'))}
+ if(act==='resconfirm'||act==='resrelease'){const rid=b.dataset.rid,key=act+':'+rid;
+  // Two taps, but the target must not move between them: arming used to rewrite the label, which wrapped the
+  // pill onto another line and pushed it out from under the finger, and the flag lived on the node, so a re-render
+  // dropped it. State in `armed`, question in the toast - fixed on screen, and it takes no taps.
+  if(armed.key!==key||Date.now()>armed.until){armed={key,until:Date.now()+10000};
+   toast(act==='resconfirm'?T('resConfirmAsk'):T('resReleaseAsk'),10000);return}
+  armed={key:'',until:0};
+  if(b.dataset.busy==='1')return;b.dataset.busy='1';b.disabled=true;
+  try{await api('/api/my',{method:'POST',body:{action:act==='resconfirm'?'reservation-confirm':'reservation-release',id:rid}});await openDash();toast(T('ok'))}
+  catch(err){b.disabled=false;delete b.dataset.busy;toast(err.message||T('err'))}
   return}
  if(act==='addmember'){const i=$('mName'),u=((i&&i.value)||'').trim().replace(/^@/,'');if(!u)return toast(T('teamPh'));
   try{const r=await api('/api/my',{method:'POST',body:{action:'team-add',username:u}});dashData.co=r;renderDash();toast(T('teamAdded'))}catch(err){toast(err.message||T('err'))}return}
