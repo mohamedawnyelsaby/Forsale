@@ -110,6 +110,17 @@ What the operator does next:
 3. Record it with **Refund sent**, pasting the transaction id, and put "address from the buyer in the thread" in the
    reason. The audit row then says where the address came from.
 
+### When a refund reports that nothing was sent
+
+The console can say "nothing was sent" after a submit that failed. That sentence is Pi's record talking, not a
+guarantee: if the submit hung rather than failed, the transaction may have reached the chain with its response lost,
+and Pi's own record can lag the chain for a moment.
+
+So before pressing again: open that payment in Pi (the message names its payment id) and look for a transaction.
+A transaction means the money moved - record it with **Refund sent** and the transaction id, and do not press
+refund again. No transaction, a minute or two later, means it is safe to try again; the app will let you, because
+the attempt is recorded as `failed`.
+
 ### The five transfers Pi asks for before it grants the mainnet app wallet
 
 Five different Pi accounts each make a small payment in the testnet app (a reservation is the natural one), and each

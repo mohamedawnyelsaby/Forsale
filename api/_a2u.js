@@ -311,7 +311,10 @@ async function refund(db, admin, body = {}) {
     }
     await mark(db, id, 'created', { status: 'failed', error: reason(e) });
     log.warn('a2u', { payment_id: id, amount, destination, what: 'the refund transaction was not sent', error: reason(e) });
-    throw httpErr(502, `Pi did not send the refund (${reason(e)}) and its record shows no transaction, so nothing was sent. The refund can be tried again`);
+    // "Nothing was sent" is what Pi's record says, not what the app can prove: a submit that hung may have reached
+    // the chain with its response lost, and Pi's record can lag the chain. The sentence says both, because the
+    // difference is somebody's Pi.
+    throw httpErr(502, `Pi did not confirm the refund (${reason(e)}) and its record shows no transaction, so as far as Pi knows nothing was sent and the refund can be tried again. If the submit hung rather than failed, check payment ${piId} in Pi for a transaction before you press again`);
   }
   if (!txid) {
     const state = await pi.getPayment(piId).catch(() => null);
@@ -322,7 +325,7 @@ async function refund(db, admin, body = {}) {
     }
     await mark(db, id, 'created', { status: state ? 'failed' : 'submitted', error: 'Pi returned no transaction id' });
     throw httpErr(502, state
-      ? `Pi returned no transaction id and its record shows no transaction, so nothing was sent: the refund can be tried again`
+      ? `Pi returned no transaction id and its record shows no transaction, so as far as Pi knows nothing was sent and the refund can be tried again. Check payment ${piId} in Pi for a transaction before you press again`
       : `Pi returned no transaction id and could not be asked whether the refund was sent: check payment ${piId} before trying again`);
   }
   await mark(db, id, 'created', { status: 'submitted', txid: String(txid) });
