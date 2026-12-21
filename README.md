@@ -201,6 +201,8 @@ All of these, over about a week of real sessions in Pi Browser, not a single des
 
 Only then rename `Content-Security-Policy-Report-Only` to `Content-Security-Policy` (keeping the older connect-src-only header out of the way, since two enforcing policies intersect and the narrower one wins).
 
+The decision to keep it report-only for now, the reason, what the enforcing header covers today and the review date are in **`docs/CSP-DECISION.md`**. The conditions above are maintained here; that file points at them rather than keeping a second copy.
+
 ## The owner console
 
 `#admin/<tab>`: Overview, Reports, Money, Users, Companies, Audit, Funnel. Reached from the account sheet, and the item

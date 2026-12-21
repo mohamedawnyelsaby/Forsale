@@ -1,0 +1,94 @@
+# The CSP decision: report-only on purpose, and what would have to be true to enforce it
+
+**ملخص بالعربية:** سياسة الأمان تُرسَل «للإبلاغ فقط» بقرار مكتوب هنا، لا لأن أحداً نسي أن يشغّلها. المفروض فعلاً اليوم
+توجيهان فقط، `connect-src` و`img-src`، وما عداهما يُبلَّغ عنه ولا يُمنع. السبب أن الصفحة ملف واحد فيه سكربته وستايله
+بالداخل، فلا يمكن شيل `'unsafe-inline'`، وأن `frame-ancestors` لو أُخطئ فيه يتوقف التطبيق داخل Pi Browser وهو
+المتصفح الوحيد الذي بُني له ولا يمكن اختباره من هنا. المراجعة: 18 يناير 2027.
+
+Last updated: 21 December 2026, at commit `831d10a`.
+
+`docs/MAINNET.md` section F asks for one of two things: promote the report-only policy to enforcing, or write down the
+decision to keep it report-only with the reason and a review date. Until this file existed the repository said
+neither, so F could not close and a reader could reasonably think enforcing had simply been forgotten. It was not.
+
+## What is sent today
+
+Measured on 21 December 2026 at `831d10a`, in `vercel.json` and on the live site: a plain GET of
+`https://forsale-homes.vercel.app/` returned both values byte for byte. Two policy headers on every path:
+
+```
+Content-Security-Policy: connect-src 'self' https://socialchain.app; img-src 'self' data: blob: https://br-dry-rice-bhsprww1.storage.c-10.eu-central-1.aws.neon.tech https://tile.openstreetmap.org
+```
+
+```
+Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'unsafe-inline' https://sdk.minepi.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.neon.tech https://br-dry-rice-bhsprww1.storage.c-10.eu-central-1.aws.neon.tech https://tile.openstreetmap.org; connect-src 'self' https://socialchain.app https://api.minepi.com; frame-ancestors 'self' https://socialchain.app https://*.minepi.com; base-uri 'self'; form-action 'self'; object-src 'none'; report-uri /api/config?csp=1; report-to default
+```
+
+`Reporting-Endpoints: default="/api/config?csp=1"` points at the collector, and `tests/csp-report.test.js` holds the
+contract that the policy is still report-only. The headers beside these two are enforcing and are not part of this
+decision: HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`.
+
+## What the enforcing header covers, exactly
+
+Two directives:
+
+- `connect-src 'self' https://socialchain.app`
+- `img-src 'self' data: blob:` the Neon storage host, `https://tile.openstreetmap.org`
+
+Everything else in the second header is reported and never blocked: `default-src`, `script-src`, `style-src`,
+`font-src`, `frame-ancestors`, `base-uri`, `form-action`, `object-src`.
+
+Both enforced directives are also narrower than the same directives in the report-only policy: the report-only
+`connect-src` adds `https://api.minepi.com`, and the report-only `img-src` adds `https://*.neon.tech`. Two enforcing
+policies intersect and the narrower one wins, so promotion is not "turn the second header on". It is replacing the
+older, narrower header with the wider policy, which is what README already says.
+
+## Why report-only at this stage
+
+1. The page is one file with its script and its styles inside it. Measured at `831d10a`: `public/index.html` is 1,338
+   lines and 244,853 characters, carrying one `<style>` block of 29,256 characters and one inline `<script>` of
+   128,964 characters, plus a 264-character bootstrap in the head that sets language and theme before paint.
+   `script-src` and `style-src` therefore have to keep `'unsafe-inline'`, or the app does not run. Enforcing
+   `script-src` while it still says `'unsafe-inline'` leaves an injected inline script working; what it adds is a
+   host allowlist, and the page loads exactly two scripts from anywhere today, `https://sdk.minepi.com/pi-sdk.js` and
+   its own `/beacon.js`, both already covered by the policy as written. Enforcing it now closes almost nothing that is
+   open.
+2. What enforcing would actually change is the directives that are not enforced yet, and the one that matters is
+   `frame-ancestors`. Pi Browser embeds the app, and it is the only browser the app is built for. A wrong
+   `frame-ancestors` does not degrade the page: it stops the app loading in the one client that has users, and
+   nothing here can test that, neither CI nor a desktop browser.
+3. The reports only started arriving on 14 December 2026. Before commit `fb99fc4` the report-only header named no
+   `report-uri`, so browsers discarded every violation and "a clean week of reports" could not be judged because
+   there was nothing to judge. There is not yet a week of real Pi Browser sessions in the log.
+4. The blunt reason, because it is the true one: the app is unproven, and we did not want to break it. Enforcing a
+   policy whose violations have not been read, in a client that cannot be driven from here, would be a change nobody
+   could check before it reached the only people using the app.
+
+## What has to be true before it is enforced
+
+The four conditions in README's "When it may be enforced", which is where they are maintained:
+
+1. No `csp_violation` line whose `blocked` host is one the app legitimately loads.
+2. No report with `directive` `script-src` or `default-src` from the app's own pages, which would mean inline code
+   the policy would break.
+3. `frame-ancestors` still allows `socialchain.app` and `*.minepi.com`, because Pi Browser embeds the app.
+4. The rollback costs one deployment, and the enforcing policy keeps the same allowlist as the report-only one, not a
+   shorter one.
+
+All of that over about a week of real sessions in Pi Browser, not a single desktop browser. Then, and not before:
+rename the report-only header, and take the older connect-src-only header out of the way in the same change.
+
+## Review date
+
+**18 January 2027.** At that review one of two things is written into this file: the promotion, with its date and the
+deployment, or the decision to keep it report-only with the reason and a new date. The conditions are about sessions
+in Pi Browser, not about calendar time, so if fewer than seven days of them exist by then, the review keeps
+report-only and re-dates rather than promoting on an empty log. The owner makes that call; engineering brings the log.
+
+## What this file is not
+
+- Not a claim that the app is protected. What is enforced is enforced; the rest is a description with a reporting
+  channel, and a report nobody reads is worth nothing, which is why the reading is in README.
+- Not a change to any header. This commit touched documents and one test. `tests/csp-report.test.js` still asserts
+  that the policy is report-only, and it should keep asserting that until this file records the promotion.
+- Not the tick in `docs/MAINNET.md` section F. The decision is written down here; the line is signed by the owner.
