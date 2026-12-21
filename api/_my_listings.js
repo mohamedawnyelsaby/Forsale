@@ -13,7 +13,9 @@ async function listingsView(db, user) {
   let resv = [];
   if (rows.length) resv = await db.rest('GET', 'reservations', { query: `listing_id=in.(${rows.map(r => r.id).join(',')})&select=id,listing_id,created_at,status,expires_at,buyer:profiles(username)` });
   return {
-    listings: rows.map(r => ({ ...pub(r, true), reservations: resv.filter(x => x.listing_id === r.id).map(x => ({ id: x.id, buyer: (x.buyer && x.buyer.username) || '', created_at: x.created_at })) }))
+    // `status` is not decoration: the dashboard draws Confirm and Release only on a reservation that is 'paid', so a
+    // reservation handed over without its state is a reservation the seller can never act on.
+    listings: rows.map(r => ({ ...pub(r, true), reservations: resv.filter(x => x.listing_id === r.id).map(x => ({ id: x.id, status: x.status, buyer: (x.buyer && x.buyer.username) || '', created_at: x.created_at })) }))
   };
 }
 

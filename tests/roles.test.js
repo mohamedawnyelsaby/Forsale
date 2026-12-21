@@ -277,7 +277,7 @@ const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8
 const ROW = { id: '44444444-4444-4444-8444-444444444444', title: 'Nile Flat', city: 'Cairo, Egypt', type: 'apt', price_pi: 120, beds: 2, baths: 1, area: 90,
   description: '', amenities: [], photos: [], status: 'active', seller: 'sally' };
 
-function page({ profile = null, company = null, companyData = null, reservations = [], listings = [], favs } = {}) {
+function page({ profile = null, company = null, companyData = null, reservations = [], listings = [], myListings = [], favs } = {}) {
   const calls = [];
   const w = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://x.test/', beforeParse(w) {
     w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
@@ -297,7 +297,7 @@ function page({ profile = null, company = null, companyData = null, reservations
       }
       if (url.pathname === '/api/my' && url.searchParams.get('what') === 'company') return ok(companyData);
       if (url.pathname === '/api/listings') return ok({ listings });
-      if (url.pathname === '/api/my') return ok(url.searchParams.get('what') === 'reservations' ? { reservations } : { listings: [] });
+      if (url.pathname === '/api/my') return ok(url.searchParams.get('what') === 'reservations' ? { reservations } : { listings: myListings });
       return ok({});
     };
     w.Pi = { init() {}, authenticate: async () => ({ accessToken: 'pi-access-0123456789', user: {} }), createPayment() {} };
@@ -378,6 +378,54 @@ test('company dashboard: team, who posted what, requests and counts', async () =
   d.getElementById('mName').value = 'kate';
   click(dash.querySelector('[data-act=addmember]')); await wait(120);
   assert.deepEqual(JSON.parse(calls.find(c => c.path === '/api/my' && c.method === 'POST').body), { action: 'team-add', username: 'kate' });
+});
+
+/* ---------- a reservation's state reaches the seller ---------- */
+// The seller's Release button is the only thing that puts a paid reservation back on the market and marks the
+// payment refundable, and the dashboard draws it only for a reservation whose status is 'paid'. The route used to
+// hand back {id, buyer, created_at} and drop the state, so the button could never render: no seller on any listing
+// could release anything. These two tests read the payload the route really returns, not a hand-written one.
+const LID = '11111111-1111-4111-8111-111111111111';
+const RID = '55555555-5555-4555-8555-555555555555';
+const withReservations = () => {
+  const tables = base();
+  tables.reservations = [
+    { id: RID, listing_id: LID, buyer_uid: U.stranger, status: 'paid', created_at: '2026-12-10T00:00:00Z', expires_at: '2026-12-17T00:00:00Z', buyer: { username: 'stranger' } },
+    { id: '66666666-6666-4666-8666-666666666666', listing_id: LID, buyer_uid: U.other, status: 'cancelled', created_at: '2026-12-09T00:00:00Z', resolved_at: '2026-12-09T12:00:00Z', buyer: { username: 'other' } }
+  ];
+  return tables;
+};
+
+test('my listings carry each reservation\'s status, so the seller knows which one is open', async () => {
+  const db = fake(withReservations()); const api = routes(db);
+  const r = await call(api.my, { uid: U.owner, query: { what: 'listings' } });
+  assert.equal(r.c, 200);
+  const res = r.body.listings.find(l => l.id === LID).reservations;
+  assert.deepEqual(res.find(x => x.id === RID), { id: RID, status: 'paid', buyer: 'stranger', created_at: '2026-12-10T00:00:00Z' });
+  assert.equal(res.find(x => x.id === '66666666-6666-4666-8666-666666666666').status, 'cancelled', 'and a closed one says so');
+  // the same reservation, as the buyer reads it, keeps its state too: one shape, two audiences
+  const buyer = await call(api.my, { uid: U.stranger, query: { what: 'reservations' } });
+  assert.equal(buyer.body.reservations.find(x => x.id === RID).status, 'paid');
+});
+
+test('the seller dashboard draws Confirm and Release on the paid reservation the route returns', async () => {
+  const db = fake(withReservations()); const api = routes(db);
+  const payload = await call(api.my, { uid: U.owner, query: { what: 'listings' } });
+  assert.equal(payload.c, 200);
+  const { d, calls, click } = page({ profile: { uid: U.owner, username: 'owner', account_role: 'seller' }, myListings: payload.body.listings });
+  await wait(350);
+  click(d.getElementById('login')); await wait(150);
+  d.defaultView.location.hash = 'dash'; await wait(250);
+  const dash = d.getElementById('dash');
+  const release = dash.querySelector('[data-act=resrelease]');
+  assert.ok(release, 'a paid reservation has a Release button');
+  assert.ok(dash.querySelector('[data-act=resconfirm]'), 'and a Confirm button');
+  assert.equal(dash.querySelectorAll('[data-act=resrelease]').length, 1, 'the cancelled reservation offers neither');
+  // Release asks once before it acts: the first press arms the button, the second sends
+  click(release); await wait(60);
+  click(dash.querySelector('[data-act=resrelease]')); await wait(250);
+  const post = calls.filter(c => c.path === '/api/my' && c.method === 'POST').pop();
+  assert.deepEqual(JSON.parse(post.body), { action: 'reservation-release', id: RID }, 'Release calls the action the server guards');
 });
 
 /* ---------- a demo fixture never reaches a visitor ---------- */
