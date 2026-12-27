@@ -45,6 +45,9 @@ test('reservations closed: no buy button, no fee, and the closed state is said i
   assert.ok(box, 'the buy box is rendered');
   assert.doesNotMatch(box.textContent, /Reservation fee/, 'the fee text is gone');
   assert.match(box.textContent, /Reservations are paused/, 'and the reason is written where the button was');
+  const body = w.document.querySelector('#pg #pgClosed');
+  assert.ok(body, 'the same reason is in the page body, because the buy box is hidden on a phone');
+  assert.match(body.textContent, /Reservations are paused/);
   assert.equal(w.document.querySelector('#pg [id="ctaAsk"]') !== null || w.document.querySelector('#askBtn') !== null, true, 'Marwan is still there');
 });
 
@@ -72,6 +75,7 @@ test('reservations open: the buy button and the fee are there, as before', async
   assert.match(buy.textContent, /Reserve with Pi/, 'with the same wording');
   assert.match(w.document.querySelector('#pg .buybox').textContent, /Reservation fee/, 'and the fee is shown');
   assert.equal(w.document.querySelector('#pg #pgMsg'), null, 'no message button is invented when nothing is closed');
+  assert.equal(w.document.querySelector('#pg #pgClosed'), null, 'and no closed note either');
 });
 
 test.after(() => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } });

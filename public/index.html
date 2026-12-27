@@ -1010,6 +1010,7 @@ function showPg(id){id=String(id);const x=findL(id);if(!x){if(CFG.db&&/^[0-9a-f-
  <div class="note">${x.photos&&x.photos.length?'':T(x.db?'noPhotos':'illus')}</div>
  <div class="pgcols"><div class="pgmain"><h1 style="margin-top:10px">${esc(x.t[lang])}</h1><div class="loc" style="margin-top:6px">📍 ${esc(x.c[lang])}</div>
  <div class="facts">${x.b?`<div><b>🛏 ${x.b}</b><small>${T('beds')}</small></div>`:''}${x.ba?`<div><b>🛁 ${x.ba}</b><small>${T('baths')}</small></div>`:''}<div><b>📐 ${fmt(x.a)}</b><small>${T('area')}</small></div><div><b>🏷 ${T(TYN[x.ty])}</b></div><div><b>${ppm}</b><small>/ ${T('area')}</small></div></div>
+ ${closed&&x.db?`<div class="note" id="pgClosed" role="note" style="margin-top:12px"><b>${esc(T('resClosed'))}</b> ${esc(T('resClosedNote'))}</div>`:''}
  <div class="mw"><div class="mwh"><span class="mwa">✦</span><div><b>Marwan</b><small>${T('advisor')}</small></div></div><div id="take"><p>${T('takeIntro')}</p><button class="btn" style="background:var(--btn);color:var(--btnink)" id="takeBtn">✦ ${T('takeBtn')}</button></div><div class="qs">${[1,2,3].map(n=>`<button class="mwq">${T('q'+n)}</button>`).join('')}</div></div>
  <h3>${T('about')}</h3><p>${x.desc?esc(x.desc).replace(/\n/g,'<br>'):x.db?T('noDescription'):desc(x)}</p>${x.db?'':`<p class="note">${T('noteS')}</p>`}
  ${am.length?`<h3>${T('feats')}</h3><div class="am">${am.map(a=>`<span>✓ ${AM[lang][a]}</span>`).join('')}</div>`:''}
