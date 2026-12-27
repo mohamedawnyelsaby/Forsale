@@ -10,13 +10,13 @@ closed by guessing.
 An item is done only when all seven gate points hold (work queue §1). Nothing is merged without the owner writing
 `merge PR #N`, and no item is verified without his phone check.
 
-**This PR.** Branch `fix/a1-close-paid-reservations`, base `main` at `72edd38`. It carries this ledger and item A1.
+**PR #16.** Branch `fix/a1-close-paid-reservations`, base `main` at `72edd38`. It carries this ledger and item A1.
 
 ## The queue
 
 | id | item | status | PR | commit | evidence | open question |
 |----|------|--------|----|--------|----------|---------------|
-| A1 | Close paid reservations by a code setting, default off; existing records keep working; terms updated | PR open | this PR | | `tests/pi-flows.test.js` (refused before Pi's approve call; a payment approved before the close still completes), `tests/reservations-closed-ui.test.js` (no buy button, no fee, seller conversation kept), `tests/reservations.test.js` (release and confirm still work), `tests/jobs.test.js` (expiry still refunds), `tests/admin.test.js` (a refund can still be marked sent) | See A1's note below: the page has no way to message a seller without a reservation, and giving one would need a schema change |
+| A1 | Close paid reservations by a code setting, default off; existing records keep working; terms updated | PR open | #16 | 8401d8b | `tests/pi-flows.test.js` (refused before Pi's approve call; a payment approved before the close still completes), `tests/reservations-closed-ui.test.js` (no buy button, no fee, seller conversation kept), `tests/reservations.test.js` (release and confirm still work), `tests/jobs.test.js` (expiry still refunds), `tests/admin.test.js` (a refund can still be marked sent) | See A1's note below: the page has no way to message a seller without a reservation, and giving one would need a schema change |
 | A2 | The owner never sees a buy button on his own listing | in progress | | | audit P10 (button rendered for the owner), owner correction in the note below | Which server field says "this listing is mine"? Proposal: `owner: true` on the listing row, never the username |
 | A3 | A refused or failed payment call shows a clear message; `/api/pi/cancel` response handled; an 8s Pi timeout is not an unexplained 500 | todo | | | | |
 | A4 | No "refunded" button on an "approved" row | todo | | | audit P3: `public/admin.js:269` renders it unconditionally, `api/_my_admin.js:449` refuses it | |
