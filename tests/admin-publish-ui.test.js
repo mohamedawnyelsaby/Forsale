@@ -91,3 +91,19 @@ test('a reason shorter than five characters is refused in the page, before anyth
   assert.deepEqual(w.__posted.filter(p => /api\/my/.test(p.url)), [], 'nothing was sent');
   assert.match(d.getElementById('toast').textContent, /reason|reviewed|note/i, 'and the page says why');
 });
+
+test('the description is shown escaped, with every photo', async () => {
+  const DESC = '<script>alert(1)</script> two rooms and a balcony';
+  const photos = [
+    'https://storage.test/listing-photos/u-seller/home.jpg',
+    'https://storage.test/listing-photos/u-seller/kitchen.jpg',
+    'https://storage.test/listing-photos/u-seller/balcony.jpg'
+  ];
+  const w = page([{ id: PENDING, title: 'A flat', city: 'Cairo', price_pi: 100, owner: 'nile', description: DESC, photos }]);
+  await wait(150); await open(w, 'reports');
+  const d = w.document, t = (d.querySelector('#adm') || { textContent: '' }).textContent;
+  assert.ok(t.includes(DESC), 'the description is shown as text');
+  assert.equal(d.querySelectorAll('#adm script').length, 0, 'and its markup is not parsed');
+  const imgs = [...d.querySelectorAll('#adm img')].map(i => i.getAttribute('src'));
+  assert.deepEqual(imgs, photos, 'every photo, in the order the listing holds them');
+});

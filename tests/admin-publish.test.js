@@ -30,10 +30,10 @@ function fake({ failAudit = false, loseRace = false, payments = [] } = {}) {
       { pi_uid: SELLER, username: 'nile', role: 'user', account_role: 'seller' }
     ],
     listings: [
-      listing(PENDING, SELLER, 'pending_payment', { photos: ['https://storage.test/listing-photos/u-seller/home.jpg', 'https://storage.test/listing-photos/u-seller/home-t.jpg'] }),
+      listing(PENDING, SELLER, 'pending_payment', { description: 'Two rooms, a balcony, and a view of the sea.', photos: ['https://storage.test/listing-photos/u-seller/home.jpg', 'https://storage.test/listing-photos/u-seller/home-t.jpg', 'https://storage.test/listing-photos/u-seller/kitchen.jpg'] }),
       listing(LIVE, SELLER, 'active'),
       listing(DEMO_LISTING, DEMO, 'pending_payment'),
-      listing(OTHER_PENDING, SELLER, 'pending_payment')
+      listing(OTHER_PENDING, SELLER, 'pending_payment', { created_at: '2026-12-21T00:00:00Z' })
     ],
     payments: payments.slice(),
     admin_audit: []
@@ -57,7 +57,18 @@ function fake({ failAudit = false, loseRace = false, payments = [] } = {}) {
       filters.push([k, v.slice(0, i), v.slice(i + 1)]);
     }
     const rep = String(prefer || '').includes('return=representation');
-    if (method === 'GET') { const out = rows.filter(r => match(r, filters)); const lim = qs.get('limit'); return lim ? out.slice(0, Number(lim)) : out; }
+    if (method === 'GET') {
+      const out = rows.filter(r => match(r, filters));
+      const order = qs.get('order');
+      if (order) {
+        const [col, dir] = order.split('.');
+        out.sort((a, b) => {
+          const x = String(a[col] == null ? '' : a[col]), y = String(b[col] == null ? '' : b[col]);
+          return dir === 'desc' ? y.localeCompare(x) : x.localeCompare(y);
+        });
+      }
+      const lim = qs.get('limit'); return lim ? out.slice(0, Number(lim)) : out;
+    }
     if (method === 'POST') {
       if (table === 'admin_audit' && failAudit) throw Object.assign(new Error('database rejected the request'), { status: 400, code: '42P01' });
       rows.push({ ...body }); return rep ? [body] : undefined;
@@ -109,7 +120,7 @@ function fake({ failAudit = false, loseRace = false, payments = [] } = {}) {
 function routes(db) {
   const dbPath = require.resolve('../api/_db.js');
   require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: db, children: [], paths: [] };
-  for (const m of ['../api/my.js', '../api/_my_admin.js', '../api/listings.js', '../api/_search.js', '../api/_fields.js', '../api/_own.js']) {
+  for (const m of ['../api/my.js', '../api/_my_admin.js', '../api/listings.js', '../api/_search.js', '../api/_fields.js', '../api/_own.js', '../api/_auth.js']) {
     delete require.cache[require.resolve(m)];
   }
   return { my: require('../api/my.js'), listings: require('../api/listings.js') };
@@ -301,7 +312,7 @@ test('the pending list carries what a decision needs, and only pending listings'
   assert.equal(row.city, 'Cairo');
   assert.equal(row.price_pi, 100);
   assert.equal(row.owner, 'nile', 'the seller is named, not left as a uid');
-  assert.equal(row.photos.length, 2, 'with its photos, so a bait listing is obvious at a glance');
+  assert.equal(row.photos.length, 3, 'with its photos, so a bait listing is obvious at a glance');
   assert.equal(rows.some(r => 'owner_uid' in r), false, 'and never the bare uid where a name is known');
 });
 
@@ -312,4 +323,38 @@ test('the pending read is bounded: one request, one limit, no page-through', asy
   assert.equal(reads.length, 1, 'one read of the listings table');
   assert.match(reads[0].query, /status=eq\.pending_payment/);
   assert.match(reads[0].query, /limit=100/, 'bounded, so the page costs the same at any size');
+});
+
+/* ---------- what the owner needs to see, and who must not be published for ---------- */
+
+test('a suspended owner is refused, with 409: their listings do not go up by a side door', async () => {
+  const db = fake();
+  db.tables.profiles.find(p => p.pi_uid === SELLER).suspended_at = '2026-12-21T00:00:00Z';
+  const api = routes(db);
+  const r = await call(api.my, { uid: ADMIN, body: publish(PENDING) });
+  assert.equal(r.c, 409, 'a suspended account cannot be published for');
+  assert.match(r.body.error, /suspended/);
+  assert.equal(db.tables.listings.find(l => l.id === PENDING).status, 'pending_payment', 'nothing was published');
+  assert.equal(db.tables.admin_audit.length, 0, 'and nothing was recorded as done');
+});
+
+test('the queue carries the description and every photo, so the owner sees what he is publishing', async () => {
+  const db = fake(); const api = routes(db);
+  const r = await call(api.my, { method: 'GET', uid: ADMIN, query: { what: 'admin-pending' } });
+  assert.equal(r.c, 200);
+  const row = r.body.listings.find(l => l.id === PENDING);
+  assert.match(row.description, /balcony/, 'the description is in the payload');
+  assert.equal(row.photos.length, 3, 'all three photos, not a sample');
+  assert.ok(row.photos.includes('https://storage.test/listing-photos/u-seller/kitchen.jpg'));
+});
+
+test('the queue is newest first', async () => {
+  const db = fake(); const api = routes(db);
+  const r = await call(api.my, { method: 'GET', uid: ADMIN, query: { what: 'admin-pending' } });
+  assert.equal(r.c, 200);
+  const read = db.calls.find(c => c.method === 'GET' && c.table === 'listings');
+  assert.match(read.query, /order=created_at\.desc/, 'the query asks the database for newest first');
+  assert.equal(r.body.listings[0].id, OTHER_PENDING, 'and the newest listing is at the top');
+  const dates = r.body.listings.map(l => String(l.created_at));
+  assert.deepEqual(dates.slice().sort().reverse(), dates, 'the rows arrive in descending date order');
 });
