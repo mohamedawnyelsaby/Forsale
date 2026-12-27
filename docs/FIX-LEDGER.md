@@ -16,7 +16,7 @@ An item is done only when all seven gate points hold (work queue §1). Nothing i
 
 | id | item | status | PR | commit | evidence | open question |
 |----|------|--------|----|--------|----------|---------------|
-| A1 | Close paid reservations by a code setting, **closed by default**; existing records keep working; terms updated | PR open (revised after the owner's rejection, see the A1 note) | #16 | 9859088 | `tests/pi-flows.test.js` (refused before Pi's approve call; a payment approved before the close still completes), `tests/reservations-closed-ui.test.js` (no buy button, no fee, seller conversation kept), `tests/reservations.test.js` (release and confirm still work), `tests/jobs.test.js` (expiry still refunds), `tests/admin.test.js` (a refund can still be marked sent) | See A1's note below: the page has no way to message a seller without a reservation, and giving one would need a schema change |
+| A1 | Close paid reservations by a code setting, **closed by default**; existing records keep working; terms updated | merged | #16 | c555528 (merge of 6cf16a5) | `tests/pi-flows.test.js` (refused before Pi's approve call; a payment approved before the close still completes), `tests/reservations-closed-ui.test.js` (no buy button, no fee, seller conversation kept), `tests/reservations.test.js` (release and confirm still work), `tests/jobs.test.js` (expiry still refunds), `tests/admin.test.js` (a refund can still be marked sent) | See A1's note below: the page has no way to message a seller without a reservation, and giving one would need a schema change |
 | A1b | A free buyer-to-seller contact path for a buyer who never reserved. **Design, schema SQL, abuse limits and privacy text first; no code until the owner approves that design** | blocked on design approval | | | `messages.reservation_id` is `NOT NULL` today (`db/schema.sql:209`), so no thread can exist without a reservation | What may be sent, how it is rate-limited per account and per IP, what the seller is told about the sender before replying, who may read the thread, and what the privacy page must disclose |
 | A2 | The owner never sees a buy button on his own listing | in progress | | | audit P10 (button rendered for the owner), owner correction in the note below | Which server field says "this listing is mine"? Proposal: `owner: true` on the listing row, never the username |
 | A3 | A refused or failed payment call shows a clear message; `/api/pi/cancel` response handled; an 8s Pi timeout is not an unexplained 500 | todo | | | | |
@@ -108,6 +108,13 @@ behaviour main already has). Set to `false` and deployed, and:
   they are, and that an existing reservation keeps its seven days and its refund rules.
 - Existing records are untouched, proven per path: completing (`pi-flows`), releasing and confirming
   (`reservations`), expiring (`jobs`), refunding (`admin`).
+
+**Merged.** The owner wrote `merge PR #16` on 28 December 2026. Main is at merge commit `c555528` (the branch head
+was `6cf16a5`, and CI `npm test` and `real-postgres` were both green on that exact head before the merge). Both
+projects serve the merged code: `/api/config` on `forsale-homes.vercel.app` and on `forsale-mainnet.vercel.app`
+returns `"reservations_open": false`. GitHub's own pull-request record still shows #16 as open rather than merged,
+because the merge commit was pushed to `main` from a clone instead of through GitHub's merge button; the commits are
+in `main` and the PR is not a place to pretend otherwise. A1 is verified only after the owner's phone check.
 
 **The default.** The first version of this PR shipped the setting as `true`, which meant merging it closed nothing.
 The owner rejected that on 28 December 2026 and it now ships `false`: a deploy of this branch takes no new
