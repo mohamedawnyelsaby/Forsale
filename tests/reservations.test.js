@@ -1,5 +1,6 @@
 // The reservation lifecycle: one live reservation per listing, a seller who decides, an expiry that refunds.
 const test = require('node:test');
+require('../api/_data.js').SETTINGS.reservations_open = true;   // the flows in this file need reservations open; the shipped default is closed
 const assert = require('node:assert');
 
 process.env.SESSION_SECRET = 'test-secret-for-reservations';
@@ -229,4 +230,36 @@ test('a listing id that is not a real row is refused, and so is a listing that i
   assert.match(r.body.error, /not available for reservation/i);
   assert.equal(db.tables.payments.length, 1);
   assert.ok(!hits.some(h => h.includes('/approve')), 'Pi was never asked to approve anything in either case');
+});
+
+// A1: closing new reservations must not close the ones that already exist. Releasing still frees the home and still
+// marks the Pi as owed back, exactly as it does with reservations open.
+test('with reservations closed, releasing an existing reservation still frees the home and owes the fee back', async () => {
+  const db = fake(); db.tables.listings[0].status = 'reserved'; const api = routes(db);
+  const data = require('../api/_data.js');
+  data.SETTINGS.reservations_open = false;
+  try {
+    const r = await call(api.my, { uid: SELLER, body: { action: 'reservation-release', id: R } });
+    assert.equal(r.c, 200);
+    assert.equal(db.tables.reservations[0].status, 'cancelled');
+    assert.equal(db.tables.listings[0].status, 'active');
+    assert.equal(db.tables.payments[0].status, 'refund_due');
+    assert.match(db.tables.payments[0].refund_note, /released/);
+  } finally {
+    data.SETTINGS.reservations_open = true;
+  }
+});
+
+test('with reservations closed, confirming an existing reservation still sells the home', async () => {
+  const db = fake(); db.tables.listings[0].status = 'reserved'; const api = routes(db);
+  const data = require('../api/_data.js');
+  data.SETTINGS.reservations_open = false;
+  try {
+    const r = await call(api.my, { uid: SELLER, body: { action: 'reservation-confirm', id: R } });
+    assert.equal(r.c, 200);
+    assert.equal(db.tables.reservations[0].status, 'confirmed');
+    assert.equal(db.tables.listings[0].status, 'sold');
+  } finally {
+    data.SETTINGS.reservations_open = true;
+  }
 });

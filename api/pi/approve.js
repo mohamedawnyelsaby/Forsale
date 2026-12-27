@@ -27,6 +27,7 @@ const shape = v => {
 
 const NO_DB = 'the marketplace database is not configured, so this payment cannot be taken';
 const SAMPLE = 'this is a sample listing, not a real property, so it cannot be reserved';
+const RESERVATIONS_CLOSED = 'reservations are closed right now, so this payment cannot be taken';
 
 module.exports = wrap(async (req, res) => {
   if (req.method !== 'POST') throw httpErr(405, 'POST only');
@@ -76,6 +77,12 @@ module.exports = wrap(async (req, res) => {
     if (l.status !== 'pending_payment') throw httpErr(400, 'this listing is not waiting for payment, so it cannot be paid for again');
     kind = 'listing_fee'; ref = l.id;
   } else if (m.type === 'reserve') {
+    // A1. The owner can close new paid reservations from code (SETTINGS in api/_data.js). Refused here, inside the
+    // branch that knows what is being paid for, and before Pi's approve call and before the ledger row: the buyer
+    // sees the refusal in the payment sheet and no Pi moves. Reading the payment from Pi above is the one call that
+    // came before this decision, and it is a read - it is how the server learns this payment is a reservation.
+    // Nothing below this line runs for a new reservation while they are closed; existing ones never come back here.
+    if (cfg().reservations_open === false) throw httpErr(409, RESERVATIONS_CLOSED);
     if (amount !== cfg().reserve_pi) throw bad();
     // Refused here, before Pi's approve call, so the buyer sees it in the payment sheet and no Pi moves. Paying for
     // a listing is still allowed below: that money is already owed, and refusing it would strand it.

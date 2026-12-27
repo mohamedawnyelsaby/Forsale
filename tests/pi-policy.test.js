@@ -9,6 +9,7 @@
 // so they are not touched. `location.href` read as a value (a share link is built from it) is not a navigation,
 // so only an assignment or an assign/replace call with a literal URL is a failure.
 const test = require('node:test');
+require('../api/_data.js').SETTINGS.reservations_open = true;   // the flows in this file need reservations open; the shipped default is closed
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');

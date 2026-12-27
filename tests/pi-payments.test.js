@@ -10,6 +10,7 @@
 // declared it, so every real completion threw a ReferenceError and answered 500 after Pi had taken the money. The
 // first test below is that exact path, and it is the one that fails on the code before ef10254.
 const test = require('node:test'), assert = require('node:assert/strict');
+require('../api/_data.js').SETTINGS.reservations_open = true;   // the flows in this file need reservations open; the shipped default is closed
 
 process.env.SESSION_SECRET = 'test-secret-for-pi-payments';
 process.env.PI_API_KEY = 'test-pi-key';

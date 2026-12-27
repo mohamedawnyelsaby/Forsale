@@ -1,5 +1,6 @@
 // The daily job: its own credential, bounded work, and nothing private leaving the server.
 const test = require('node:test');
+require('../api/_data.js').SETTINGS.reservations_open = true;   // the flows in this file need reservations open; the shipped default is closed
 const assert = require('node:assert');
 
 process.env.SESSION_SECRET = 'test-secret-for-jobs';
@@ -726,4 +727,26 @@ test('N1: the alert with no webhook is a structured line, not a raw console line
   const ev = lines.map(l => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean).filter(l => l.event === 'payments_attention');
   assert.equal(ev.length, 1, 'exactly one structured line');
   assert.equal(ev[0].unapplied, 1);
+});
+
+// A1: an expired reservation still expires and still owes its fee back while new reservations are closed.
+test('with reservations closed, an expired reservation still expires and still owes its fee back', async () => {
+  clear();
+  const db = fake({
+    payments: [{ pi_payment_id: 'p1', uid: 'u1', kind: 'reservation', listing_ref: 'L1', status: 'completed', created_at: new Date().toISOString() }],
+    reservations: [{ id: 'r1', listing_id: 'L1', buyer_uid: 'u1', payment_id: 'p1', status: 'paid', expires_at: new Date(Date.now() - 864e5).toISOString() }],
+    listings: [{ id: 'L1', owner_uid: 'u2', status: 'reserved' }]
+  });
+  const { jobs } = load(db);
+  const data = require('../api/_data.js');
+  data.SETTINGS.reservations_open = false;
+  try {
+    const out = await jobs.expireReservations(db);
+    assert.equal(out.expired, 1);
+    assert.equal(db.tables.reservations[0].status, 'expired');
+    assert.equal(db.tables.listings[0].status, 'active');
+    assert.equal(db.tables.payments[0].status, 'refund_due');
+  } finally {
+    data.SETTINGS.reservations_open = true;
+  }
 });
