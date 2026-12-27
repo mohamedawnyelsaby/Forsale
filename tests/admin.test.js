@@ -704,3 +704,18 @@ test('finding 9: the owner can acknowledge an incident, and only the owner', asy
 });
 
 
+
+// A1: the owner can still mark a refund sent while new reservations are closed. Refunds are how the money already
+// taken goes back, so they are never gated by the reservation setting.
+test('with reservations closed, a refund can still be marked sent', async () => {
+  const db = withFlagged(); const api = routes(db);
+  const data = require('../api/_data.js');
+  data.SETTINGS.reservations_open = false;
+  try {
+    const r = await call(api, { method: 'POST', uid: ADMIN, body: { action: 'admin-payment-refunded', pi_payment_id: 'pay-1', note: 'sent 5 Pi back' } });
+    assert.equal(r.c, 200);
+    assert.equal(db.tables.payments[0].status, 'refunded');
+  } finally {
+    data.SETTINGS.reservations_open = true;
+  }
+});

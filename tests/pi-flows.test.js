@@ -258,3 +258,57 @@ test('a home taken while the buyer was paying becomes a refund, not a reservatio
   assert.equal(db.tables.payments[0].status, 'refund_due', 'and the owner owes this buyer Pi');
   await mock.close();
 });
+
+// A1. Closing new paid reservations is a code setting, and it is refused where the money is decided: in approve(),
+// before Pi's approve call and before the ledger row. Nothing here is about existing reservations - those keep
+// working, which is the next test.
+test('with reservations closed, a new reservation is refused and Pi is never asked to approve it', async () => {
+  const mock = await piMock.start({ payments: [reservePayment()] });
+  try {
+    const db = makeDb({ listings: [listing()] });
+    const api = load(db, mock.url);
+    const data = require('../api/_data.js');
+
+    assert.equal(typeof data.SETTINGS, 'object', 'api/_data.js holds the code setting that closes reservations');
+    data.SETTINGS.reservations_open = false;
+    try {
+      assert.equal(data.cfg().reservations_open, false, 'the public config carries the setting, so the page can stop offering one');
+
+      const a = await call(api.approve, { paymentId: 'pay-res-1' }, bearer(BUYER));
+
+      assert.equal(a.c, 409, 'a new reservation is refused while reservations are closed');
+      assert.match(a.body.error, /reservations are closed/);
+      assert.equal(mock.calls().filter(c => /\/approve$/.test(c.path)).length, 0, 'Pi was never asked to approve it');
+      assert.equal(db.tables.payments.length, 0, 'and no ledger row was written');
+      assert.equal(db.tables.reservations.length, 0, 'and nothing was held');
+    } finally {
+      data.SETTINGS.reservations_open = true;
+    }
+  } finally {
+    await mock.close();
+  }
+});
+
+test('with reservations closed, a reservation paid before the close still completes and holds the home', async () => {
+  const mock = await piMock.start({ payments: [reservePayment()] });
+  try {
+    const db = makeDb({ listings: [listing()] });
+    const api = load(db, mock.url);
+    const data = require('../api/_data.js');
+
+    // approved while reservations were open: the buyer is looking at the sheet, the close lands, then they sign
+    assert.equal((await call(api.approve, { paymentId: 'pay-res-1' }, bearer(BUYER))).c, 200);
+    data.SETTINGS.reservations_open = false;
+    try {
+      const c = await call(api.complete, { paymentId: 'pay-res-1', txid: TXID }, bearer(BUYER));
+      assert.equal(c.c, 200, 'completing is untouched by the close');
+      assert.equal(db.tables.listings[0].status, 'reserved');
+      assert.equal(db.tables.reservations.length, 1);
+      assert.equal(db.tables.payments[0].status, 'completed');
+    } finally {
+      data.SETTINGS.reservations_open = true;
+    }
+  } finally {
+    await mock.close();
+  }
+});
