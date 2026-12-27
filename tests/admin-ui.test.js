@@ -3,7 +3,13 @@
 // open the view the way a person does - through the hash - and read what it renders.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
+const fs = require('fs'), path = require('path'), { JSDOM: RawJSDOM } = require('jsdom');
+// Every window this file opens, so the file can close them when it is done. A live jsdom window keeps the
+// page's own timers (its connect timeout, its toast, its poll) ref'd, and those keep the test process alive
+// after the last test has finished, so the run would never exit on its own.
+const doms = [];
+const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
+const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
 
 const root = path.join(__dirname, '..');
 const adminJs = fs.readFileSync(path.join(root, 'public/admin.js'), 'utf8');
@@ -483,3 +489,6 @@ test('H3: nothing promises a notice, because nothing sends one', () => {
   assert.match(html, /incQuietUntil:'acknowledgement ends'/);
   assert.match(html, /incQuietUntil:'ينتهي الاطّلاع في'/);
 });
+
+// Close every window this file opened once its tests are done, so no page timer outlives the run.
+test.after(closeDoms);

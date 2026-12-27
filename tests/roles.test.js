@@ -271,7 +271,13 @@ test('every route here needs a session', async () => {
 });
 
 /* ---------- the page ---------- */
-const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
+const fs = require('fs'), path = require('path'), { JSDOM: RawJSDOM } = require('jsdom');
+// Every window this file opens, so the file can close them when it is done. A live jsdom window keeps the
+// page's own timers (its connect timeout, its toast, its poll) ref'd, and those keep the test process alive
+// after the last test has finished, so the run would never exit on its own.
+const doms = [];
+const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
+const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
 const ROW = { id: '44444444-4444-4444-8444-444444444444', title: 'Nile Flat', city: 'Cairo, Egypt', type: 'apt', price_pi: 120, beds: 2, baths: 1, area: 90,
@@ -670,3 +676,6 @@ test('no field named company_verified or verified in a body is ever copied into 
   assert.equal(p.verified, undefined);
   assert.equal(p.account_role, 'company');
 });
+
+// Close every window this file opened once its tests are done, so no page timer outlives the run.
+test.after(closeDoms);

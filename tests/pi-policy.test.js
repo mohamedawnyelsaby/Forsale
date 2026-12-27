@@ -12,7 +12,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { JSDOM } = require('jsdom');
+const { JSDOM: RawJSDOM } = require('jsdom');
+// Every window this file opens, so the file can close them when it is done. A live jsdom window keeps the
+// page's own timers (its connect timeout, its toast, its poll) ref'd, and those keep the test process alive
+// after the last test has finished, so the run would never exit on its own.
+const doms = [];
+const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
+const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
 
 const root = path.join(__dirname, '..');
 const pub = f => fs.readFileSync(path.join(root, 'public', f), 'utf8');
@@ -182,3 +188,6 @@ test('the demo sign-in is unreachable when this is a production deployment', asy
     delete require.cache[require.resolve('../api/login.js')];
   }
 });
+
+// Close every window this file opened once its tests are done, so no page timer outlives the run.
+test.after(closeDoms);
