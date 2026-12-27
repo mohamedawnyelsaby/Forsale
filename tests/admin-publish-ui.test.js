@@ -107,3 +107,16 @@ test('the description is shown escaped, with every photo', async () => {
   const imgs = [...d.querySelectorAll('#adm img')].map(i => i.getAttribute('src'));
   assert.deepEqual(imgs, photos, 'every photo, in the order the listing holds them');
 });
+
+test('a long description is shown whole, so the owner reads all of it before publishing', async () => {
+  const DESC = 'A flat with two rooms, a balcony and a sea view over the corniche. '
+    + 'The building has a lift, a doorman and a shared roof. '
+    + 'The kitchen was refitted last year and the bathroom has a window. '
+    + 'Water and electricity are on the building meter, and the flat is empty now. '
+    + 'The keys are with the concierge until the end of the month.';
+  assert.ok(DESC.length > 140, 'the fixture is longer than the cut this test is about: ' + DESC.length);
+  const w = page([{ id: PENDING, title: 'A flat', city: 'Cairo', price_pi: 100, owner: 'nile', description: DESC, photos: [] }]);
+  await wait(150); await open(w, 'reports');
+  const t = (w.document.querySelector('#adm') || { textContent: '' }).textContent;
+  assert.ok(t.includes(DESC), 'the whole description is in the row, including its last words: ' + t.slice(-120));
+});
