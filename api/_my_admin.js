@@ -6,6 +6,7 @@
 const { httpErr, enc, UUID } = require('./_util');
 const log = require('./_log');
 const { DEMO_UIDS } = require('./_own');
+const { isSuspended } = require('./_auth');
 const { piPayment, applyEffects } = require('./_pay');
 
 const NOTE_MIN = 5, NOTE_MAX = 500;
@@ -373,14 +374,14 @@ async function listingDecision(db, user, b, to) {
    for payment is not this decision; and a listing_fee payment in 'approved' or 'unapplied' is money Pi may already
    have taken - publishing it free would leave that payment to be completed later against a listing that never needed
    it, so the two paths would disagree about what happened. */
-const PENDING_FIELDS = 'id,title,city,price_pi,photos,owner_uid,status,created_at';
+const PENDING_FIELDS = 'id,title,city,price_pi,description,photos,owner_uid,status,created_at';
 const PENDING_LIMIT = 100;
 
 // what=admin-pending: the queue, bounded like every other read in the console.
 async function adminPending(db, user) {
   await requireAdmin(db, user);
   const rows = await db.rest('GET', 'listings', {
-    query: `status=eq.pending_payment&select=${PENDING_FIELDS}&order=created_at.asc&limit=${PENDING_LIMIT}`
+    query: `status=eq.pending_payment&select=${PENDING_FIELDS}&order=created_at.desc&limit=${PENDING_LIMIT}`
   });
   if (!rows.length) return { listings: [] };
   const uids = [...new Set(rows.map(r => String(r.owner_uid || '')).filter(Boolean))];
@@ -395,7 +396,10 @@ async function adminPending(db, user) {
       title: l.title,
       city: l.city,
       price_pi: l.price_pi,
-      photos: Array.isArray(l.photos) ? l.photos.slice(0, 10) : [],
+      description: String(l.description || ''),
+      // every photo the listing holds: the owner is deciding about the property, and a bait listing is obvious in the
+      // pictures. The writer caps a listing at ten, so this is bounded by the data, not by a slice here.
+      photos: Array.isArray(l.photos) ? l.photos : [],
       owner: name.get(String(l.owner_uid)) || '',
       created_at: l.created_at
     }))
@@ -410,6 +414,9 @@ async function publishListing(db, user, b) {
   const row = (await db.rest('GET', 'listings', { query: `id=eq.${enc(id)}&select=id,status,owner_uid` }))[0];
   if (!row) throw httpErr(404, 'not found');
   if (DEMO_UIDS.includes(String(row.owner_uid))) throw httpErr(400, 'a demo listing can never be published');
+  // A suspended account is not published for, by any door: the suspension already hid its listings, and an admin
+  // publishing one here would put it back up for an account the owner decided against.
+  if (await isSuspended(row.owner_uid)) throw httpErr(409, 'the owner of this listing is suspended, so it cannot be published');
   if (row.status !== 'pending_payment') throw httpErr(400, 'only a listing waiting for payment can be published here');
   const fee = await db.rest('GET', 'payments', {
     query: `listing_ref=eq.${enc(id)}&kind=eq.listing_fee&status=in.(approved,unapplied)&select=pi_payment_id,status&limit=1`

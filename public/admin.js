@@ -231,8 +231,9 @@ const ADM_RENDER={
   const review=((d.review||{}).listings||[]).map(l=>`<div class="mrow rrow"><div class="av">⚑</div><div style="flex:1"><b>${esc(l.title)}</b><small>${esc(l.city||'')} · ${esc(T('admReviewWhy'))}</small><input class="rnote" data-rid="${esc(l.id)}" maxlength="500" placeholder="${esc(T('admNotePh'))}" aria-label="${esc(T('admNotePh'))}"></div><div class="acts"><button class="pri" data-aact="review" data-lid="${esc(l.id)}">${esc(T('admClear'))}</button></div></div>`).join('');
   // A listing whose fee never arrived: the same row as the flagged one, one decision, published without its fee.
   const pend=((d.pending||{}).listings||[]).map(l=>{
-   const ph=(l.photos||[]).slice(0,3).map(thumb).join('');
-   return `<div class="mrow rrow"><div class="av">π</div><div style="flex:1"><b>${esc(l.title)}</b><small>${esc(l.city||'')} · ${esc(String(l.price_pi))} π${l.owner?' · <bdi dir="ltr">@'+esc(l.owner)+'</bdi>':''}</small>${ph?`<div style="display:flex;gap:8px;margin:8px 0">${ph}</div>`:''}<input class="rnote" maxlength="500" placeholder="${esc(T('admNotePh'))}" aria-label="${esc(T('admNotePh'))}"></div><div class="acts"><button class="pri" data-aact="publish" data-lid="${esc(l.id)}">${esc(T('admPublish'))}</button></div></div>`;
+   const ph=(l.photos||[]).map(thumb).join('');
+   const desc=String(l.description||'').replace(/\s+/g,' ').trim();
+   return `<div class="mrow rrow"><div class="av">π</div><div style="flex:1"><b>${esc(l.title)}</b><small>${esc(l.city||'')} · ${esc(String(l.price_pi))} π${l.owner?' · <bdi dir="ltr">@'+esc(l.owner)+'</bdi>':''}</small>${ph?`<div style="display:flex;gap:8px;margin:8px 0">${ph}</div>`:''}${desc?`<div class="loc">${esc(desc.slice(0,140))}${desc.length>140?'…':''}</div>`:''}<input class="rnote" maxlength="500" placeholder="${esc(T('admNotePh'))}" aria-label="${esc(T('admNotePh'))}"></div><div class="acts"><button class="pri" data-aact="publish" data-lid="${esc(l.id)}">${esc(T('admPublish'))}</button></div></div>`;
   }).join('');
   return `<h3 class="serif" style="font-size:24px;margin:0 0 12px">${esc(T('admFlagged'))}</h3>`+(flagged||`<p class="note">${esc(T('admNoFlagged'))}</p>`)
    +`<h3 class="serif" style="font-size:24px;margin:28px 0 12px">${esc(T('admReview'))}</h3>`+(review||`<p class="note">${esc(T('admReviewNone'))}</p>`)
