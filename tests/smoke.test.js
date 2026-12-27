@@ -1,6 +1,12 @@
 // Run with: npm install && npm test   (Node 20+, uses jsdom)
 const test = require('node:test'), assert = require('node:assert/strict');
-const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
+const fs = require('fs'), path = require('path'), { JSDOM: RawJSDOM } = require('jsdom');
+// Every window this file opens, so the file can close them when it is done. A live jsdom window keeps the
+// page's own timers (its connect timeout, its toast, its poll) ref'd, and those keep the test process alive
+// after the last test has finished, so the run would never exit on its own.
+const doms = [];
+const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
+const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
 const fresh = m => { const p = path.join(root, m); delete require.cache[require.resolve(p)]; return require(p); };
@@ -144,3 +150,6 @@ test('a shared /listing/<uuid> link opens that listing on load, without asking f
   assert.ok(d.getElementById('pg').classList.contains('on'), 'the listing page is open');
   assert.match(d.getElementById('pg').textContent, /Riverbank Duplex/);
 });
+
+// Close every window when the file is done, so no page timer outlives the tests.
+test.after(closeDoms);

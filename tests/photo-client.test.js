@@ -5,7 +5,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { JSDOM } = require('jsdom');
+const { JSDOM: RawJSDOM } = require('jsdom');
+// Every window this file opens, so the file can close them when it is done. A live jsdom window keeps the
+// page's own timers (its connect timeout, its toast, its poll) ref'd, and those keep the test process alive
+// after the last test has finished, so the run would never exit on its own.
+const doms = [];
+const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
+const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'public/index.html'), 'utf8')
   .replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
@@ -81,3 +87,6 @@ test('uploadPhoto posts the shrunken JPEG, not the original file', async () => {
   assert.equal(post.body.size, 800_000, 'the re-encoded blob is the request body, never the raw file');
   assert.ok(post.body.size < 1.5 * 1024 * 1024, 'and it is inside the server limit');
 });
+
+// Close every window when the file is done, so no page timer outlives the tests.
+test.after(closeDoms);

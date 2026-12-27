@@ -4,7 +4,13 @@
 // left the payment open at Pi, and a second tap could start another one. These four tests drive the real pay() in
 // the real page, with a Pi SDK stub that hands the callbacks back to the test so each failure can be replayed.
 const test = require('node:test'), assert = require('node:assert/strict');
-const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
+const fs = require('fs'), path = require('path'), { JSDOM: RawJSDOM } = require('jsdom');
+// Every window this file opens, so the file can close them when it is done. A live jsdom window keeps the
+// page's own timers (its connect timeout, its toast, its poll) ref'd, and those keep the test process alive
+// after the last test has finished, so the run would never exit on its own.
+const doms = [];
+const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
+const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
 
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
@@ -120,3 +126,6 @@ test('a double tap on reserve creates one payment, not two', async () => {
 
   assert.equal(calls.created.length, 1, 'the second tap is the same payment, not another');
 });
+
+// Close every window when the file is done, so no page timer outlives the tests.
+test.after(closeDoms);

@@ -5,7 +5,13 @@
 // the console, and the reason comes from the row it belongs to.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
+const fs = require('fs'), path = require('path'), { JSDOM: RawJSDOM } = require('jsdom');
+// Every window this file opens, so the file can close them when it is done. A live jsdom window keeps the
+// page's own timers (its connect timeout, its toast, its poll) ref'd, and those keep the test process alive
+// after the last test has finished, so the run would never exit on its own.
+const doms = [];
+const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
+const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
 
 const root = path.join(__dirname, '..');
 const adminJs = fs.readFileSync(path.join(root, 'public/admin.js'), 'utf8');
@@ -120,3 +126,6 @@ test('a long description is shown whole, so the owner reads all of it before pub
   const t = (w.document.querySelector('#adm') || { textContent: '' }).textContent;
   assert.ok(t.includes(DESC), 'the whole description is in the row, including its last words: ' + t.slice(-120));
 });
+
+// Close every window when the file is done, so no page timer outlives the tests.
+test.after(closeDoms);

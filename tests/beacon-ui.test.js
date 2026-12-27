@@ -169,7 +169,13 @@ test('a page with no bar is not armed at all', () => {
 //
 // This drives the real page: index.html in jsdom, the real connect() path through the app's own hash navigation, and
 // the real beacon.js. The only stubs are the network and the Pi SDK.
-const { JSDOM } = require('jsdom');
+const { JSDOM: RawJSDOM } = require('jsdom');
+// Every window this file opens, so the file can close them when it is done. A live jsdom window keeps the
+// page's own timers (its connect timeout, its toast, its poll) ref'd, and those keep the test process alive
+// after the last test has finished, so the run would never exit on its own.
+const doms = [];
+const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
+const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 // The beacon script is inlined the way admin.js is inlined in the console tests: jsdom does not fetch external
 // scripts, so a <script src> would never run and the test would pass by measuring nothing.
@@ -301,3 +307,6 @@ test('revealing the bar publishes its height, and concealing it clears that heig
   await beacon.run({ doc, win: {}, token: 't', nonce: 'fixed', fetch: async () => notOwner });
   assert.equal(vars['--beacon-h'], '0px', 'and concealing it takes the height away: ' + JSON.stringify(vars));
 });
+
+// Close every window when the file is done, so no page timer outlives the tests.
+test.after(closeDoms);
