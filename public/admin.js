@@ -25,7 +25,7 @@ const admNoteOf=btn=>{const row=admRow(btn),i=row?row.querySelector('.rnote'):nu
 // What each tab asks for. Nothing here runs until its tab is opened.
 const ADM_LOAD={
  overview:()=>api('/api/my?what=admin-overview'),
- reports:async()=>{const [flagged,review]=await Promise.all([api('/api/my?what=admin-flagged'),api('/api/my?what=admin-review')]);return {flagged,review}},
+ reports:async()=>{const [flagged,review,pending]=await Promise.all([api('/api/my?what=admin-flagged'),api('/api/my?what=admin-review'),api('/api/my?what=admin-pending')]);return {flagged,review,pending}},
  money:()=>api('/api/my?what=admin-payments'),
  users:()=>api('/api/my?what=admin-users'),
  audit:()=>api('/api/my?what=admin-audit'),
@@ -229,8 +229,14 @@ const ADM_RENDER={
     +`<div class="acts"><button data-aact="open" data-lid="${esc(l.id)}">${esc(T('admOpenListing'))}</button><button class="pri" data-aact="restore" data-lid="${esc(l.id)}">${esc(T('admRestore'))}</button><button class="dng" data-aact="ldelete" data-lid="${esc(l.id)}">${esc(T('admDelete'))}</button></div></div>`;
   }).join('');
   const review=((d.review||{}).listings||[]).map(l=>`<div class="mrow rrow"><div class="av">⚑</div><div style="flex:1"><b>${esc(l.title)}</b><small>${esc(l.city||'')} · ${esc(T('admReviewWhy'))}</small><input class="rnote" data-rid="${esc(l.id)}" maxlength="500" placeholder="${esc(T('admNotePh'))}" aria-label="${esc(T('admNotePh'))}"></div><div class="acts"><button class="pri" data-aact="review" data-lid="${esc(l.id)}">${esc(T('admClear'))}</button></div></div>`).join('');
+  // A listing whose fee never arrived: the same row as the flagged one, one decision, published without its fee.
+  const pend=((d.pending||{}).listings||[]).map(l=>{
+   const ph=(l.photos||[]).slice(0,3).map(thumb).join('');
+   return `<div class="mrow rrow"><div class="av">π</div><div style="flex:1"><b>${esc(l.title)}</b><small>${esc(l.city||'')} · ${esc(String(l.price_pi))} π${l.owner?' · <bdi dir="ltr">@'+esc(l.owner)+'</bdi>':''}</small>${ph?`<div style="display:flex;gap:8px;margin:8px 0">${ph}</div>`:''}<input class="rnote" maxlength="500" placeholder="${esc(T('admNotePh'))}" aria-label="${esc(T('admNotePh'))}"></div><div class="acts"><button class="pri" data-aact="publish" data-lid="${esc(l.id)}">${esc(T('admPublish'))}</button></div></div>`;
+  }).join('');
   return `<h3 class="serif" style="font-size:24px;margin:0 0 12px">${esc(T('admFlagged'))}</h3>`+(flagged||`<p class="note">${esc(T('admNoFlagged'))}</p>`)
-   +`<h3 class="serif" style="font-size:24px;margin:28px 0 12px">${esc(T('admReview'))}</h3>`+(review||`<p class="note">${esc(T('admReviewNone'))}</p>`);
+   +`<h3 class="serif" style="font-size:24px;margin:28px 0 12px">${esc(T('admReview'))}</h3>`+(review||`<p class="note">${esc(T('admReviewNone'))}</p>`)
+   +`<h3 class="serif" style="font-size:24px;margin:28px 0 12px">${esc(T('admPending'))}</h3><p class="note" style="margin:0 0 12px">${esc(T('admPendingWhy'))}</p>`+(pend||`<p class="note">${esc(T('admPendingNone'))}</p>`);
  },
  users(d){
   const q=admUserQ||'';
@@ -365,6 +371,14 @@ function admBind(){
     await api('/api/my',{method:'POST',body:{action:admPending.act==='verify'?'admin-company-verify':'admin-company-unverify',uid:admPending.uid,note:why}});
     admPending=null;admData.companies=undefined;await admRefresh();toast(T('admDone'))
    }catch(err){toast(err.message||T('err'))}
+   return;
+  }
+  // Publishing without the fee is a decision with a reason and two taps, like the ones below it.
+  if(a==='publish'){
+   const why=admNoteOf(act);
+   if(why.length<5)return toast(T('admNoteNeed'));
+   if(act.dataset.armed!=='1'){act.dataset.armed='1';act.textContent=T('admAsk');setTimeout(()=>{if(act.isConnected){act.dataset.armed='';act.textContent=T('admPublish')}},6000);return}
+   try{await api('/api/my',{method:'POST',body:{action:'admin-listing-publish',id:act.dataset.lid,note:why}});admData[admTab]=undefined;await admRefresh();toast(T('admDone'))}catch(err){toast(err.message||T('err'))}
    return;
   }
   if(a==='review'||a==='restore'||a==='ldelete'||a==='refunded'||a==='retry'||a==='a2u'){

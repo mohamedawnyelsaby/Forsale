@@ -18,6 +18,8 @@
 //   POST /api/my {action:'admin-payment-refund-a2u', pi_payment_id, note, amount?}  owner only: the app wallet
 //                                   sends the Pi back on testnet (api/_a2u.js), once per payment
 //   POST /api/my {action:'admin-company-verify'|'admin-company-unverify', uid, note}  owner only
+//   GET  /api/my?what=admin-pending     the console: listings whose fee never arrived (admin only)
+//   POST /api/my {action:'admin-listing-publish', id, note}  owner only: publish one of them without its fee
 //   POST /api/my {action:'admin-user-suspend'|'admin-user-unsuspend', uid, note}     owner only
 //   POST /api/my {action:'reservation-confirm'|'reservation-release', id}  the seller of that listing
 //   GET  /api/my?what=alerts           saved searches, each with the number of new listings since last seen
@@ -39,7 +41,7 @@ const { companyView, team } = require('./_my_company');
 const { listingsView } = require('./_my_listings');
 const { reservationsView, reservationAction } = require('./_my_reservations');
 const { deleteAccount, exportData } = require('./_my_privacy');
-const { adminAckIncident, adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, paymentRefundA2U, paymentRetry, verify, unverify, suspendUser, unsuspendUser, adminUsers, adminAudit, funnel } = require('./_my_admin');
+const { adminAckIncident, adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, publishListing, adminPending, paymentRefunded, paymentRefundA2U, paymentRetry, verify, unverify, suspendUser, unsuspendUser, adminUsers, adminAudit, funnel } = require('./_my_admin');
 const { record: recordEvent } = require('./_events');
 const { threadsView, threadView, sendMessage, markRead } = require('./_my_messages');
 const { saveSearch, deleteSearch, alerts, seen } = require('./_my_alerts');
@@ -69,6 +71,7 @@ module.exports = wrap(async (req, res) => {
     if (what === 'admin-payments') return res.json(await adminPayments(db, user));
     if (what === 'admin-users') return res.json(await adminUsers(db, user, req.query || {}));
     if (what === 'admin-audit') return res.json(await adminAudit(db, user, req.query || {}));
+    if (what === 'admin-pending') return res.json(await adminPending(db, user));
     if (what === 'admin-overview') return res.json(await adminOverview(db, user));
     if (what === 'export') return res.json(await exportData(db, user));
     if (what === 'alerts') return res.json(await alerts(db, user));
@@ -94,6 +97,7 @@ module.exports = wrap(async (req, res) => {
     if (action === 'admin-listing-restore') return res.json(await listingDecision(db, user, req.body || {}, 'active'));
     if (action === 'admin-review-clear') return res.json(await reviewClear(db, user, req.body || {}));
     if (action === 'admin-listing-delete') return res.json(await listingDecision(db, user, req.body || {}, 'deleted'));
+    if (action === 'admin-listing-publish') return res.json(await publishListing(db, user, req.body || {}));
     if (action === 'admin-payment-refunded') return res.json(await paymentRefunded(db, user, req.body || {}));
     if (action === 'admin-payment-refund-a2u') return res.json(await paymentRefundA2U(db, user, req.body || {}));
     if (action === 'admin-payment-retry') return res.json(await paymentRetry(db, user, req.body || {}));

@@ -364,6 +364,69 @@ async function listingDecision(db, user, b, to) {
   return { listing: { id, status: to } };
 }
 
+/* A listing whose fee never arrived, published by the owner without it.
+   The seller paid nothing, so no reconciler will ever complete it: the row sits at pending_payment for ever and the
+   public list only ever shows 'active'. This is the one door out of that state, and it follows the rule the money
+   already follows - the status change and its audit row are one transaction, and the update is conditional on the
+   listing still waiting, so a race answers 409 instead of a false success.
+   Three refusals, each for its own reason: a demo fixture is not a real property; a listing that is no longer waiting
+   for payment is not this decision; and a listing_fee payment in 'approved' or 'unapplied' is money Pi may already
+   have taken - publishing it free would leave that payment to be completed later against a listing that never needed
+   it, so the two paths would disagree about what happened. */
+const PENDING_FIELDS = 'id,title,city,price_pi,photos,owner_uid,status,created_at';
+const PENDING_LIMIT = 100;
+
+// what=admin-pending: the queue, bounded like every other read in the console.
+async function adminPending(db, user) {
+  await requireAdmin(db, user);
+  const rows = await db.rest('GET', 'listings', {
+    query: `status=eq.pending_payment&select=${PENDING_FIELDS}&order=created_at.asc&limit=${PENDING_LIMIT}`
+  });
+  if (!rows.length) return { listings: [] };
+  const uids = [...new Set(rows.map(r => String(r.owner_uid || '')).filter(Boolean))];
+  const people = uids.length
+    ? await db.rest('GET', 'profiles', { query: `pi_uid=in.(${uids.map(enc).join(',')})&select=pi_uid,username` })
+      .catch(e => { log.warn('read_failed', { where: '_my_admin', error: String((e && e.message) || e).slice(0, 120) }); return []; })
+    : [];
+  const name = new Map(people.map(p => [String(p.pi_uid), String(p.username || '')]));
+  return {
+    listings: rows.map(l => ({
+      id: l.id,
+      title: l.title,
+      city: l.city,
+      price_pi: l.price_pi,
+      photos: Array.isArray(l.photos) ? l.photos.slice(0, 10) : [],
+      owner: name.get(String(l.owner_uid)) || '',
+      created_at: l.created_at
+    }))
+  };
+}
+
+async function publishListing(db, user, b) {
+  await requireAdmin(db, user);
+  const why = note(b.note);
+  const id = String(b.id || '');
+  if (!UUID.test(id)) throw httpErr(400, 'invalid listing');
+  const row = (await db.rest('GET', 'listings', { query: `id=eq.${enc(id)}&select=id,status,owner_uid` }))[0];
+  if (!row) throw httpErr(404, 'not found');
+  if (DEMO_UIDS.includes(String(row.owner_uid))) throw httpErr(400, 'a demo listing can never be published');
+  if (row.status !== 'pending_payment') throw httpErr(400, 'only a listing waiting for payment can be published here');
+  const fee = await db.rest('GET', 'payments', {
+    query: `listing_ref=eq.${enc(id)}&kind=eq.listing_fee&status=in.(approved,unapplied)&select=pi_payment_id,status&limit=1`
+  });
+  if (fee.length) throw httpErr(409, `this listing has a listing fee payment in ${fee[0].status}, so it is not free to publish`);
+  await db.tx(async t => {
+    const upd = await t.rest('PATCH', 'listings', {
+      query: `id=eq.${enc(id)}&status=eq.pending_payment`,
+      body: { status: 'active', updated_at: new Date().toISOString() },
+      prefer: 'return=representation'
+    });
+    if (!upd || !upd.length) throw httpErr(409, 'nothing was changed');
+    await auditIn(t, user.uid, 'listing-publish', id, why);
+  });
+  return { listing: { id, status: 'active' } };
+}
+
 // Marking a refund as sent: the money moved outside this app, so the record is what changes here.
 async function paymentRefunded(db, user, b) {
   await requireAdmin(db, user);
@@ -649,6 +712,6 @@ async function funnel(db, user) {
 }
 
 module.exports = { adminAckIncident, funnel,
-  adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, paymentRefunded, paymentRefundA2U, paymentRetry,
+  adminCompanies, adminFlagged, adminPayments, adminOverview, adminReview, reviewClear, listingDecision, publishListing, adminPending, paymentRefunded, paymentRefundA2U, paymentRetry,
   verify, unverify, suspendUser, unsuspendUser, adminUsers, adminAudit, requireAdmin, setVerified, setSuspended, NOTE_MIN, NOTE_MAX
 };
