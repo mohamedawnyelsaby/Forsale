@@ -1,5 +1,6 @@
 // The daily job: its own credential, bounded work, and nothing private leaving the server.
 const test = require('node:test');
+require('../api/_data.js').SETTINGS.reservations_open = true;   // the flows in this file need reservations open; the shipped default is closed
 const assert = require('node:assert');
 
 process.env.SESSION_SECRET = 'test-secret-for-jobs';

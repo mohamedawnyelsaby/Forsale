@@ -1,5 +1,6 @@
 // The owner's console: only an admin, only for a company, only through the audited path.
 const test = require('node:test');
+require('../api/_data.js').SETTINGS.reservations_open = true;   // the flows in this file need reservations open; the shipped default is closed
 const assert = require('node:assert');
 
 process.env.SESSION_SECRET = 'test-secret-for-admin';

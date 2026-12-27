@@ -1,5 +1,6 @@
 // The page in "database mode": real listings, photos, details, reservations, seller dashboard and editor.
 const test = require('node:test'), assert = require('node:assert/strict');
+require('../api/_data.js').SETTINGS.reservations_open = true;   // the flows in this file need reservations open; the shipped default is closed
 const fs = require('fs'), path = require('path'), { JSDOM: RawJSDOM } = require('jsdom');
 // Every window this file opens, so each test can close its own when it is done. A live jsdom window keeps
 // the page's own timers (its connect timeout, its toast, its poll) ref'd, and those keep the test process

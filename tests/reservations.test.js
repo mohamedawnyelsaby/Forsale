@@ -1,5 +1,6 @@
 // The reservation lifecycle: one live reservation per listing, a seller who decides, an expiry that refunds.
 const test = require('node:test');
+require('../api/_data.js').SETTINGS.reservations_open = true;   // the flows in this file need reservations open; the shipped default is closed
 const assert = require('node:assert');
 
 process.env.SESSION_SECRET = 'test-secret-for-reservations';

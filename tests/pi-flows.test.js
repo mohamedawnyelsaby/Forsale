@@ -5,6 +5,7 @@
 // over real HTTP. The database is the in-memory one, so a flow is: request in, HTTP to Pi, statement to the database,
 // answer out.
 const test = require('node:test'), assert = require('node:assert/strict');
+require('../api/_data.js').SETTINGS.reservations_open = true;   // the flows in this file need reservations open; the shipped default is closed
 const piMock = require('./helpers/pi-mock');
 const { makeDb } = require('./helpers/fake-db');
 

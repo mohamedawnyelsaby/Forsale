@@ -6,6 +6,7 @@
 // applyEffects and the real /api/pi/complete against a database that models the one-statement writes, and injects
 // the failures that used to split them.
 const test = require('node:test'), assert = require('node:assert/strict');
+require('../api/_data.js').SETTINGS.reservations_open = true;   // the flows in this file need reservations open; the shipped default is closed
 
 process.env.SESSION_SECRET = 'test-secret-for-pay-atomic';
 process.env.PI_API_KEY = 'test-pi-key';

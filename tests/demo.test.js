@@ -1,5 +1,6 @@
 // The preview-only demo entry: it must work on a preview deployment and be absent everywhere else.
 const test = require('node:test'), assert = require('node:assert/strict');
+require('../api/_data.js').SETTINGS.reservations_open = true;   // the flows in this file need reservations open; the shipped default is closed
 process.env.SESSION_SECRET = 'test-secret-for-demo';
 
 const { verify } = require('../api/_session.js');

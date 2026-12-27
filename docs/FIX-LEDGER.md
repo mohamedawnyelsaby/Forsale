@@ -16,7 +16,8 @@ An item is done only when all seven gate points hold (work queue §1). Nothing i
 
 | id | item | status | PR | commit | evidence | open question |
 |----|------|--------|----|--------|----------|---------------|
-| A1 | Close paid reservations by a code setting, default off; existing records keep working; terms updated | PR open | #16 | 8401d8b | `tests/pi-flows.test.js` (refused before Pi's approve call; a payment approved before the close still completes), `tests/reservations-closed-ui.test.js` (no buy button, no fee, seller conversation kept), `tests/reservations.test.js` (release and confirm still work), `tests/jobs.test.js` (expiry still refunds), `tests/admin.test.js` (a refund can still be marked sent) | See A1's note below: the page has no way to message a seller without a reservation, and giving one would need a schema change |
+| A1 | Close paid reservations by a code setting, **closed by default**; existing records keep working; terms updated | PR open (revised after the owner's rejection, see the A1 note) | #16 | 9859088 | `tests/pi-flows.test.js` (refused before Pi's approve call; a payment approved before the close still completes), `tests/reservations-closed-ui.test.js` (no buy button, no fee, seller conversation kept), `tests/reservations.test.js` (release and confirm still work), `tests/jobs.test.js` (expiry still refunds), `tests/admin.test.js` (a refund can still be marked sent) | See A1's note below: the page has no way to message a seller without a reservation, and giving one would need a schema change |
+| A1b | A free buyer-to-seller contact path for a buyer who never reserved. **Design, schema SQL, abuse limits and privacy text first; no code until the owner approves that design** | blocked on design approval | | | `messages.reservation_id` is `NOT NULL` today (`db/schema.sql:209`), so no thread can exist without a reservation | What may be sent, how it is rate-limited per account and per IP, what the seller is told about the sender before replying, who may read the thread, and what the privacy page must disclose |
 | A2 | The owner never sees a buy button on his own listing | in progress | | | audit P10 (button rendered for the owner), owner correction in the note below | Which server field says "this listing is mine"? Proposal: `owner: true` on the listing row, never the username |
 | A3 | A refused or failed payment call shows a clear message; `/api/pi/cancel` response handled; an 8s Pi timeout is not an unexplained 500 | todo | | | | |
 | A4 | No "refunded" button on an "approved" row | todo | | | audit P3: `public/admin.js:269` renders it unconditionally, `api/_my_admin.js:449` refuses it | |
@@ -108,10 +109,15 @@ behaviour main already has). Set to `false` and deployed, and:
 - Existing records are untouched, proven per path: completing (`pi-flows`), releasing and confirming
   (`reservations`), expiring (`jobs`), refunding (`admin`).
 
-**Open, for the owner.** The app has no way to message a seller without a reservation: `messages.reservation_id` is
-`NOT NULL` (`db/schema.sql:209`), and one thread per reservation is the whole design. So while reservations are
-closed, a buyer who has never reserved has no conversation to open. Building one is a new feature with a schema
-change, which is outside this item and outside what an executor may do without the owner's word. Options:
-(a) leave it as it is — the button appears only for a buyer who already has a reservation, which is what this PR
-does; (b) a contact path that needs a schema change, designed and approved first; (c) keep a reservation open for
-messaging only, which would mean a second setting and a new state.
+**The default.** The first version of this PR shipped the setting as `true`, which meant merging it closed nothing.
+The owner rejected that on 28 December 2026 and it now ships `false`: a deploy of this branch takes no new
+reservations. The tests whose flows need reservations open set the flag to `true` in their own setup, without
+changing a single assertion, and `tests/reservations-default.test.js` asserts the shipped default from a process
+that never touched it — setting and public config both `false`, a reservation refused, and a listing fee still
+approved. Whoever sets it back to `true` must change the reservations paragraph in `public/terms.html` and the
+closed note in `public/index.html` in the same change; the comment on the setting says so.
+
+**Open, for the owner: decided.** The app has no way to message a seller without a reservation
+(`messages.reservation_id` is `NOT NULL`, `db/schema.sql:209`). The owner chose option (b) on 28 December 2026: a
+free buyer-to-seller contact path, designed before it is built. It is row **A1b** above, and no code is written for
+it until the design, the schema SQL, the abuse limits and the privacy text are approved.
