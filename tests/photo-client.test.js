@@ -88,5 +88,5 @@ test('uploadPhoto posts the shrunken JPEG, not the original file', async () => {
   assert.ok(post.body.size < 1.5 * 1024 * 1024, 'and it is inside the server limit');
 });
 
-// Close every window when the file is done, so no page timer outlives the tests.
+// Close every window this file opened once its tests are done, so no page timer outlives the run.
 test.after(closeDoms);

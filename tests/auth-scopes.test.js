@@ -93,5 +93,5 @@ test('a session stored before the scopes changed signs in once, visibly; a curre
   assert.deepEqual(current.seen[0], ['username', 'payments', 'wallet_address']);
 });
 
-// Close every window when the file is done, so no page timer outlives the tests.
+// Close every window this file opened once its tests are done, so no page timer outlives the run.
 test.after(closeDoms);

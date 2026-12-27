@@ -127,5 +127,5 @@ test('a long description is shown whole, so the owner reads all of it before pub
   assert.ok(t.includes(DESC), 'the whole description is in the row, including its last words: ' + t.slice(-120));
 });
 
-// Close every window when the file is done, so no page timer outlives the tests.
+// Close every window this file opened once its tests are done, so no page timer outlives the run.
 test.after(closeDoms);

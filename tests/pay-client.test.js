@@ -127,5 +127,5 @@ test('a double tap on reserve creates one payment, not two', async () => {
   assert.equal(calls.created.length, 1, 'the second tap is the same payment, not another');
 });
 
-// Close every window when the file is done, so no page timer outlives the tests.
+// Close every window this file opened once its tests are done, so no page timer outlives the run.
 test.after(closeDoms);

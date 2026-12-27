@@ -308,5 +308,5 @@ test('revealing the bar publishes its height, and concealing it clears that heig
   assert.equal(vars['--beacon-h'], '0px', 'and concealing it takes the height away: ' + JSON.stringify(vars));
 });
 
-// Close every window when the file is done, so no page timer outlives the tests.
+// Close every window this file opened once its tests are done, so no page timer outlives the run.
 test.after(closeDoms);

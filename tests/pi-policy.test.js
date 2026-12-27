@@ -189,5 +189,5 @@ test('the demo sign-in is unreachable when this is a production deployment', asy
   }
 });
 
-// Close every window when the file is done, so no page timer outlives the tests.
+// Close every window this file opened once its tests are done, so no page timer outlives the run.
 test.after(closeDoms);

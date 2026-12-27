@@ -129,5 +129,5 @@ test('every hardcoded aria-label is translated, and the deletion text names the 
   assert.equal(/[A-Za-z]{4,}/.test((ar.match(/delL3:'([^']*)'/) || [])[1] || ''), false);
 });
 
-// Close every window when the file is done, so no page timer outlives the tests.
+// Close every window this file opened once its tests are done, so no page timer outlives the run.
 test.after(closeDoms);

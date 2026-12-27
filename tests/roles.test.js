@@ -677,5 +677,5 @@ test('no field named company_verified or verified in a body is ever copied into 
   assert.equal(p.account_role, 'company');
 });
 
-// Close every window when the file is done, so no page timer outlives the tests.
+// Close every window this file opened once its tests are done, so no page timer outlives the run.
 test.after(closeDoms);

@@ -1,6 +1,12 @@
 // The page in "database mode": real listings, photos, details, reservations, seller dashboard and editor.
 const test = require('node:test'), assert = require('node:assert/strict');
-const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
+const fs = require('fs'), path = require('path'), { JSDOM: RawJSDOM } = require('jsdom');
+// Every window this file opens, so each test can close its own when it is done. A live jsdom window keeps
+// the page's own timers (its connect timeout, its toast, its poll) ref'd, and those keep the test process
+// alive after the last test has finished, so the run would never exit on its own.
+const doms = [];
+const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
+const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
 const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
 const J = x => JSON.parse(JSON.stringify(x));   // objects created inside jsdom belong to another realm
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -223,3 +229,6 @@ test('a real listing with missing details does not masquerade as a sample or inv
     assert.doesNotMatch(details,/Sample owner|Bright 95/);
   } finally { w.close(); }
 });
+
+// Close every window this file opened once its tests are done, so no page timer outlives the run.
+test.after(closeDoms);

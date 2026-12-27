@@ -151,5 +151,5 @@ test('a shared /listing/<uuid> link opens that listing on load, without asking f
   assert.match(d.getElementById('pg').textContent, /Riverbank Duplex/);
 });
 
-// Close every window when the file is done, so no page timer outlives the tests.
+// Close every window this file opened once its tests are done, so no page timer outlives the run.
 test.after(closeDoms);
