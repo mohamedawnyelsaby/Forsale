@@ -23,7 +23,7 @@
     "node": "26.x"
   },
   "devDependencies": {
-    "jsdom": "^31.2.0"
+    "jsdom": "^31.3.0"
   },
   "dependencies": {
     "pg": "^8.23.1",
