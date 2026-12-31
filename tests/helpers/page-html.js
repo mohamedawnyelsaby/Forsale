@@ -13,6 +13,12 @@ const PUBLIC = path.join(__dirname, '..', '..', 'public');
 
 module.exports = function pageHtml() {
   let html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+  // Issue 9 moved the page styles into /styles.css. jsdom does not fetch a stylesheet for a page handed to it as a
+  // string either, so inline it here for the same reason the scripts below are inlined.
+  const css = fs.readFileSync(path.join(PUBLIC, 'styles.css'), 'utf8');
+  if (html.includes('<link rel="stylesheet" href="/styles.css">')) {
+    html = html.replace('<link rel="stylesheet" href="/styles.css">', () => '<style>\n' + css + '\n</style>');
+  }
   for (const [tag, file] of [['<script src="/boot.js"></script>', 'boot.js'], ['<script src="/samples.js"></script>', 'samples.js'], ['<script src="/i18n.js"></script>', 'i18n.js'], ['<script src="/app.js"></script>', 'app.js']]) {
     const code = fs.readFileSync(path.join(PUBLIC, file), 'utf8');
     if (html.includes(tag)) html = html.replace(tag, () => '<script>\n' + code + '\n</script>');

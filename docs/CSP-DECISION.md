@@ -56,6 +56,12 @@ older, narrower header with the wider policy, which is what README already says.
    `/beacon.js`, `/admin.js` (injected when the owner console opens) and `/vendor/leaflet/leaflet.js` (injected when
    a map draws) - one external origin and three of its own, all already covered by the policy as written. Enforcing
    it now closes almost nothing that is open.
+   Issue 9 has since moved those two blocks out, so the measurement above is the state at `831d10a`, not the current
+   page: `public/index.html` is now 78,006 bytes with no `<style>` block and no inline script, and the
+   styles are `public/styles.css` (29,465 bytes) and the script is `public/app.js`
+   (99,104 bytes) plus `public/i18n.js` (38,998) and `public/samples.js` (4,515).
+   That does not change this decision: the page still carries 56 style attributes, so `style-src` still needs
+   `'unsafe-inline'`, and the 264-character bootstrap is still inline in the head.
 2. What enforcing would actually change is the directives that are not enforced yet, and the one that matters is
    `frame-ancestors`. Pi Browser embeds the app, and it is the only browser the app is built for. A wrong
    `frame-ancestors` does not degrade the page: it stops the app loading in the one client that has users, and

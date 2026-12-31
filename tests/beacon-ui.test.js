@@ -137,18 +137,20 @@ test('the bar sticks above the app\'s own screens, so it cannot scroll away or h
   assert.match(css, /#beacon \{[^}]*position:\s*fixed/, 'the bar is fixed to the viewport');
   assert.match(css, /#beacon \{[^}]*top:\s*0/, 'pinned to the top');
   const barZ = Number((/#beacon \{[^}]*z-index:\s*(\d+)/.exec(css) || [])[1]);
-  const html = read('index.html');
+  // Issue 9 moved the page's style block into public/styles.css. These rules are read from the page's CSS wherever the
+  // page keeps it now - the assertion below is unchanged, and it is still the page's own rules being compared.
+  const pageCss = require('./helpers/page-css.js')();
   const overlayZ = ['#dash', '#pg', '#adm'].map(sel => {
-    const m = new RegExp(sel + '\\{[^}]*z-index:(\\d+)').exec(html);
+    const m = new RegExp(sel + '\\{[^}]*z-index:(\\d+)').exec(pageCss);
     assert.ok(m, sel + ' still declares a z-index, so the comparison is real');
     return Number(m[1]);
   });
-  const lbZ = Number((/#lb\{position:fixed;inset:0;z-index:(\d+)/.exec(html) || [])[1]);
+  const lbZ = Number((/#lb\{position:fixed;inset:0;z-index:(\d+)/.exec(pageCss) || [])[1]);
   assert.ok(barZ > Math.max(...overlayZ), 'the bar is above every full-screen overlay: ' + barZ + ' vs ' + overlayZ.join(','));
   // The lightbox used to sit above the bar, so the health indicator vanished exactly while the owner was looking at the
   // page. It is below the bar now, and padded by the bar's height, so it covers nothing.
   assert.ok(barZ > lbZ, 'the bar stays above the photo lightbox: ' + barZ + ' > ' + lbZ);
-  assert.match(html, /#lb\{position:fixed;inset:0;z-index:\d+;padding-block-start:var\(--beacon-h/, 'and the lightbox makes room for it');
+  assert.match(pageCss, /#lb\{position:fixed;inset:0;z-index:\d+;padding-block-start:var\(--beacon-h/, 'and the lightbox makes room for it');
   // and it costs nothing when hidden: the overlays are padded by its height, which is 0 unless the bar is shown
   assert.match(css, /--beacon-h:\s*0px/, 'the height variable starts at zero');
   assert.match(css, /#dash, #adm, #pg \{ padding-block-start: var\(--beacon-h/, 'the overlays make room for it');
