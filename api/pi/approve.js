@@ -2,6 +2,7 @@ const { piFetch, validId, piKey } = require('../_pi');
 const { LISTINGS, LISTING_FEE, cfg } = require('../_data');
 const { piPayment, isDemoPayment } = require('../_pay');
 const { requireUser, isSuspended } = require('../_auth');
+const { takeHold, releaseHold, TAKEN } = require('../_hold');
 const db = require('../_db');
 const { wrap, httpErr, enc, UUID } = require('../_util');
 const log = require('../_log');
@@ -56,7 +57,7 @@ module.exports = wrap(async (req, res) => {
   if (uid !== String(user.uid)) throw httpErr(403, 'this payment is not yours');
   const bad = () => httpErr(400, 'amount does not match the expected Pi amount');
   const lid = m.listingId === undefined || m.listingId === null ? '' : String(m.listingId);
-  let kind, ref;
+  let kind, ref, terms = null;
 
   if (m.type === 'listing') {
     if (amount !== LISTING_FEE) throw bad();
@@ -90,7 +91,7 @@ module.exports = wrap(async (req, res) => {
     // Sample listings are illustrations, never real inventory: no payment may ever be taken for one.
     if (/^\d+$/.test(lid) && LISTINGS.some(l => String(l.id) === lid)) throw httpErr(400, SAMPLE);
     if (!UUID.test(lid)) throw httpErr(400, 'invalid listing');
-    const l = (await db.rest('GET', 'listings', { query: `id=eq.${lid}&select=id,owner_uid,status` }))[0];
+    const l = (await db.rest('GET', 'listings', { query: `id=eq.${lid}&select=id,owner_uid,status,title,city,type,price_pi,beds,baths,area,description,photos,lat,lng` }))[0];
     if (!l) throw httpErr(400, 'this listing no longer exists, so it cannot be reserved');
     if (l.status !== 'active') throw httpErr(400, 'this listing is not available for reservation');
     if (l.owner_uid === uid) throw httpErr(400, 'you cannot reserve your own listing');
@@ -105,14 +106,43 @@ module.exports = wrap(async (req, res) => {
     // the payment sheet and no Pi moves. The partial unique index in the database is the backstop for the race.
     const live = await db.rest('GET', 'reservations', { query: `listing_id=eq.${lid}&status=in.(paid,confirmed)&select=id&limit=1` });
     if (live.length) throw httpErr(400, 'this listing is already reserved by someone else');
-    kind = 'reservation'; ref = l.id;
+    kind = 'reservation'; ref = l.id; terms = l;
   } else throw httpErr(400, 'unknown payment type');
 
   // The ledger row is written before approval: if this write fails, the payment is never approved.
   await db.rest('POST', 'payments', { body: { pi_payment_id: paymentId, uid, kind, listing_ref: ref, amount, status: 'approved' }, prefer: 'resolution=ignore-duplicates' });
+
+  /* Issue 1. The hold goes in after the ledger row (a reservation row references a payment) and before Pi is asked,
+     so the refusal reaches the buyer in the payment sheet and no Pi moves. Two buyers racing here are decided by the
+     partial unique index, not by this process: the loser gets no row, and is answered 409.
+     The ledger row written a line above is then marked cancelled with the reason. It records that this payment was
+     never approved at Pi - nothing was taken - and it keeps a refused attempt visible instead of leaving an
+     'approved' row that the aging check would raise an incident about an hour later. */
+  if (kind === 'reservation') {
+    const hold = await takeHold(db, { listingId: ref, buyerUid: uid, paymentId, listing: terms });
+    if (!hold) {
+      await db.rest('PATCH', 'payments', {
+        query: `pi_payment_id=eq.${enc(paymentId)}&status=eq.approved`,
+        body: { status: 'cancelled', note: TAKEN, status_at: new Date().toISOString() }
+      }).catch(e => log.warn('pay', { payment_id: paymentId, what: 'the refused approval was not recorded', error: String(e.message || e).slice(0, 120) }));
+      throw httpErr(409, TAKEN);
+    }
+  }
+
   if (demo) return res.json({ ok: true, demo: true });   // nothing to approve at Pi: there is no Pi payment
-  const r = await piFetch(`/payments/${paymentId}/approve`, { method: 'POST' });
+  let r;
+  try {
+    r = await piFetch(`/payments/${paymentId}/approve`, { method: 'POST' });
+  } catch (e) {
+    // Pi was never reached, so no money can move: the home goes back on the market now instead of at the expiry.
+    if (kind === 'reservation') await releaseHold(db, paymentId, 'Pi could not be reached for the approval');
+    throw e;
+  }
   const out = await r.json().catch(() => ({}));
-  if (!r.ok) console.error('[pi/approve] Pi refused to approve:', r.status, JSON.stringify(out).slice(0, 200));
+  if (!r.ok) {
+    console.error('[pi/approve] Pi refused to approve:', r.status, JSON.stringify(out).slice(0, 200));
+    // A refused approval takes no money, so the hold must not keep the home off the market.
+    if (kind === 'reservation') await releaseHold(db, paymentId, 'Pi refused the approval');
+  }
   res.status(r.status).json(out);
 });

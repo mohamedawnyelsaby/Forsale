@@ -42,6 +42,10 @@ function load(db, base) {
   };
 }
 
+// A reservation, not a hold: since issue 1 an approval writes a hold row, and a hold is a claim on a home, never a
+// reservation. Tests that assert "nothing was reserved" ask this, so they keep saying exactly that.
+const booked = db => db.tables.reservations.filter(r => r.status !== 'held');
+
 const listing = (over = {}) => ({ id: LID, owner_uid: SELLER, status: 'active', title: 'Flat', city: 'Cairo', price_pi: 10, photos: [], ...over });
 const feePayment = over => ({ identifier: 'pay-fee-1', user_uid: BUYER, amount: 1, metadata: { type: 'listing', listingId: LID }, ...over });
 const reservePayment = over => ({ identifier: 'pay-res-1', user_uid: BUYER, amount: 5, metadata: { type: 'reserve', listingId: LID }, from_address: 'G' + 'A'.repeat(55), ...over });
@@ -152,7 +156,7 @@ test('a Pi 5xx on completion leaves the payment payable for the reconciler', asy
 
   assert.ok(c.c >= 500, 'the failure reaches the page');
   assert.equal(db.tables.payments[0].status, 'approved', 'and the ledger stays payable');
-  assert.equal(db.tables.reservations.length, 0);
+  assert.equal(booked(db).length, 0, 'and no reservation was created (the hold taken at approve time is not one)');
   await mock.close();
 });
 
@@ -205,7 +209,7 @@ test('the payer still completes their own payment, and no session is refused out
   await call(api.approve, { paymentId: 'pay-res-1' }, bearer(BUYER));
   const anon = await call(api.complete, { paymentId: 'pay-res-1', txid: TXID }, null);
   assert.equal(anon.c, 401, 'no session, no completion');
-  assert.equal(db.tables.reservations.length, 0);
+  assert.equal(booked(db).length, 0, 'and no reservation was created');
 
   const mine = await call(api.complete, { paymentId: 'pay-res-1', txid: TXID }, bearer(BUYER));
   assert.equal(mine.c, 200);
@@ -240,7 +244,7 @@ test('a payment whose ledger row names a different user than Pi is refused', asy
   const c = await call(api.complete, { paymentId: 'pay-res-1', txid: TXID }, bearer(BUYER));
   assert.equal(c.c, 400);
   assert.match(c.body.error, /does not belong/);
-  assert.equal(db.tables.reservations.length, 0);
+  assert.equal(booked(db).length, 0, 'and no reservation was created');
   await mock.close();
 });
 

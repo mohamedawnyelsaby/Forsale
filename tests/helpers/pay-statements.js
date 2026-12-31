@@ -51,18 +51,71 @@ module.exports = function payStatements(tables) {
       return [{ pi_payment_id: p.pi_payment_id }];
     }
 
+    // Issue 1: the hold api/_hold.js takes before Pi's approve call. Stale holds of this listing are deleted, a
+    // retry by the same payment returns the hold it already has, and the insert is refused when any live row already
+    // claims the home - the partial unique index in db/schema.sql is what decides that in Postgres.
+    if (/insert into reservations \(listing_id, buyer_uid, payment_id, status, hold_expires_at/.test(q)) {
+      const [listingId, buyerUid, paymentId, until, terms] = params;
+      const live = ['held', 'paid', 'confirmed'];
+      tables.reservations = rows('reservations').filter(r => !(String(r.listing_id) === String(listingId)
+        && r.status === 'held' && r.hold_expires_at && String(r.hold_expires_at) < new Date().toISOString()
+        && String(r.payment_id) !== String(paymentId)));
+      const mine = rows('reservations').find(r => String(r.payment_id) === String(paymentId) && r.status === 'held');
+      if (mine) return [{ hold_id: mine.id }];
+      const l = rows('listings').find(x => String(x.id) === String(listingId) && x.status === 'active');
+      const taken = rows('reservations').some(r => String(r.listing_id) === String(listingId) && live.includes(r.status));
+      if (!l || taken) return [{ hold_id: null }];
+      const row = {
+        id: '99999999-9999-4999-8999-' + String(rows('reservations').length + 1).padStart(12, '0'),
+        listing_id: listingId, buyer_uid: buyerUid, payment_id: paymentId, status: 'held',
+        hold_expires_at: until, terms_snapshot: terms ? JSON.parse(terms) : null,
+        created_at: new Date().toISOString()
+      };
+      rows('reservations').push(row);
+      return [{ hold_id: row.id }];
+    }
+
+    // Issue 1: the stale-hold sweep api/_hold.js runs before it takes a claim. Separate from the insert on purpose
+    // (PostgreSQL runs one statement's sub-statements against one snapshot), and modelled separately here too.
+    if (/delete from reservations\s+where listing_id = \$1 and status = 'held' and hold_expires_at < now\(\) and payment_id <> \$2/.test(q)) {
+      const [listingId, paymentId] = params;
+      const now = new Date().toISOString();
+      const gone = rows('reservations').filter(r => String(r.listing_id) === String(listingId) && r.status === 'held'
+        && r.hold_expires_at && String(r.hold_expires_at) < now && String(r.payment_id) !== String(paymentId));
+      tables.reservations = rows('reservations').filter(r => !gone.includes(r));
+      return gone.map(r => ({ id: r.id }));
+    }
+
+    // Issue 1: releasing a hold (cancel at the sheet, or a refused approval). Deleted, not cancelled.
+    if (/delete from reservations where payment_id = \$1 and status = 'held'/.test(q)) {
+      const [paymentId] = params;
+      const gone = rows('reservations').filter(r => String(r.payment_id) === String(paymentId) && r.status === 'held');
+      tables.reservations = rows('reservations').filter(r => !gone.includes(r));
+      return gone.map(r => ({ id: r.id }));
+    }
+
     // reservation: lock the listing, insert the reservation, complete the payment, or none of it
     if (/insert into reservations/.test(q)) {
       const [id, txid, now, listingId, uid, expires] = params;
+      const live = ['held', 'paid', 'confirmed'];
       const l = rows('listings').find(x => String(x.id) === String(listingId) && x.status === 'active');
       const p = pay(id);
+      const hold = rows('reservations').find(r => String(r.payment_id) === String(id) && r.status === 'held');
+      const otherLive = rows('reservations').some(r => String(r.listing_id) === String(listingId) && live.includes(r.status)
+        && String(r.payment_id) !== String(id));
       if (!l || !p || !payable(p.status)) return [];
+      let reservation = null;
+      if (hold) {
+        Object.assign(hold, { status: 'paid', expires_at: expires, hold_expires_at: null, resolved_at: null });
+        reservation = hold;
+      } else if (!otherLive) {
+        reservation = { id: '99999999-9999-4999-8999-' + String(rows('reservations').length + 1).padStart(12, '0'), listing_id: listingId, buyer_uid: uid, payment_id: id, status: 'paid', expires_at: expires };
+        rows('reservations').push(reservation);
+      }
+      if (!reservation) return [];
       l.status = 'reserved'; l.updated_at = now;
-      // a UUID-shaped id, because the routes validate it as one before they look the row up
-      const row = { id: '99999999-9999-4999-8999-' + String(rows('reservations').length + 1).padStart(12, '0'), listing_id: listingId, buyer_uid: uid, payment_id: id, status: 'paid', expires_at: expires };
-      rows('reservations').push(row);
       complete(p, txid, now);
-      return [{ pi_payment_id: p.pi_payment_id, reservation_id: row.id }];
+      return [{ pi_payment_id: p.pi_payment_id, reservation_id: reservation.id }];
     }
 
     // the repair path: the effect landed earlier, finish the row

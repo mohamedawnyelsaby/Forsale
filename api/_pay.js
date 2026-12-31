@@ -118,22 +118,41 @@ async function applyEffects(led, txid, dbi = db) {
     if (await isSuspended(led.uid)) return unapplied(led, 'account suspended');
     await dbi.rest('POST', 'profiles', { body: { pi_uid: led.uid }, prefer: 'resolution=ignore-duplicates' });
     const expires = new Date(Date.now() + RESERVATION_DAYS * 864e5).toISOString();
+    /* Issue 1. The buyer's hold (taken at approve time, api/_hold.js) becomes the reservation here, and the home is
+       marked reserved only for the buyer whose claim actually landed - all in the one statement that completes the
+       payment, so the effect and the completion still land together.
+
+       The order of the CTEs is the point. `claim` turns this buyer's own hold into a paid reservation; `made` inserts
+       a reservation only when there was no hold to claim (a payment approved before holds existed, or a reconciled
+       one), and its `on conflict do nothing` is what refuses a home another buyer holds or has bought - the partial
+       unique index in db/schema.sql is the arbiter for two callers arriving at once. `locked` moves the listing, and
+       it only moves it when one of the first two landed, so a losing completion can never leave a home marked
+       reserved with the reservation of the buyer who lost. The payment update is guarded on `locked`, so a losing
+       completion stays payable and falls through to the refund path below. */
     rows = await dbi.raw(
-      `with locked as (
-         update listings set status = 'reserved', updated_at = $3
-          where id = $4 and status = 'active'
-            and exists (select 1 from payments where pi_payment_id = $1 and status in ${PAYABLE_SQL})
+      `with claim as (
+         update reservations set status = 'paid', expires_at = $6, hold_expires_at = null, resolved_at = null
+          where payment_id = $1 and status = 'held'
+            and exists (select 1 from listings where id = $4 and status = 'active')
           returning id
        ), made as (
          insert into reservations (listing_id, buyer_uid, payment_id, status, expires_at)
-         select $4, $5, $1, 'paid', $6 from locked
+         select $4, $5, $1, 'paid', $6
+          where not exists (select 1 from claim)
+            and exists (select 1 from listings where id = $4 and status = 'active')
+            and exists (select 1 from payments where pi_payment_id = $1 and status in ${PAYABLE_SQL})
          on conflict do nothing
          returning id
+       ), locked as (
+         update listings set status = 'reserved', updated_at = $3
+          where id = $4 and status = 'active'
+            and exists (select 1 from claim union all select 1 from made)
+          returning id
        )
        update payments set status = 'completed', txid = coalesce($2, txid), completed_at = $3, note = null
         where pi_payment_id = $1 and status in ${PAYABLE_SQL}
-          and exists (select 1 from made)
-       returning pi_payment_id, (select id from made) as reservation_id`,
+          and exists (select 1 from locked)
+        returning pi_payment_id, coalesce((select id from claim), (select id from made)) as reservation_id`,
       [led.pi_payment_id, txid || null, now, led.listing_ref, led.uid, expires]
     );
   }
@@ -161,7 +180,10 @@ async function applyEffects(led, txid, dbi = db) {
     // bought the home. Finish the row instead of refunding it.
     let mine = [];
     try {
-      mine = await dbi.rest('GET', 'reservations', { query: `payment_id=eq.${enc(led.pi_payment_id)}&select=id` });
+      // A hold is not evidence that the effect landed: it is the claim the buyer took before paying. Only a row that
+      // moved past 'held' means the reservation exists. Without this, a payment whose home was taken while the sheet
+      // was open would look "applied but unmarked" and never reach the refund it is owed.
+      mine = await dbi.rest('GET', 'reservations', { query: `payment_id=eq.${enc(led.pi_payment_id)}&status=in.(paid,confirmed,cancelled,expired,refunded)&select=id` });
     } catch (e) {
       unread = 'the reservation could not be looked up';
       log.warn('pay', { payment_id: led.pi_payment_id, what: 'reservation lookup failed', error: String(e.message || e).slice(0, 120) });
@@ -180,6 +202,9 @@ async function applyEffects(led, txid, dbi = db) {
     // A failed lookup is not proof the reservation is missing: refusing to refund on an unread is the only safe
     // direction, because the alternative tells a human to send Pi back for a home the buyer actually holds.
     if (unread) return { applied: false, reason: unread + ', so nothing was refunded or relabelled; the reconciler will retry' };
+    // The home went to someone else, so this buyer's claim on it is over: the hold is released before the refund is
+    // recorded, so a stale hold cannot keep the home off the market for the rest of its fifteen minutes.
+    await dbi.raw(`delete from reservations where payment_id = $1 and status = 'held' returning id`, [led.pi_payment_id]).catch(e => log.warn('pay', { payment_id: led.pi_payment_id, what: 'hold not released on the refund path', error: String((e && e.message) || e).slice(0, 120) }));
     return refundDue(db, led, 'the listing was no longer available when this payment landed, so the reservation could not be recorded');
   }
   if (unread) return { applied: false, reason: unread + ', so nothing was refunded or relabelled; the reconciler will retry' };

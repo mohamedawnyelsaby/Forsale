@@ -1,6 +1,7 @@
 const { piFetch, validId, piKey } = require('../_pi');
 const { requireUser } = require('../_auth');
 const { isDemoPayment } = require('../_pay');
+const { releaseHold } = require('../_hold');
 const db = require('../_db');
 const { wrap, httpErr, enc } = require('../_util');
 const log = require('../_log');
@@ -39,6 +40,8 @@ module.exports = wrap(async (req, res) => {
     if (led && db.configured()) {
       await db.rest('PATCH', 'payments', { query: `pi_payment_id=eq.${enc(paymentId)}&status=eq.approved`, body: { status: 'cancelled' } })
         .catch(e => log.warn('pay', { payment_id: paymentId, what: 'demo cancel not recorded', error: String(e.message || e).slice(0, 120) }));
+      // Issue 1: a cancelled payment must not keep its home off the market until the hold expires.
+      await releaseHold(db, paymentId, 'the buyer cancelled a demo payment at the sheet');
     }
     return res.json({ ok: true, demo: true });
   }
@@ -48,6 +51,8 @@ module.exports = wrap(async (req, res) => {
   if (r.ok && db.configured()) {
     await db.rest('PATCH', 'payments', { query: `pi_payment_id=eq.${enc(paymentId)}&status=eq.approved`, body: { status: 'cancelled' } })
       .catch(e => log.warn('pay', { payment_id: paymentId, what: 'cancel not recorded in the ledger', error: String(e.message || e).slice(0, 120) }));
+    // Issue 1: the payment is dead at Pi, so the hold it was taken against goes back to the market now.
+    await releaseHold(db, paymentId, 'the buyer cancelled at the sheet');
   }
   res.status(r.status).json(d);
 });

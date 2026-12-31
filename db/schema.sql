@@ -683,3 +683,38 @@ end $fn$;
 drop trigger if exists payment_refunds_guard on payment_refunds;
 create trigger payment_refunds_guard before insert or update on payment_refunds
   for each row execute function payment_refunds_guard();
+
+/* ---------- Issue 1: a hold between Pi's approve call and the payment completing ----------
+
+   api/pi/approve.js used to look for a live reservation before calling Pi's /approve, and write nothing. The buyer
+   then signs in the Pi Browser, which takes minutes, so two buyers could both be approved for one home inside that
+   window; the second one only learned it when their payment completed into a refund.
+
+   A hold closes it: one row, written before Pi is asked, carrying its own expiry and the terms the buyer is paying
+   against. The partial unique index below is the arbiter, not the code - two concurrent approvals are decided by
+   Postgres, and the loser is refused while the payment sheet is still open, so no Pi moves.
+
+   A hold is deleted when it is released or when it goes stale; it is never 'cancelled' or 'expired' bookkeeping that
+   could be mistaken for a reservation. Only api/_pay.js turns one into a paid reservation, in the statement that
+   marks the payment completed. terms_snapshot is issue 2: what the seller was advertising when the buyer paid.
+
+   Additive and idempotent. The index has to be dropped and recreated because a partial index's predicate cannot be
+   altered in place; every row the old predicate covered is still covered by the new one.
+*/
+alter table reservations add column if not exists hold_expires_at timestamptz;
+alter table reservations add column if not exists terms_snapshot jsonb;
+
+alter table reservations drop constraint if exists reservations_status_check;
+alter table reservations add constraint reservations_status_check
+  check (status in ('held','paid','confirmed','cancelled','expired','refunded'));
+
+-- A held row without an expiry would block a home for ever, so the shape is refused by the database too.
+alter table reservations drop constraint if exists reservations_held_has_expiry;
+alter table reservations add constraint reservations_held_has_expiry
+  check (status <> 'held' or hold_expires_at is not null);
+
+drop index if exists reservations_one_live_per_listing;
+create unique index if not exists reservations_one_live_per_listing
+  on reservations (listing_id) where status in ('held','paid','confirmed');
+
+create index if not exists reservations_held_expiry on reservations (hold_expires_at) where status = 'held';
