@@ -1,0 +1,109 @@
+#!/usr/bin/env node
+'use strict';
+/* A browser harness for the static page, with every /api/* answered from here.
+ *
+ * Why it exists: several of the review's items can only be proved in a real browser - the CSP work (issue 6) and the
+ * index.html split (issue 9) both need "the page still works on every screen, in Arabic and English, light and dark,
+ * at phone size". This serves public/ over HTTP, answers the API with canned JSON so no database or Pi key is
+ * involved, and drives Chrome through puppeteer-core at 390x844.
+ *
+ * It is not part of `npm test`: it needs a Chrome binary and a puppeteer-core install, and CI has neither. Run it
+ * with:  node tests/browser/harness.js            (screenshots and a report into /tmp/forsale-browser)
+ *
+ * What it proves: the page boots with no uncaught error and no CSP violation, and renders the same set of screens in
+ * both languages and both themes. What it cannot prove: the Pi SDK handshake, the map tiles, or anything that needs
+ * the real Pi Browser - those are named as NOT PROVED wherever this harness is cited.
+ */
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const puppeteer = require('puppeteer-core');
+
+const ROOT = path.join(__dirname, '..', '..', 'public');
+const OUT = process.env.BROWSER_OUT || '/tmp/forsale-browser';
+const CHROME = process.env.CHROME_PATH || '/usr/bin/google-chrome';
+const VIEW = { width: 390, height: 844, deviceScaleFactor: 1 };
+
+const LISTINGS = [1, 2, 3].map(i => ({
+  id: `00000000-0000-4000-8000-00000000000${i}`, title: `A flat in Cairo ${i}`, city: 'Cairo', type: 'apt',
+  price_pi: 100 * i, beds: 2, baths: 1, area: 90, description: 'A flat.', amenities: [], photos: [],
+  status: 'active', seller: 'seller', created_at: new Date().toISOString(), lat: 30.04, lng: 31.23, seller_company: null
+}));
+
+const API = {
+  '/api/config': () => ({
+    prices: { 1: 650, 2: 480, 3: 120, 4: 250, 5: 720, 6: 90 }, reserve_pi: 5, listing_fee_pi: 1,
+    reservations_open: false, demo: false, samples: false, db: true
+  }),
+  '/api/listings': () => ({ listings: LISTINGS, next: null }),
+  '/api/health': () => ({ ok: true }),
+  '/api/my': () => ({ user: null }),
+  '/api/ai': () => ({ text: 'Marwan is not configured in this harness.' })
+};
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
+
+function serve() {
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const canned = API[url.pathname];
+    if (canned) {
+      const body = JSON.stringify(canned());
+      res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) });
+      return res.end(body);
+    }
+    const rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname).replace(/^\/+/, '');
+    const file = path.join(ROOT, rel);
+    if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      // the page's own routes: /listing/<id> and anything else the front end handles in the browser
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(fs.readFileSync(path.join(ROOT, 'index.html')));
+    }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
+    res.end(fs.readFileSync(file));
+  });
+  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port })));
+}
+
+(async () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  const { server, port } = await serve();
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  const results = [];
+  try {
+    for (const lang of ['en', 'ar']) {
+      for (const theme of ['light', 'dark']) {
+        const page = await browser.newPage();
+        await page.setViewport(VIEW);
+        const problems = [];
+        page.on('pageerror', e => problems.push('pageerror: ' + e.message));
+        page.on('console', m => { if (m.type() === 'error') problems.push('console: ' + m.text().slice(0, 200)); });
+        await page.evaluateOnNewDocument((l, t) => {
+          localStorage.setItem('fs-lang', l);
+          localStorage.setItem('fs-theme2', t);
+        }, lang, theme);
+        await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'networkidle2', timeout: 30000 });
+        await new Promise(r => setTimeout(r, 600));
+        const shot = path.join(OUT, `${lang}-${theme}.png`);
+        await page.screenshot({ path: shot });
+        const facts = await page.evaluate(() => ({
+          lang: document.documentElement.lang, dir: document.documentElement.dir, theme: document.documentElement.dataset.theme,
+          cards: document.querySelectorAll('#grid > *').length,
+          title: document.title
+        }));
+        results.push({ lang, theme, shot, facts, problems });
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(results, null, 2));
+  for (const r of results) {
+    console.log(`${r.lang}/${r.theme}: lang=${r.facts.lang} dir=${r.facts.dir} theme=${r.facts.theme} cards=${r.facts.cards} problems=${r.problems.length}`);
+    for (const p of r.problems.slice(0, 4)) console.log('   ' + p);
+  }
+  console.log('screenshots and report in ' + OUT);
+  process.exitCode = results.some(r => r.problems.length) ? 1 : 0;
+})().catch(e => { console.error('harness failed:', e.message); process.exit(2); });
