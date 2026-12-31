@@ -31,6 +31,23 @@ test('Marwan receives no sample listing data in production', async t => {
     messages.push(JSON.parse(options.body).messages[0].content);
     return { json: async () => ({ content: [{ text: 'No homes are listed yet.' }] }) };
   });
+  // Issue 8: the AI cost caps fail closed, so this test needs a database that answers the shared counter. It has
+  // nothing to do with sample listings; without it the endpoint answers 429 before it ever builds a prompt.
+  const dbPath = require.resolve('../api/_db.js');
+  const counts = new Map();
+  require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, children: [], paths: [], exports: {
+    configured: () => true,
+    rest: async () => [],
+    raw: async (text, values = []) => {
+      const k = String(values[0]) + '|' + String(values[1]);
+      const n = (counts.get(k) || 0) + 1;
+      counts.set(k, n);
+      return [{ n }];
+    }
+  } };
+  // _limit.js captured the real (unconfigured) db when api/config.js loaded it, so it is dropped too.
+  delete require.cache[require.resolve('../api/_limit')];
+  delete require.cache[require.resolve('../api/ai')];
   const ai = require('../api/ai');
   let answer;
   await ai({ method:'POST', headers:{}, body:{ q:'What homes are available?' } }, { status() { return this; }, json(v) { answer=v; } });

@@ -3,7 +3,8 @@
 // Two layers are tested: the rule itself (_own.canManage, pure) and the routes that enforce it (listings, me,
 // company) against an in-memory fake of the data layer. The point of the route tests is that a browser asking
 // nicely, or a member of a different company, cannot get past it.
-const test = require('node:test'), assert = require('node:assert/strict');
+const test = require('node:test')
+const statusWrite = require('./helpers/status-write.js'), assert = require('node:assert/strict');
 
 process.env.SESSION_SECRET = 'test-secret-for-roles';
 const { canManage, companyOf, ROLES } = require('../api/_own.js');
@@ -67,6 +68,10 @@ function fake(tables) {
   };
   // the public list reads through db.raw (api/_search.js); answer it from the same tables
   const raw = async (sql, values) => {
+    const guarded = statusWrite(tables)(sql, values);
+    if (guarded) return guarded;
+    // Issue 8: the daily listing cap is the shared atomic counter now, and it fails closed.
+    if (/insert into rate_hits/i.test(String(sql))) return [{ n: 1 }];
     calls.push({ method: 'GET', table: 'listings', query: String(sql), values: values || [] });
     if (!/from listings/.test(String(sql))) return [];
     const [statuses, demoUids] = values;

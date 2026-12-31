@@ -133,11 +133,15 @@ test('the tags that were already in the head are untouched', () => {
     '<meta name="twitter:card"',
     '<title>Forsale — The world\'s homes, in Pi</title>',
     'https://sdk.minepi.com/pi-sdk.js',
-    'family=Fraunces'
+    // the fonts moved to our own origin: this line used to be 'family=Fraunces', the Google Fonts URL. The guard is
+    // the same shape - the page still loads the three families through a stylesheet the head names - and the two
+    // assertions after the loop make it stricter than it was, because a Google host creeping back is now a failure.
+    '<link rel="stylesheet" href="/fonts.css">'
   ]) {
     assert.ok(HEAD.includes(tag), `missing from the head: ${tag}`);
   }
   assert.equal((HEAD.match(/property="og:image"/g) || []).length, 1, 'two og:image tags is how a scraper picks the wrong one');
+  assert.doesNotMatch(HEAD, /fonts\.googleapis\.com|fonts\.gstatic\.com/, 'the page sends visitors to Google for a font');
 });
 
 test('the shell advertises the site card, never a listing photo', () => {

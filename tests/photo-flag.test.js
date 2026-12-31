@@ -41,7 +41,16 @@ function fake(photoRows = []) {
     if (method === 'POST') { posts.push({ table, body }); const row = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', ...body }; rows.push(row); return [row]; }
     return [];
   };
-  return { configured: () => true, rest, raw: async () => [], tables, posts, publicUrl: p => STORAGE + String(p || '') };
+  const counts = new Map();
+  return { configured: () => true, rest, raw: async (text, values = []) => {
+    // Issue 8: the shared rate-limit counter. A fake that answers [] here reads as "no count", and the closed limits
+    // then refuse the request - which is how these tests started failing with 429 after the cap became atomic.
+    if (/^delete from rate_hits/i.test(String(text))) return [];
+    const k = String(values[0]) + '|' + String(values[1]);
+    const n = (counts.get(k) || 0) + 1;
+    counts.set(k, n);
+    return [{ n }];
+  }, tables, posts, publicUrl: p => STORAGE + String(p || '') };
 }
 
 function routes(db) {

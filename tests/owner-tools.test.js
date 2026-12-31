@@ -3,7 +3,8 @@
 // These are the scripts a person runs by hand at the moment they matter, so the tests are about the refusals: no
 // --yes, no such profile, a demo account, a placeholder in a live page. A tool that does the wrong thing quietly is
 // worse than one that does nothing.
-const test = require('node:test');
+const test = require('node:test')
+const statusWrite = require('./helpers/status-write.js');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
