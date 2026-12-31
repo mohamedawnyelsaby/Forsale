@@ -13,7 +13,7 @@ const PUBLIC = path.join(__dirname, '..', '..', 'public');
 
 module.exports = function pageHtml() {
   let html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
-  for (const [tag, file] of [['<script src="/boot.js"></script>', 'boot.js'], ['<script src="/i18n.js"></script>', 'i18n.js'], ['<script src="/app.js"></script>', 'app.js']]) {
+  for (const [tag, file] of [['<script src="/boot.js"></script>', 'boot.js'], ['<script src="/samples.js"></script>', 'samples.js'], ['<script src="/i18n.js"></script>', 'i18n.js'], ['<script src="/app.js"></script>', 'app.js']]) {
     const code = fs.readFileSync(path.join(PUBLIC, file), 'utf8');
     if (html.includes(tag)) html = html.replace(tag, () => '<script>\n' + code + '\n</script>');
   }
