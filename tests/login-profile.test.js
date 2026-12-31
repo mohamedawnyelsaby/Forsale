@@ -10,6 +10,7 @@ process.env.SESSION_SECRET = 'test-secret-for-login-profile';
 
 function boot({ profileError, profileReadError } = {}) {
   const calls = [];
+  const counts = new Map();   // issue 8: the shared rate-limit counter this fake has to answer
   const db = {
     configured: () => true,
     rest: async (method, table, opts = {}) => {
@@ -18,7 +19,15 @@ function boot({ profileError, profileReadError } = {}) {
       if (table === 'profiles' && method === 'POST' && profileError) throw profileError;
       return [];
     },
-    raw: async () => []
+    raw: async (text, values = []) => {
+    // Issue 8: the shared rate-limit counter. A fake that answers [] here reads as "no count", and the closed limits
+    // then refuse the request - which is how these tests started failing with 429 after the cap became atomic.
+    if (/^delete from rate_hits/i.test(String(text))) return [];
+    const k = String(values[0]) + '|' + String(values[1]);
+    const n = (counts.get(k) || 0) + 1;
+    counts.set(k, n);
+    return [{ n }];
+  }
   };
   const dbPath = require.resolve('../api/_db.js');
   require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: db, children: [], paths: [] };

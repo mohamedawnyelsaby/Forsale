@@ -58,7 +58,7 @@ test('the live deployment is wired', { skip: process.env.LIVE_URL ? false : 'set
 
 test('the build stamp is how "nothing changed" becomes a number', () => {
   const fs = require('fs'), path = require('path');
-  const repo = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const repo = require('./helpers/page-html.js')();
   const s = buildStamp(repo);
   assert.ok(s.meta, 'the repo page carries a stamp: ' + JSON.stringify(s));
   assert.equal(s.meta, s.body, 'and the body attribute agrees with the meta tag');

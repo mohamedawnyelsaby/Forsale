@@ -31,7 +31,18 @@ function fake() {
     if (method === 'PATCH') return rows;
     return [];
   };
-  return { configured: () => true, rest, raw: async () => [], tables, publicUrl: p => 'https://cdn.test/forsale/' + String(p || '') };
+  // Issue 8: the daily listing cap is the shared atomic counter now, so this fake counts the way Postgres does
+  // (one row per key per bucket) instead of answering a constant - a constant would make the cap unreachable and the
+  // daily-limit test would pass for the wrong reason.
+  const counts = new Map();
+  const raw = async (text, values = []) => {
+    if (/^delete from rate_hits/i.test(String(text))) return [];
+    const k = String(values[0]) + '|' + String(values[1]);
+    const n = (counts.get(k) || 0) + 1;
+    counts.set(k, n);
+    return [{ n }];
+  };
+  return { configured: () => true, rest, raw, tables, publicUrl: p => 'https://cdn.test/forsale/' + String(p || '') };
 }
 
 function routes(db) {

@@ -15,7 +15,7 @@ const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catc
 
 const root = path.join(__dirname, '..');
 const adminJs = fs.readFileSync(path.join(root, 'public/admin.js'), 'utf8');
-const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8')
+const html = require('./helpers/page-html.js')()
   .replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '')
   .replace('</body>', '<script>' + adminJs + '</script></body>');
 const wait = ms => new Promise(r => setTimeout(r, ms));

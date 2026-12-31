@@ -10,7 +10,7 @@ const fs = require('fs'), path = require('path'), { JSDOM: RawJSDOM } = require(
 const doms = [];
 const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
 const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
-const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
+const html = require('./helpers/page-html.js')().replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const BRANDS = new Set(['Forsale', 'F', 'Pi', 'AI', 'Marwan', 'EN', 'AR', 'm', 'OK', 'v2.0', 'FForsale']);  // 'F' is the logo mark and it touches the wordmark, so they match as one run
 
@@ -46,7 +46,7 @@ test('the footer and the account sheet links take the surrounding colour, not th
 });
 
 test('every data-i key in the page exists in both languages', async () => {
-  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const src = require('./helpers/page-html.js')();
   const keys = [...new Set([...src.matchAll(/data-i="([a-zA-Z0-9_]+)"/g)].map(m => m[1]))];
   assert.ok(keys.length > 30, 'expected many data-i keys, found ' + keys.length);
   const en = src.slice(src.indexOf('en:{'), src.indexOf('ar:{'));
@@ -59,7 +59,7 @@ test('every data-i key in the page exists in both languages', async () => {
 
 test('every funnel event the server can store has a label in both languages', async () => {
   const fs = require('node:fs'), path = require('node:path');
-  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const src = require('./helpers/page-html.js')();
   const events = fs.readFileSync(path.join(__dirname, '../api/_events.js'), 'utf8');
   const names = (events.match(/const NAMES = \[([^\]]+)\]/) || [])[1];
   assert.ok(names, 'the allowlist is readable');
@@ -86,7 +86,7 @@ test('the budget options say "up to" in words, because a mirrored comparator inv
 });
 
 test('the saved-search toast has its own key, so it does not show the section header', async () => {
-  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const src = require('./helpers/page-html.js')();
   const en = src.slice(src.indexOf('en:{'), src.indexOf('ar:{'));
   const ar = src.slice(src.indexOf('ar:{'), src.indexOf('ar:{') + 40000);
   for (const dict of [en, ar]) {
@@ -97,14 +97,14 @@ test('the saved-search toast has its own key, so it does not show the section he
 });
 
 test('the Pi memo follows the page language, because the payer reads it in their own wallet', async () => {
-  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const src = require('./helpers/page-html.js')();
   assert.match(src, /const payMemo=\(kind,extra\)=>lang==='ar'/, 'the memo must be language-aware');
   assert.equal(src.includes("pay(CFG.fee,'Listing fee'"), false, 'no fee payment may send an English memo regardless of language');
   assert.match(src, /pay\(CFG\.reserve,payMemo\('reserve',x\.t\[lang\]\|\|x\.t\.en\)/, 'the reservation memo carries the title in the page language');
 });
 
 test('the Arabic calls connecting a wallet connecting, not calling', async () => {
-  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const src = require('./helpers/page-html.js')();
   const ar = src.slice(src.indexOf('ar:{'), src.indexOf('ar:{') + 40000);
   assert.equal(/login:'اتصل/.test(ar), false, 'the primary button must not say "get in touch"');
   assert.match(ar, /login:'اربط/);
@@ -112,7 +112,7 @@ test('the Arabic calls connecting a wallet connecting, not calling', async () =>
 });
 
 test('every hardcoded aria-label is translated, and the deletion text names the marker the server really writes', async () => {
-  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const src = require('./helpers/page-html.js')();
   const literals = [...new Set([...src.matchAll(/aria-label="([^"$]+)"/g)].map(m => m[1]))];
   for (const l of literals) {
     const near = src.slice(src.indexOf('aria-label="' + l + '"'), src.indexOf('aria-label="' + l + '"') + 120);

@@ -35,8 +35,15 @@ function sweep(bucket) {
 }
 
 // true when the request is allowed, false when the limit is used up
-async function limit(key, max, windowSeconds) {
-  if (!db.configured()) return memHit(key, max, windowSeconds);
+//
+// Issue 8. The memory fallback below is per-instance, so on a serverless platform it is not a limit at all: each
+// instance keeps its own count and a caller who lands on a fresh one starts again. That is tolerable for a
+// convenience limit (a CSP report, a health beacon) and not tolerable where the limit is what stops a stranger
+// spending money, guessing a login, or filling a table. Those callers pass failClosed: a database that cannot answer
+// means "no", not "yes, then", and the refusal is a 429 the caller can see rather than a silent widening.
+async function limit(key, max, windowSeconds, opts = {}) {
+  const closed = opts && opts.failClosed === true;
+  if (!db.configured()) return closed ? false : memHit(key, max, windowSeconds);
   const bucket = bucketOf(windowSeconds);
   try {
     const rows = await db.raw(
@@ -46,11 +53,14 @@ async function limit(key, max, windowSeconds) {
       [String(key).slice(0, 200), bucket]
     );
     const n = Number(rows && rows[0] && rows[0].n);
-    if (!Number.isFinite(n)) return memHit(key, max, windowSeconds);
+    if (!Number.isFinite(n)) return closed ? false : memHit(key, max, windowSeconds);
     if (n === 1) sweep(bucket);
     return n <= max;
   } catch (e) {
-    return memHit(key, max, windowSeconds);
+    // A table that is not there yet is the migration not having run; anything else is the database refusing. Either
+    // way a closed limit answers no, and an open one keeps the old behaviour rather than turning into an outage.
+    log.warn('limit', { what: closed ? 'closed limit refused a request' : 'limit fell back to memory', error: String((e && e.message) || e).slice(0, 120) });
+    return closed ? false : memHit(key, max, windowSeconds);
   }
 }
 

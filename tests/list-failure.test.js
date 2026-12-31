@@ -2,7 +2,7 @@
 // but only the successful empty response offers the seller path.
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path'), { JSDOM } = require('jsdom');
-const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
+const html = require('./helpers/page-html.js')().replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 function boot(listingsResponse) {

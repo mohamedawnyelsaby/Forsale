@@ -5,6 +5,7 @@ const { wrap, httpErr, enc, UUID } = require('./_util');
 const { canManage, companyOf, isMember, NOT_DEMO, DEMO_UIDS } = require('./_own');
 const F = require('./_fields');
 const { publicPoint } = require('./_geo');
+const { limit } = require('./_limit');
 
 const TYPES = ['apt', 'villa', 'com', 'land'];
 const AMENITIES = ['elev', 'sec', 'park', 'view', 'smart', 'pool', 'sea', 'garden', 'balc', 'ac', 'road', 'util'];
@@ -134,6 +135,45 @@ async function sellerTrust(db, row) {
 
 const TRANSITIONS = { hidden: ['active', 'hidden'], active: ['hidden', 'active'], sold: ['active', 'hidden'], deleted: ['pending_payment', 'active', 'hidden', 'sold', 'flagged'] };
 
+/* Issue 2. A home that someone is paying for is no longer only the seller's to change.
+
+   PATCH accepted every field whatever the listing's state, so a seller could raise the price, rewrite the
+   description, move the pin or swap the photos after the buyer had paid, and the buyer's terms were whatever the
+   listing said when they next looked. The five groups below are the terms the money is for; they are frozen from
+   the moment a claim exists (held, paid or confirmed) and while the home is reserved or sold.
+
+   The other fields are not frozen: a title, a bed count or an amenity is not what the reservation was bought
+   against, and blocking them would make an ordinary correction impossible during the seven days a home is held.
+   Every one of them is still in terms_snapshot on the reservation (api/_hold.js), so any later change is a diff a
+   human can read rather than a dispute about what the page used to say. */
+const TERMS_LOCKED = { price_pi: 'price', description: 'description', city: 'location', lat: 'location', lng: 'location', area: 'size', photos: 'photos' };
+const CLAIMED = ['held', 'paid', 'confirmed'];
+
+/* Issue 3. A status change used to be a read followed by a write with nothing holding the two together: the status was
+   read at the top of this branch, then written at the bottom, and anything that happened in between was overwritten.
+   A reservation landing in that gap was the expensive case - the home was marked hidden or deleted while a buyer's
+   payment was in flight, and the reservation then pointed at a home that was no longer for sale.
+
+   One statement closes it. The row moves only if its status is still the one that was read AND no live claim exists,
+   because a held home keeps its 'active' status on purpose (the hold is the claim, not the status), so a status guard
+   alone would let a hide through while someone is paying. No row back means the world moved: 409, and the seller is
+   told to reload rather than being told their change was saved. */
+const COLUMN = /^[a-z_]+$/;
+async function statusWrite(db, id, expected, patch) {
+  const keys = Object.keys(patch).filter(k => COLUMN.test(k));
+  if (!keys.length) return null;
+  const sets = keys.map((k, i) => `"${k}" = $${i + 3}`).join(', ');
+  const rows = await db.raw(
+    `update listings set ${sets}
+      where id = $1 and status = $2
+        and not exists (select 1 from reservations where listing_id = $1 and status in ('held','paid','confirmed'))
+      returning id`,
+    [id, expected, ...keys.map(k => patch[k])]
+  );
+  return rows && rows[0] ? rows[0] : null;
+}
+const CONFLICT = 'this listing changed while you were editing it - it is no longer in the state you saw, or someone is buying it - so nothing was saved: reload and try again';
+
 module.exports = wrap(async (req, res) => {
   if (!db.configured()) return res.status(503).json({ error: 'database not configured', configured: false });
   const id = req.query && req.query.id;
@@ -186,6 +226,15 @@ module.exports = wrap(async (req, res) => {
 
   if (req.method === 'POST') {
     const o = clean(req.body || {}, user.uid, false);
+    /* Issue 8. The daily cap used to be a count followed by an insert, so twenty-one requests arriving together all
+       read the same count and all inserted. It is now the shared atomic counter (api/_limit.js, one row per key per
+       window bumped by an upsert), and it fails closed: a database that cannot answer refuses the listing rather than
+       letting an unlimited number through. The counter is taken after clean() has validated the body, so a rejected
+       body costs nothing, and it is taken before the insert, so a failed insert costs one of the day's twenty - the
+       safe direction for a cap. */
+    if (!(await limit('listing-day:' + user.uid, 20, 86400, { failClosed: true }))) throw httpErr(429, 'daily listing limit reached');
+    // The count stays as a backstop for a counter that was reset (a fresh rate_hits table, or listings posted before
+    // this change). The counter is what holds under concurrency; the count is what holds after a reset.
     const since = new Date(Date.now() - 864e5).toISOString();
     const recent = await db.rest('GET', 'listings', { query: `owner_uid=eq.${enc(user.uid)}&created_at=gte.${enc(since)}&select=id` });
     if (recent.length >= 20) throw httpErr(429, 'daily listing limit reached');
@@ -221,10 +270,29 @@ module.exports = wrap(async (req, res) => {
       const confirmed = await db.rest('GET', 'reservations', { query: `listing_id=eq.${id}&status=eq.confirmed&select=id&limit=1` });
       if (confirmed && confirmed.length) throw httpErr(409, 'this home has a confirmed reservation: release it before re-listing');
     }
+    // Issue 2: the terms of a home someone is paying for are frozen. One read decides it, and only when a protected
+    // field is actually in the request, so an ordinary edit of a claimed listing costs nothing extra.
+    if (req.method === 'PATCH') {
+      const touched = [...new Set(Object.keys(TERMS_LOCKED).filter(k => o[k] !== undefined).map(k => TERMS_LOCKED[k]))];
+      if (touched.length) {
+        const claim = ['reserved', 'sold'].includes(String(cur.status))
+          || (await db.rest('GET', 'reservations', { query: `listing_id=eq.${id}&status=in.(${CLAIMED.join(',')})&select=id&limit=1` })).length > 0;
+        if (claim) throw httpErr(409, `this home is being bought, so its ${touched.join(', ')} cannot change until that reservation ends`);
+      }
+    }
     if (!Object.keys(o).length) throw httpErr(400, 'nothing to update');
     if (o.photos && o.photos.length && await photoFlag(o.photos, user.uid)) o.needs_review = true;
     o.updated_at = new Date().toISOString();
-    const row = (await db.rest('PATCH', 'listings', { query: `id=eq.${id}`, body: o, prefer: 'return=representation' }))[0];
+    // Issue 3: a status change is conditional on the status that was read and on there being no live claim. A field
+    // edit is conditional on the status alone: the terms are already frozen by the check above, and a plain edit of a
+    // claimed listing is allowed on purpose.
+    let row;
+    if (o.status !== undefined) {
+      row = await statusWrite(db, id, String(cur.status), o);
+    } else {
+      row = (await db.rest('PATCH', 'listings', { query: `id=eq.${id}&status=eq.${enc(cur.status)}`, body: o, prefer: 'return=representation' }))[0];
+    }
+    if (!row) throw httpErr(409, CONFLICT);
     const shaped = await F.rows(db, `id=eq.${id}`).then(r => r[0]).catch(() => null);
     return res.json(pub(shaped || row, true));
   }

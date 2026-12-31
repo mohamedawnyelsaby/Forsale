@@ -19,7 +19,10 @@ function fakeDb(tables = {}) {
     }
     return [];
   };
-  return { configured: () => true, rest, calls, tables };
+  // Issue 8: the login rate limit is the shared atomic counter and it fails closed, so this fake answers it with a
+  // count of 1 - a fake that throws here turns every login test into a 429, which is what CI caught.
+  const raw = async () => [{ n: 1 }];
+  return { configured: () => true, rest, raw, calls, tables };
 }
 
 function load(db) {

@@ -132,7 +132,7 @@ test('a non-admin gets nothing from the funnel', async () => {
 
 test('the page batches events, keeps the send alive, and can only send allowlisted names', () => {
   const fs = require('node:fs'), path = require('node:path');
-  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const html = require('./helpers/page-html.js')();
   assert.match(html, /action:'event'/);
   assert.match(html, /keepalive:true/);
   assert.match(html, /addEventListener\('pagehide',flushEvents\)/);

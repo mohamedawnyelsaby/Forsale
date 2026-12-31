@@ -21,6 +21,29 @@ Two different situations, and the difference matters:
 - **`unapplied`** means Pi took the payment and the effect did not land, but it may still land: the daily job retries these. Look at `note` (it says why) and at the age. Younger than a day: wait for the next daily run and look again. Older than a day, or the note names a permanent cause (a listing deleted, a seller gone): treat it as `refund_due`.
 - **`refund_due`** means a human owes this person Pi. The console can send it back from the app's own testnet wallet, once per payment (section 2a), or a person can send it by hand from the wallet app (section 2). Either way the record is what proves it.
 
+### The refund deadline (issue 4)
+
+**A `refund_due` row is paid within 7 days of the moment it became due, and the app measures that for us.** Nothing here
+is automatic: the owner sends every refund by hand or from the console. What the app does is make a missed deadline
+visible instead of quiet:
+
+| age of a `refund_due` row | what the app does | what a person does |
+|---|---|---|
+| 0 - 24 hours | counted in the console's Money tab, oldest first, and in the alert summary (`oldest_minutes`) | look at the note; if it is a permanent cause, refund now |
+| 24 hours - 7 days | the same, with the age in front of the owner every time the console opens | refund it; there is no queue to wait behind |
+| 7 days or more | **`refund_due_older_than_7d` invariant fails**, which raises the money incident and shows in the beacon | treat it as overdue: refund the same day, and say why it took a week |
+
+The 7-day line is the same number as `RESERVATION_DAYS` by design: a buyer waits seven days for a seller's answer, and
+the owner should not then keep that buyer's Pi for another week.
+
+The buyer's own page shows the state without being asked: `refund_pending` while the money is owed, and
+`refund_sent_at` with the date once it has gone back (`api/_my_reservations.js`). A buyer never has to write in to ask
+whether a refund exists.
+
+**What is deliberately not here:** an automatic refund. `api/_a2u.js` can send one from the app's own testnet wallet,
+and the console offers it per payment, but nothing sends a refund on its own. Enabling that is the owner's decision and
+it is not made in this file.
+
 ### The refund, step by step
 
 1. **Find the row.** Console → **Money** tab (or `GET /api/my?what=admin-payments`). The list is oldest first, so the

@@ -13,7 +13,7 @@ const doms = [];
 const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
 const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'public/index.html'), 'utf8')
+const html = require('./helpers/page-html.js')()
   .replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
 const LIMIT = 1.4 * 1024 * 1024;
 

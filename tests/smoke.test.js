@@ -9,7 +9,7 @@ const doms = [];
 const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
 const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
 const root = path.join(__dirname, '..');
-const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
+const html = require('./helpers/page-html.js')().replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
 const fresh = m => { const p = path.join(root, m); delete require.cache[require.resolve(p)]; return require(p); };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const res = () => { const r = { c: 200, body: null, status(c) { this.c = c; return this; }, json(j) { this.body = j; }, setHeader() {} }; return r; };
@@ -80,6 +80,15 @@ test('AI fails over to the next provider and never leaks listing ids', async () 
     if (u.endsWith('/models')) return { json: async () => ({ data: [{ id: 'openai/gpt-oss-20b' }] }) };
     prompt = JSON.parse(o.body).messages[1].content; return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'from groq' } }] }) };
   };
+  // Issue 8: the AI cost caps fail closed, so the endpoint needs a database that answers the shared counter.
+  const dbPath = require.resolve('../api/_db.js');
+  const counts = new Map();
+  require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, children: [], paths: [], exports: {
+    configured: () => true,
+    rest: async () => [],
+    raw: async (text, values = []) => { const k = String(values[0]) + '|' + String(values[1]); const n = (counts.get(k) || 0) + 1; counts.set(k, n); return [{ n }]; }
+  } };
+  delete require.cache[require.resolve(path.join(root, 'api/_limit.js'))];
   const ai = fresh('api/ai.js'), r = res();
   await ai({ method: 'POST', headers: { 'x-forwarded-for': 't1' }, body: { q: 'hi', listingId: 2, history: [{ r: 'user', t: 'before' }] } }, r);
   assert.equal(r.body.via, 'groq'); assert.ok(!/"id"\s*:/.test(prompt)); assert.match(prompt, /Conversation so far:\nUser: before/);

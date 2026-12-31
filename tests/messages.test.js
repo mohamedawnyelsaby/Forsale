@@ -57,7 +57,17 @@ function fake(seed = {}) {
     if (method === 'PATCH') { const out = rows.filter(r => match(r, filters)); out.forEach(r => Object.assign(r, body)); return rep ? out : undefined; }
     return undefined;
   };
-  return { configured: () => true, rest, calls, tables, raw: async () => [] };
+  // Issue 8: the message rate limit is the shared atomic counter, and it fails closed. This fake counts, so a test
+  // that sends a handful of messages stays under its hourly cap.
+  const counts = new Map();
+  const raw = async (text, values = []) => {
+    if (/^delete from rate_hits/i.test(String(text))) return [];
+    const k = String(values[0]) + '|' + String(values[1]);
+    const n = (counts.get(k) || 0) + 1;
+    counts.set(k, n);
+    return [{ n }];
+  };
+  return { configured: () => true, rest, raw, calls, tables };
 }
 
 function routes(db) {

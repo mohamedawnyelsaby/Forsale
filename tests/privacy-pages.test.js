@@ -15,7 +15,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-const html = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
+// Issue 6 stage 1 moved the page's script, and its dictionaries, to public/app.js: the page is read with the script
+// inlined so these checks see the same strings the browser does.
+const html = require('./helpers/page-html.js')();
 const privacy = fs.readFileSync(path.join(root, 'public', 'privacy.html'), 'utf8');
 const terms = fs.readFileSync(path.join(root, 'public', 'terms.html'), 'utf8');
 

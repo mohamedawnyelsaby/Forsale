@@ -3,7 +3,8 @@
 // Two layers are tested: the rule itself (_own.canManage, pure) and the routes that enforce it (listings, me,
 // company) against an in-memory fake of the data layer. The point of the route tests is that a browser asking
 // nicely, or a member of a different company, cannot get past it.
-const test = require('node:test'), assert = require('node:assert/strict');
+const test = require('node:test')
+const statusWrite = require('./helpers/status-write.js'), assert = require('node:assert/strict');
 
 process.env.SESSION_SECRET = 'test-secret-for-roles';
 const { canManage, companyOf, ROLES } = require('../api/_own.js');
@@ -67,6 +68,10 @@ function fake(tables) {
   };
   // the public list reads through db.raw (api/_search.js); answer it from the same tables
   const raw = async (sql, values) => {
+    const guarded = statusWrite(tables)(sql, values);
+    if (guarded) return guarded;
+    // Issue 8: the daily listing cap is the shared atomic counter now, and it fails closed.
+    if (/insert into rate_hits/i.test(String(sql))) return [{ n: 1 }];
     calls.push({ method: 'GET', table: 'listings', query: String(sql), values: values || [] });
     if (!/from listings/.test(String(sql))) return [];
     const [statuses, demoUids] = values;
@@ -279,7 +284,7 @@ const doms = [];
 const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
 const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
+const html = require('./helpers/page-html.js')().replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
 const ROW = { id: '44444444-4444-4444-8444-444444444444', title: 'Nile Flat', city: 'Cairo, Egypt', type: 'apt', price_pi: 120, beds: 2, baths: 1, area: 90,
   description: '', amenities: [], photos: [], status: 'active', seller: 'sally' };
 

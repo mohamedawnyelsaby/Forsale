@@ -203,7 +203,7 @@ test('a box that is not four numbers inside the world is dropped, not applied as
 // guard that the wiring stays in place, because a silent removal would look like nothing at all.
 test('the tile layer reports a failure, and the picker says so instead of showing a blank box', () => {
   const fs = require('node:fs'), path = require('node:path');
-  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const src = require('./helpers/page-html.js')();
   assert.match(src, /function tiles\(map,onFail\)/, 'tiles() must accept a failure callback');
   assert.match(src, /lyr\.on\('tileerror'/, 'the tile layer must listen for tileerror');
   assert.match(src, /tiles\(pmap,\(\)=>\{[^}]*geoFail/, 'the picker must pass a callback that shows geoFail');
@@ -213,7 +213,7 @@ test('the tile layer reports a failure, and the picker says so instead of showin
 // agent's [hidden] rule and made the "remove the pin" button visible before a pin existed. This is the guard.
 test('a hidden .ncb stays hidden on touch widths', () => {
   const fs = require('node:fs'), path = require('node:path');
-  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const src = require('./helpers/page-html.js')();
   assert.match(src, /@media \(pointer:coarse\),\(max-width:600px\)\{\.ncb\{[^}]*display:inline-flex[^}]*\}/);
   assert.match(src, /\.ncb\[hidden\]\{display:none\}/, 'the display rule must not resurrect a hidden button');
   assert.match(src, /id="sGeoClear"[^>]*hidden/, 'the pin-clearing button starts hidden');
@@ -224,7 +224,7 @@ test('a hidden .ncb stays hidden on touch widths', () => {
 // not load, in both languages, and the box is never silently removed.
 test('a detail map that cannot load says so instead of leaving an empty box', () => {
   const fs = require('node:fs'), path = require('node:path');
-  const src = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const src = require('./helpers/page-html.js')();
   assert.match(src, /const say=\(\)=>\{[^}]*T\('mapFail'\)/, 'drawDetailMap must have a failure notice');
   assert.match(src, /tiles\(m,say\)/, 'the detail map must report a tile failure to that notice');
   assert.equal(/catch\(e\)\{box\.remove\(\);return\}/.test(src), false, 'the box must not be silently removed');

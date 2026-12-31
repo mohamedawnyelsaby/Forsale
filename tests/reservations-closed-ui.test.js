@@ -7,7 +7,7 @@ const doms = [];
 const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
 
 const root = path.join(__dirname, '..');
-const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
+const html = require('./helpers/page-html.js')().replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 function page({ open = false, reservations = [] } = {}) {
@@ -70,7 +70,9 @@ test('reservations open: the buy button and the fee are there, as before', async
   await wait(120);
   openListing(w);
 
-  const buy = w.document.querySelector('#pg [onclick*="buy("]');
+  // Issue 6 stage 1: the buy button's inline onclick became data-buy (a script-src without 'unsafe-inline' blocks the
+  // attribute). The rest of this test - the wording, the fee, and that no message button is invented - is unchanged.
+  const buy = w.document.querySelector('#pg [data-buy]');
   assert.ok(buy, 'the buy button is rendered');
   assert.match(buy.textContent, /Reserve with Pi/, 'with the same wording');
   assert.match(w.document.querySelector('#pg .buybox').textContent, /Reservation fee/, 'and the fee is shown');

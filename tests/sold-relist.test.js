@@ -4,7 +4,8 @@
 // on the market while a confirmed reservation stands on it. It is not a defect: api/listings.js refuses that PATCH
 // with 409 before any write (the guard added with the money/reservations audit), and this test drives the real
 // handler to show the guard is behaviour, not a comment.
-const test = require('node:test');
+const test = require('node:test')
+const statusWrite = require('./helpers/status-write.js');
 const assert = require('node:assert/strict');
 
 process.env.SESSION_SECRET = 'test-secret-for-sold-relist';
@@ -51,7 +52,18 @@ function fake({ reservationStatus = 'confirmed' } = {}) {
     if (method === 'POST') { rows.push({ ...body }); return rep ? [body] : undefined; }
     return undefined;
   };
-  return { configured: () => true, rest, raw: async () => [], calls, tables };
+  const counts = new Map();
+  return { configured: () => true, rest, raw: async (text, values = []) => {
+    const guarded = statusWrite(tables)(text, values);
+    if (guarded) return guarded;
+    // Issue 8: the shared rate-limit counter. A fake that answers [] here reads as "no count", and the closed limits
+    // then refuse the request - which is how these tests started failing with 429 after the cap became atomic.
+    if (/^delete from rate_hits/i.test(String(text))) return [];
+    const k = String(values[0]) + '|' + String(values[1]);
+    const n = (counts.get(k) || 0) + 1;
+    counts.set(k, n);
+    return [{ n }];
+  }, calls, tables };
 }
 
 function load(db) {
