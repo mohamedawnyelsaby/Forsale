@@ -134,6 +134,20 @@ async function sellerTrust(db, row) {
 
 const TRANSITIONS = { hidden: ['active', 'hidden'], active: ['hidden', 'active'], sold: ['active', 'hidden'], deleted: ['pending_payment', 'active', 'hidden', 'sold', 'flagged'] };
 
+/* Issue 2. A home that someone is paying for is no longer only the seller's to change.
+
+   PATCH accepted every field whatever the listing's state, so a seller could raise the price, rewrite the
+   description, move the pin or swap the photos after the buyer had paid, and the buyer's terms were whatever the
+   listing said when they next looked. The five groups below are the terms the money is for; they are frozen from
+   the moment a claim exists (held, paid or confirmed) and while the home is reserved or sold.
+
+   The other fields are not frozen: a title, a bed count or an amenity is not what the reservation was bought
+   against, and blocking them would make an ordinary correction impossible during the seven days a home is held.
+   Every one of them is still in terms_snapshot on the reservation (api/_hold.js), so any later change is a diff a
+   human can read rather than a dispute about what the page used to say. */
+const TERMS_LOCKED = { price_pi: 'price', description: 'description', city: 'location', lat: 'location', lng: 'location', area: 'size', photos: 'photos' };
+const CLAIMED = ['held', 'paid', 'confirmed'];
+
 module.exports = wrap(async (req, res) => {
   if (!db.configured()) return res.status(503).json({ error: 'database not configured', configured: false });
   const id = req.query && req.query.id;
@@ -220,6 +234,16 @@ module.exports = wrap(async (req, res) => {
     if (o.status === 'active') {
       const confirmed = await db.rest('GET', 'reservations', { query: `listing_id=eq.${id}&status=eq.confirmed&select=id&limit=1` });
       if (confirmed && confirmed.length) throw httpErr(409, 'this home has a confirmed reservation: release it before re-listing');
+    }
+    // Issue 2: the terms of a home someone is paying for are frozen. One read decides it, and only when a protected
+    // field is actually in the request, so an ordinary edit of a claimed listing costs nothing extra.
+    if (req.method === 'PATCH') {
+      const touched = [...new Set(Object.keys(TERMS_LOCKED).filter(k => o[k] !== undefined).map(k => TERMS_LOCKED[k]))];
+      if (touched.length) {
+        const claim = ['reserved', 'sold'].includes(String(cur.status))
+          || (await db.rest('GET', 'reservations', { query: `listing_id=eq.${id}&status=in.(${CLAIMED.join(',')})&select=id&limit=1` })).length > 0;
+        if (claim) throw httpErr(409, `this home is being bought, so its ${touched.join(', ')} cannot change until that reservation ends`);
+      }
     }
     if (!Object.keys(o).length) throw httpErr(400, 'nothing to update');
     if (o.photos && o.photos.length && await photoFlag(o.photos, user.uid)) o.needs_review = true;
