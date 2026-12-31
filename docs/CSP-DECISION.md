@@ -23,7 +23,7 @@ Content-Security-Policy: connect-src 'self' https://socialchain.app; img-src 'se
 ```
 
 ```
-Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'unsafe-inline' https://sdk.minepi.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.neon.tech https://br-dry-rice-bhsprww1.storage.c-10.eu-central-1.aws.neon.tech https://tile.openstreetmap.org; connect-src 'self' https://socialchain.app https://api.minepi.com; frame-ancestors 'self' https://socialchain.app https://*.minepi.com; base-uri 'self'; form-action 'self'; object-src 'none'; report-uri /api/config?csp=1; report-to default
+Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' https://sdk.minepi.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://*.neon.tech https://br-dry-rice-bhsprww1.storage.c-10.eu-central-1.aws.neon.tech https://tile.openstreetmap.org; connect-src 'self' https://socialchain.app https://api.minepi.com; frame-ancestors 'self' https://socialchain.app https://*.minepi.com; base-uri 'self'; form-action 'self'; object-src 'none'; report-uri /api/config?csp=1; report-to default
 ```
 
 `Reporting-Endpoints: default="/api/config?csp=1"` points at the collector, and `tests/csp-report.test.js` holds the
@@ -80,6 +80,52 @@ The four conditions in README's "When it may be enforced", which is where they a
 
 All of that over about a week of real sessions in Pi Browser, not a single desktop browser. Then, and not before:
 rename the report-only header, and take the older connect-src-only header out of the way in the same change.
+
+## Stage 1, done: the page no longer needs 'unsafe-inline' for scripts (31 December 2026)
+
+What changed, in the order it landed:
+
+1. The three font families are served from `/fonts` (`public/fonts.css`, 13 woff2 files). The page's external requests
+   went from `fonts.googleapis.com`, `fonts.gstatic.com` and `sdk.minepi.com` to `sdk.minepi.com` only.
+2. The two inline `<script>` blocks became `public/boot.js` (the language/theme bootstrap) and `public/app.js` (the
+   page). index.html went from 248 KB to 107 KB with the same four script tags in the same order.
+3. The inline event handlers went: seven `onclick` in the markup and seven in the page's own templates are now one
+   delegated click listener, and the four inline `onerror` attributes are one capture-phase `error` listener.
+
+So `script-src` no longer carries `'unsafe-inline'` **in the report-only policy above** - the policy now describes the
+page as it is. `style-src` still carries it: the page has 56 style attributes and this stage is about scripts. That is
+the next piece of work, and it is not claimed here.
+
+How it is proved, and what that proof is worth:
+
+- `tests/browser/harness.js` serves that exact policy on every response and records every `securitypolicyviolation`.
+  Six flows (search, open a listing, the sell path, the language toggle, the theme toggle, the Arabic page) and four
+  screens (English/Arabic x light/dark) report **zero violations and zero console errors**. Before the handler step the
+  same harness reported `script-src-attr inline` on the listing page, which is how the buy button was found.
+- Screenshots were compared pixel by pixel before and after the script move: 0 differing pixels of 329,160 per screen
+  in the stable runs. The one region that varies between runs of the *unchanged* page is the microphone emoji in the
+  search card, drawn by a different fallback font between loads.
+- CI on the branch: `npm test` and `real-postgres` green at `2f0e495` (run 52881195909) and `606361e` (run 52882715997).
+
+**Not proved here, and not to be inferred from the above:** Pi Browser, the map tiles, and the Pi SDK handshake. The
+harness serves the page and a stand-in API; it cannot embed the app in Pi Browser or load the real tiles. A week of
+real report-only sessions in Pi Browser is still the evidence the conditions below ask for, and the owner's phone check
+is still the gate before enforcement.
+
+## Stage 2, not landed: enforcement behind a flag
+
+Two ways to make enforcement switchable, and they are not equal:
+
+1. **Rename the header** (`Content-Security-Policy-Report-Only` -> `Content-Security-Policy`, replacing the narrow
+   enforcing one). Simple, no new moving parts, but turning it off again is a deployment. That does not meet "a flag
+   that can be turned off without deploying new code".
+2. **A Vercel middleware** that sets the header from an environment variable, defaulting to report-only. Meets the flag
+   requirement exactly - one variable flips it - but it is a new edge function in the project. The brief for this work
+   says "add no new function", and the project is on a 12-function Hobby plan. Middleware does not consume that budget
+   the way `api/` functions do, but it is still a new deployable and it sits in front of every request.
+
+**Decision needed from the owner:** whether a middleware may be added for this. Until he answers, stage 2 stays
+written down and unbuilt, and the policy stays report-only.
 
 ## Review date
 
