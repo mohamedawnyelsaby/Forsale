@@ -43,9 +43,26 @@ const API = {
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
 
+// Issue 6 stage 1: the policy the page must live under when 'unsafe-inline' is gone from script-src. It is served on
+// every response here, so a violation is recorded by the browser instead of being argued about. style-src keeps
+// 'unsafe-inline' on purpose: the finding is about scripts, and the page still carries style attributes.
+const STRICT_CSP = [
+  "default-src 'self'",
+  "script-src 'self' https://sdk.minepi.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self'",
+  "img-src 'self' data: blob: https://tile.openstreetmap.org",
+  "connect-src 'self' https://api.minepi.com",
+  "frame-ancestors 'self' https://socialchain.app https://*.minepi.com",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'"
+].join('; ');
+
 function serve() {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
+    res.setHeader('Content-Security-Policy', STRICT_CSP);
     const canned = API[url.pathname];
     if (canned) {
       const body = JSON.stringify(canned());
@@ -77,6 +94,12 @@ function serve() {
         await page.setViewport(VIEW);
         const problems = [];
         page.on('pageerror', e => problems.push('pageerror: ' + e.message));
+        await page.evaluateOnNewDocument(() => {
+          window.__csp = [];
+          document.addEventListener('securitypolicyviolation', e => window.__csp.push(
+            (e.violatedDirective || '') + ' ' + (e.blockedURI || '') + ' ' + String(e.sample || '').slice(0, 80)
+          ));
+        });
         page.on('console', m => { if (m.type() === 'error') problems.push('console: ' + m.text().slice(0, 200)); });
         await page.evaluateOnNewDocument((l, t) => {
           localStorage.setItem('fs-lang', l);
@@ -103,6 +126,8 @@ function serve() {
           second = await page.screenshot();
         }
         fs.writeFileSync(shot, second);
+        const violations = await page.evaluate(() => window.__csp || []);
+        for (const v of violations) problems.push('csp: ' + v);
         const facts = await page.evaluate(() => ({
           lang: document.documentElement.lang, dir: document.documentElement.dir, theme: document.documentElement.dataset.theme,
           cards: document.querySelectorAll('#grid > *').length,
@@ -126,11 +151,18 @@ function serve() {
     page.on('request', r => requests.push(r.url()));
     const problems = [];
     page.on('pageerror', e => problems.push('pageerror: ' + e.message));
-    await page.evaluateOnNewDocument(l => { localStorage.setItem('fs-lang', l); localStorage.setItem('fs-theme2', 'light'); }, lang);
+    await page.evaluateOnNewDocument(l => {
+      localStorage.setItem('fs-lang', l); localStorage.setItem('fs-theme2', 'light');
+      window.__csp = [];
+      document.addEventListener('securitypolicyviolation', e => window.__csp.push(
+        (e.violatedDirective || '') + ' ' + (e.blockedURI || '') + ' ' + String(e.sample || '').slice(0, 80)
+      ));
+    }, lang);
     await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'networkidle2', timeout: 30000 });
     await new Promise(r => setTimeout(r, 400));
     let out;
     try { out = await run(page, requests); } catch (e) { out = { ok: false, why: e.message.slice(0, 200) }; }
+    for (const v of (await page.evaluate(() => window.__csp || []))) problems.push('csp: ' + v);
     flows.push({ name, lang, ok: out.ok && problems.length === 0, why: out.why || '', problems });
     await page.close();
   };

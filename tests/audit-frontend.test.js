@@ -82,8 +82,12 @@ test('G: the full-screen panels hold focus, and Escape closes them', () => {
 
 test('J: a photo that will not load falls back instead of leaving a blank slide', () => {
   assert.match(page, /function imgFail\(el\)/, 'there is a fallback');
-  assert.match(page, /loading="lazy" onerror="imgFail\(this\)"/, 'the gallery uses it');
-  assert.match(page, /data-cov="\$\{i\}" onerror="imgFail\(this\)"/, 'and so does the sell-form strip');
+  // Issue 6 stage 1 removed the inline onerror attributes: a script-src without 'unsafe-inline' blocks them. The
+  // fallback is the same function, reached from one capture-phase listener instead of from the markup, so the intent
+  // of this test - a photo that will not load falls back rather than leaving a blank slide - is unchanged.
+  assert.match(page, /addEventListener\('error'/, 'one listener catches a photo that will not load');
+  assert.doesNotMatch(page, /onerror="/, 'and no inline handler is left for the policy to block');
+  assert.match(page, /data-cov="\$\{i\}"/, 'the sell-form strip still marks its cover photo');
   assert.match(page, /\.phfallback\{/, 'with a style of its own');
 });
 

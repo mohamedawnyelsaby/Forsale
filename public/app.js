@@ -189,7 +189,7 @@ function render(){
  const mw=$('morewrap');if(mw){mw.innerHTML=srv.more?`<button class="go" id="more">${T('more')}</button>`:'';if($('more'))$('more').onclick=moreListings}
  $('favbar').innerHTML=onlyFav?`<span>♥ ${T('saved')}</span><button id="favAll">${T('showAll')}</button>`:'';
  if($('favAll'))$('favAll').onclick=()=>{onlyFav=false;mark('home');render()};
- $('grid').innerHTML=r.map(x=>{const p0=(x.photos&&x.photos[0])||x.photo;return `<article class="card" data-id="${esc(x.id)}" tabindex="0" aria-label="${esc(x.t[lang])}"><div class="ph">${p0?`<img src="${esc(p0)}" alt="${esc(x.t[lang])}" loading="lazy" onerror="this.outerHTML=window.scene(window.FS.find(v=>String(v.id)==='${esc(x.id)}'))">`:scene(x)}${x.db?'':`<span class="badge">${esc(T('sampleTag'))}</span>`}${x.db&&x.status==='reserved'?`<span class="badge" style="top:14px">${esc(T('reservedTag'))}</span>`:''}<span class="pc">📷 ${photoCount(x)}</span><button class="heart ${isFav(x)?'on':''}" data-h="${esc(x.id)}" aria-label="${T('t4')}" aria-pressed="${isFav(x)}">♥</button></div>
+ $('grid').innerHTML=r.map(x=>{const p0=(x.photos&&x.photos[0])||x.photo;return `<article class="card" data-id="${esc(x.id)}" tabindex="0" aria-label="${esc(x.t[lang])}"><div class="ph">${p0?`<img src="${esc(p0)}" alt="${esc(x.t[lang])}" loading="lazy" data-scene="${esc(x.id)}">`:scene(x)}${x.db?'':`<span class="badge">${esc(T('sampleTag'))}</span>`}${x.db&&x.status==='reserved'?`<span class="badge" style="top:14px">${esc(T('reservedTag'))}</span>`:''}<span class="pc">📷 ${photoCount(x)}</span><button class="heart ${isFav(x)?'on':''}" data-h="${esc(x.id)}" aria-label="${T('t4')}" aria-pressed="${isFav(x)}">♥</button></div>
  <div class="cb"><div class="price">${priceTag(x)}</div><h3>${esc(x.t[lang])}</h3><div class="loc">📍 ${esc(x.c[lang])}</div>${coBadge(x)}
  <div class="spec"><span>🛏 ${x.b} ${T('beds')}</span><span>🛁 ${x.ba}</span><span>📐 ${fmt(x.a)} ${T('area')}</span></div></div></article>`}).join('')||(onlyFav||CFG.samples?`<p>${T(onlyFav?'nosaved':'none')}</p>`:'');
  renderMap(r);
@@ -327,7 +327,7 @@ window.buy=id=>{const x=findL(id);if(!x)return;if(x.demo)return toast(T('demoBuy
  pay(CFG.reserve,payMemo('reserve',x.t[lang]||x.t.en),{type:'reserve',listingId:String(id)},()=>{toast(T('reservedOk'));track('reserve_paid',id);reloadListings()})};
 let ed={id:null,photos:[],busy:false};
 const AMK=['elev','sec','park','view','smart','pool','sea','garden','balc','ac','road','util'];
-function renderPhotos(){$('sPhotos').innerHTML=ed.photos.map((u,i)=>`<div class="pth ${i?'':'cov'}"><img src="${esc(u)}" alt="" data-cov="${i}" onerror="imgFail(this)"><button type="button" data-rm="${i}" aria-label="Remove" data-al="removeIt">✕</button></div>`).join('');$('sPhStat').textContent=ed.photos.length?ed.photos.length+'/10 · '+T('cover'):''}
+function renderPhotos(){$('sPhotos').innerHTML=ed.photos.map((u,i)=>`<div class="pth ${i?'':'cov'}"><img src="${esc(u)}" alt="" data-cov="${i}" ><button type="button" data-rm="${i}" aria-label="Remove" data-al="removeIt">✕</button></div>`).join('');$('sPhStat').textContent=ed.photos.length?ed.photos.length+'/10 · '+T('cover'):''}
 function openEditor(l){
  ed={id:l?l.id:null,photos:l?[...(l.photos||[])]:[],busy:false,lat:l&&l.lat!=null?+l.lat:null,lng:l&&l.lng!=null?+l.lng:null};
  $('sT').value=l?l.t.en:'';$('sC').value=l?l.c.en:'';$('sTy').value=l?l.ty:'apt';$('sP').value=l?l.p:'';$('sB').value=l?l.b:'';$('sBa').value=l?l.ba:'';$('sA').value=l?l.a:'';$('sD').value=l?(l.desc||''):'';
@@ -401,7 +401,7 @@ function openRolePicker(cur){
  ${card('buyer',T('roleBuyer'),T('roleBuyerD'))}${card('seller',T('roleSeller'),T('roleSellerD'))}${card('company',T('roleCompany'),T('roleCompanyD'))}
  <div id="coWrap" ${rolePick==='company'?'':'hidden'} style="margin-top:4px"><input id="coName" maxlength="120" placeholder="${esc(T('roleCoPh'))}" value="${esc((me.profile&&me.profile.company_name)||'')}" style="width:100%;border:1px solid var(--line);background:var(--surf);color:var(--ink);border-radius:14px;padding:12px 14px;font:inherit;outline:0"><div class="note" style="margin:6px 0 0">${esc(T('roleCoName'))}</div></div>
  <button class="btn" id="roleGo" style="background:var(--btn);color:var(--btnink)">${esc(T('roleGo'))}</button>
- ${myRole()?`<button class="btn" style="background:none;color:var(--mut)" onclick="this.closest('dialog').close()">${esc(T('close'))}</button>`:''}`;
+ ${myRole()?`<button class="btn" style="background:none;color:var(--mut)" data-al="close">${esc(T('close'))}</button>`:''}`;
  b.querySelectorAll('[data-role]').forEach(el=>el.onclick=()=>{rolePick=el.dataset.role;b.querySelectorAll('[data-role]').forEach(x=>x.classList.toggle('on',x===el));$('coWrap').hidden=rolePick!=='company'});
  b.querySelector('#roleGo').onclick=()=>saveRole();
  $('roled').showModal()}
@@ -609,9 +609,42 @@ function room(l,k,u){const [a,b,c,d]=PAL[l.pal],W=600,H=400;
  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice">${s}</svg>`}
 function viewImg(l,u){let r='';for(let i=0;i<21;i++)r+=`<rect x="${i*30}" y="340" width="3" height="60" fill="#fff" opacity=".85"/>`;return scene(l,600,400,u).replace('</svg>',`<rect y="332" width="600" height="8" fill="#fff"/>${r}</svg>`)}
 // a photo that 404s leaves the sample placeholder, not a blank white slide
+// Issue 6: an image that cannot load falls back to the same thing its inline onerror used to do, from one listener
+// rather than an attribute in the markup - a script-src without 'unsafe-inline' blocks the attribute, not the listener.
+// 'error' does not bubble, so it is caught in the capture phase.
+document.addEventListener('error', e => {
+  const el = e.target;
+  if (!el || el.tagName !== 'IMG') return;
+  try {
+    if (el.dataset && el.dataset.scene && window.scene && window.FS) { el.outerHTML = window.scene(window.FS.find(v => String(v.id) === el.dataset.scene)); return; }
+    const art = el.closest && el.closest('article');
+    if (art && art.dataset && art.dataset.id && typeof scene === 'function' && typeof findL === 'function') { el.outerHTML = scene(findL(art.dataset.id)); return; }
+  } catch (err) { /* the fallback below is still better than a broken image */ }
+  imgFail(el);
+}, true);
+
+// Issue 6: the dialog close buttons. They carried data-al="close" in the markup.
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (!t || !t.closest) return;
+  const d = t.closest('dialog');
+  // close buttons: every one of them used to carry onclick="this.closest('dialog').close()"
+  const x = t.closest('button.x');
+  if (x && d) {
+    if (d.id === 'msgd' && typeof stopMsgPoll === 'function') stopMsgPoll();
+    d.close();
+    return;
+  }
+  // the buy and report buttons used to carry the id inside an inline onclick; the id is a data attribute now
+  const buyBtn = t.closest('[data-buy]');
+  if (buyBtn) { buy(buyBtn.dataset.buy); return; }
+  const rep = t.closest('[data-report]');
+  if (rep) { report(rep.dataset.report); }
+});
+
 function imgFail(el){const d=document.createElement('div');d.className='phfallback';d.setAttribute('aria-hidden','true');d.textContent='📷';if(el&&el.parentNode)el.parentNode.replaceChild(d,el)}
 function photosOf(l,u){
- if(l.photos&&l.photos.length)return l.photos.map(x=>({lab:'',h:`<img src="${esc(x)}" alt="" loading="lazy" onerror="imgFail(this)">`}));
+ if(l.photos&&l.photos.length)return l.photos.map(x=>({lab:'',h:`<img src="${esc(x)}" alt="" loading="lazy" >`}));
  const K=l.ty==='land'?['ext','ext2','aer']:l.ty==='com'?['ext','lobby','view','ext2']:['ext','liv','kit','bed','bat','view'];
  return K.map((k,i)=>{const id=u+i;const h=k==='ext'?scene(l,600,400,id):k==='ext2'||k==='aer'?scene({...l,id:seedOf(l)+7*(i+1)},600,400,id):k==='view'?viewImg(l,id):room(l,k==='lobby'?'living':k==='liv'?'living':k==='kit'?'kitchen':k==='bed'?'bed':'bath',id);
   return {lab:T('ph_'+(k==='ext2'?'ext':k)),h}})}
@@ -644,7 +677,7 @@ function showPg(id){id=String(id);const x=findL(id);if(!x){if(CFG.db&&/^[0-9a-f-
  const closed=CFG.reservations_open===false;
  const buy=x.db?(closed?'':(x.status==='reserved'
    ?`<button class="btn" disabled aria-disabled="true" style="opacity:.6">${esc(T('st_reserved'))}</button>`
-   :`<button class="btn" style="background:var(--btn);color:var(--btnink)" onclick="buy('${id}')">π ${T('buy')} · ${CFG.reserve} π</button>`))
+   :`<button class="btn" style="background:var(--btn);color:var(--btnink)" data-buy="${id}">π ${T('buy')} · ${CFG.reserve} π</button>`))
   :`<button class="btn" id="sampleBtn" style="background:var(--sec);color:var(--mut)" aria-disabled="true">${T('sampleBtn')}</button>`;
  // The seller conversation on a reservation that already exists, if there is one: hidden until the answer says so.
  const msgBtn=closed&&x.db?`<button class="btn" id="pgMsg" hidden style="background:var(--acc);color:var(--accink)">${esc(T('msgSeller'))}</button>`:'';
@@ -661,9 +694,9 @@ function showPg(id){id=String(id);const x=findL(id);if(!x){if(CFG.db&&/^[0-9a-f-
  <h3>${T('locn')}</h3>${x.lat!=null&&x.lng!=null?`<div class="geomap" id="pgMap"></div><div class="loc">📍 ${esc(x.c[lang])}</div>`:`<div class="map"><svg viewBox="0 0 600 210" preserveAspectRatio="xMidYMid slice"><rect width="600" height="210" fill="#FFF4E6"/>${Array.from({length:10},(_,i)=>`<line x1="${i*70}" y1="0" x2="${i*70-60}" y2="210" stroke="#FFE2C4" stroke-width="10"/>`).join('')}<path d="M0 150 Q150 90 300 130 T600 90" stroke="#BFE6F0" stroke-width="26" fill="none"/><circle cx="300" cy="100" r="28" fill="#E55B00" opacity=".18"/><path d="M300 118 l-14 -26 a16 16 0 1 1 28 0z" fill="#E55B00"/><circle cx="300" cy="88" r="6" fill="#fff"/></svg><div>📍 ${esc(x.c[lang])}${x.db?'':` · ${T(x.db?'noPoint':'mapsoon')}`}</div></div>`}
  <h3>${T('seller')}</h3><div class="owner"><div style="width:48px;height:48px;border-radius:50%;background:var(--acc);color:var(--accink);display:grid;place-items:center;font-weight:800">${x.db&&x.seller?esc(x.seller.charAt(0).toUpperCase()):(x.demo?'@':'S')}</div><div><b>${own}</b>${x.sellerCompany&&x.sellerCompany.name?`<div class="loc">${esc(x.sellerCompany.name)}</div>`:''}${trust}</div></div>
  ${x.sellerCompany&&x.sellerCompany.name?`<div class="note" role="note" style="margin-top:10px">${coBadge(x)}<div style="margin-top:4px">${esc(T('coExplain'))}</div></div>`:''}</div>
- <aside class="pgside"><div class="buybox"><div class="price">${fmt(x.p)} <span>π</span></div>${buy}${msgBtn}<div class="note" style="margin:8px 0 12px">${x.db?(closed?`<b>${esc(T('resClosed'))}</b> ${esc(T('resClosedNote'))}`:`${T('resFee')} ${CFG.reserve} π · ${T('resNote')}`):T('sampleNote')}${CFG.demo?`<div class="note" style="margin-top:6px">${esc(T('demoPayNote'))}</div>`:''}</div><button class="btn" style="background:var(--acc);color:var(--accink)" id="askBtn">✦ ${T('askm')}</button>${x.db?`<button class="btn" style="background:none;color:var(--mut);font-size:13px" onclick="report('${id}')">⚑ ${T('report')}</button>`:''}</div></aside></div>
+ <aside class="pgside"><div class="buybox"><div class="price">${fmt(x.p)} <span>π</span></div>${buy}${msgBtn}<div class="note" style="margin:8px 0 12px">${x.db?(closed?`<b>${esc(T('resClosed'))}</b> ${esc(T('resClosedNote'))}`:`${T('resFee')} ${CFG.reserve} π · ${T('resNote')}`):T('sampleNote')}${CFG.demo?`<div class="note" style="margin-top:6px">${esc(T('demoPayNote'))}</div>`:''}</div><button class="btn" style="background:var(--acc);color:var(--accink)" id="askBtn">✦ ${T('askm')}</button>${x.db?`<button class="btn" style="background:none;color:var(--mut);font-size:13px" data-report="${id}">⚑ ${T('report')}</button>`:''}</div></aside></div>
  ${x.db?`<p class="note" style="margin:10px 0 0">${esc(T('refundPolicy'))}</p>`:''}
- <h3 class="serif" style="font-size:26px;margin:36px 0 14px">${T('similar')}</h3><div class="sim">${sim.map(v=>`<article class="card" data-id="${v.id}" tabindex="0" aria-label="${esc(v.t[lang])}"><div class="ph">${v.photos&&v.photos[0]?`<img src="${esc(v.photos[0])}" alt="${esc(v.t[lang])}" loading="lazy" onerror="this.outerHTML=scene(findL(this.closest('article').dataset.id))">`:scene(v,400,260,'s'+id+'_'+v.id)}</div><div class="cb"><div class="price">${priceTag(v)}</div><h3>${esc(v.t[lang])}</h3><div class="loc">📍 ${esc(v.c[lang])}</div></div></article>`).join('')}</div></div>
+ <h3 class="serif" style="font-size:26px;margin:36px 0 14px">${T('similar')}</h3><div class="sim">${sim.map(v=>`<article class="card" data-id="${v.id}" tabindex="0" aria-label="${esc(v.t[lang])}"><div class="ph">${v.photos&&v.photos[0]?`<img src="${esc(v.photos[0])}" alt="${esc(v.t[lang])}" loading="lazy" >`:scene(v,400,260,'s'+id+'_'+v.id)}</div><div class="cb"><div class="price">${priceTag(v)}</div><h3>${esc(v.t[lang])}</h3><div class="loc">📍 ${esc(v.c[lang])}</div></div></article>`).join('')}</div></div>
  <div class="pgcta"><div class="price">${fmt(x.p)} <span>π</span></div><button class="ib ai" id="ctaAsk" aria-label="${T('askm')}">✦</button>${buy}${closed&&x.db?`<button class="btn" id="ctaMsg" hidden style="background:var(--acc);color:var(--accink)">${esc(T('msgSeller'))}</button>`:''}</div>`;
  const g=q=>$('pg').querySelector(q),trk=g('#trk'),th=[...$('pg').querySelectorAll('#thumbs button')],dir=document.documentElement.dir==='rtl'?-1:1;
  const sbBtn=g('#sampleBtn');if(sbBtn)sbBtn.onclick=()=>toast(T('sampleBuy'));
@@ -840,7 +873,7 @@ function describeFilters(f){
 function showLink(u){
  let d=$('linkd');
  if(!d){d=document.createElement('dialog');d.id='linkd';d.style.width='min(460px,94vw)';d.style.padding='20px';
-  d.innerHTML=`<button class="x" aria-label="${T('close')}" onclick="this.closest('dialog').close()">✕</button><b style="display:block;margin:0 0 12px;padding-inline-end:28px">${esc(T('share'))}</b><textarea id="linkIn" readonly rows="2" dir="ltr" style="width:100%;box-sizing:border-box;resize:none;word-break:break-all;font:inherit;font-size:13px"></textarea><p class="note" style="margin:10px 0 0">${esc(T('copied'))}</p>`;
+  d.innerHTML=`<button class="x" aria-label="${T('close')}" data-al="close">✕</button><b style="display:block;margin:0 0 12px;padding-inline-end:28px">${esc(T('share'))}</b><textarea id="linkIn" readonly rows="2" dir="ltr" style="width:100%;box-sizing:border-box;resize:none;word-break:break-all;font:inherit;font-size:13px"></textarea><p class="note" style="margin:10px 0 0">${esc(T('copied'))}</p>`;
   document.body.appendChild(d)}
  const i=d.querySelector('#linkIn');i.value=u;d.showModal();try{i.focus();i.select()}catch(e){}}
 function syncSaveButton(){const b=$('saveSearch');if(!b)return;b.hidden=!(CFG.db&&user);b.textContent=T('saveSearch')}
@@ -915,7 +948,7 @@ function openAcc(){
  ${CFG.demo&&!user?`<div class="dsec" style="margin:18px 0 6px;padding:0"><h2 style="font-size:18px">${esc(T('demoTitle'))}</h2></div><div class="rows"><button class="row" id="dBuyer"><span>🛒 ${esc(T('demoBuyer'))}</span><b>›</b></button><button class="row" id="dSeller"><span>🏷 ${esc(T('demoSeller'))}</span><b>›</b></button><button class="row" id="dCompany"><span>🏢 ${esc(T('demoCompany'))}</span><b>›</b></button></div><div class="note" style="margin:-6px 0 14px">${esc(T('demoNote'))}</div>`:''}
  <div class="rows"><button class="row" id="aSaved"><span>♥ ${T('saved')}</span><b>${favs.size}</b></button><button class="row" id="aSell"><span>🏷 ${T('sell')}</span><b>›</b></button>${CFG.db&&user?`<button class="row" id="aMine"><span>🏠 ${T('dash')}</span><b>${esc(roleShort())} ›</b></button>${me&&me.admin?`<button class="row" id="aAdmin"><span>⚙ ${esc(T('admConsole'))}</span><b>›</b></button>`:''}<button class="row" id="aRole"><span><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20.4c.6-3.6 3.6-5.4 7.2-5.4s6.6 1.8 7.2 5.4"/></svg> ${T('roleLabel')}</span><b>${esc(roleShort())} ›</b></button>`:''}
  ${CFG.db&&user?`<button class="row" id="aAlerts"><span><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 9a6 6 0 1 1 12 0c0 4 1.5 5.5 2 6H4c.5-.5 2-2 2-6z"/><path d="M10 19a2 2 0 0 0 4 0"/></svg> ${T('alerts')}</span><b>${alertTotal()?`<span class="abadge">${alertTotal()}</span>`:''}›</b></button>`:''}${CFG.db&&user?`<button class="row" id="aExport"><span>⤓ ${T('expBtn')}</span><b>›</b></button>`:''}<button class="row" id="aLang"><span><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.4"/><path d="M3.6 12h16.8M12 3.6c2.6 2.6 2.6 14.2 0 16.8M12 3.6c-2.6 2.6-2.6 14.2 0 16.8"/></svg> ${T('lang')}</span><b>${lang==='ar'?'English':'العربية'}</b></button><button class="row" id="aTheme"><span>🌓 ${T('theme')}</span><b>${theme==='dark'?'<svg class="icv" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.4v2.4M12 19.2v2.4M2.4 12h2.4M19.2 12h2.4M5.2 5.2l1.7 1.7M17.1 17.1l1.7 1.7M18.8 5.2l-1.7 1.7M6.9 17.1l-1.7 1.7"/></svg>':'<svg class="icv" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20.4 14.6A8.6 8.6 0 0 1 9.4 3.6a8.4 8.4 0 1 0 11 11z"/></svg>'}</b></button></div>
- ${user?`<button class="btn dngr-b" id="aOut">${T('signout')}</button>`:''}${CFG.db&&user?`<button class="btn dngr" id="aDelete">${T('delBtn')}</button>`:''}<div class="note" style="text-align:center;margin:14px 0 8px"><a href="/privacy" style="text-decoration:underline;color:inherit">${T('privacy')}</a> · <a href="/terms" style="text-decoration:underline;color:inherit">${T('terms')}</a> · v2.0</div><button class="btn" style="background:var(--sec);color:var(--ink)" onclick="this.closest('dialog').close()">${T('close')}</button>`;
+ ${user?`<button class="btn dngr-b" id="aOut">${T('signout')}</button>`:''}${CFG.db&&user?`<button class="btn dngr" id="aDelete">${T('delBtn')}</button>`:''}<div class="note" style="text-align:center;margin:14px 0 8px"><a href="/privacy" style="text-decoration:underline;color:inherit">${T('privacy')}</a> · <a href="/terms" style="text-decoration:underline;color:inherit">${T('terms')}</a> · v2.0</div><button class="btn" style="background:var(--sec);color:var(--ink)" data-al="close">${T('close')}</button>`;
  const g=id=>$(id);
  if(g('aLogin'))g('aLogin').onclick=()=>{$('acc').close();$('login').click()};
  [['dBuyer','buyer'],['dSeller','seller'],['dCompany','company']].forEach(([id,role])=>{const b=g(id);if(b)b.onclick=()=>{$('acc').close();demoIn(role)}});
@@ -952,7 +985,7 @@ function openDelete(){
   <ul class="loc" style="line-height:1.6;margin:0 0 14px;padding-inline-start:18px"><li>${T('delL1')}</li><li>${T('delL2')}</li><li>${T('delL3')}</li></ul>
   <div class="addteam"><input id="delIn" autocomplete="off" maxlength="64" placeholder="${esc(T('delPh'))}"></div>
   <button class="btn dngr-b" id="delGo">${T('delGo')}</button>
-  <button class="btn" style="background:var(--sec);color:var(--ink)" onclick="this.closest('dialog').close()">${T('cancelB')}</button>
+  <button class="btn" style="background:var(--sec);color:var(--ink)" data-al="close">${T('cancelB')}</button>
   <p class="note" id="delErr" hidden></p>`;
  const go=$('delGo'),inp=$('delIn'),err=$('delErr');
  const say=m=>{err.hidden=!m;err.textContent=m||''};
