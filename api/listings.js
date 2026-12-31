@@ -148,6 +148,31 @@ const TRANSITIONS = { hidden: ['active', 'hidden'], active: ['hidden', 'active']
 const TERMS_LOCKED = { price_pi: 'price', description: 'description', city: 'location', lat: 'location', lng: 'location', area: 'size', photos: 'photos' };
 const CLAIMED = ['held', 'paid', 'confirmed'];
 
+/* Issue 3. A status change used to be a read followed by a write with nothing holding the two together: the status was
+   read at the top of this branch, then written at the bottom, and anything that happened in between was overwritten.
+   A reservation landing in that gap was the expensive case - the home was marked hidden or deleted while a buyer's
+   payment was in flight, and the reservation then pointed at a home that was no longer for sale.
+
+   One statement closes it. The row moves only if its status is still the one that was read AND no live claim exists,
+   because a held home keeps its 'active' status on purpose (the hold is the claim, not the status), so a status guard
+   alone would let a hide through while someone is paying. No row back means the world moved: 409, and the seller is
+   told to reload rather than being told their change was saved. */
+const COLUMN = /^[a-z_]+$/;
+async function statusWrite(db, id, expected, patch) {
+  const keys = Object.keys(patch).filter(k => COLUMN.test(k));
+  if (!keys.length) return null;
+  const sets = keys.map((k, i) => `"${k}" = $${i + 3}`).join(', ');
+  const rows = await db.raw(
+    `update listings set ${sets}
+      where id = $1 and status = $2
+        and not exists (select 1 from reservations where listing_id = $1 and status in ('held','paid','confirmed'))
+      returning id`,
+    [id, expected, ...keys.map(k => patch[k])]
+  );
+  return rows && rows[0] ? rows[0] : null;
+}
+const CONFLICT = 'this listing changed while you were editing it - it is no longer in the state you saw, or someone is buying it - so nothing was saved: reload and try again';
+
 module.exports = wrap(async (req, res) => {
   if (!db.configured()) return res.status(503).json({ error: 'database not configured', configured: false });
   const id = req.query && req.query.id;
@@ -248,7 +273,16 @@ module.exports = wrap(async (req, res) => {
     if (!Object.keys(o).length) throw httpErr(400, 'nothing to update');
     if (o.photos && o.photos.length && await photoFlag(o.photos, user.uid)) o.needs_review = true;
     o.updated_at = new Date().toISOString();
-    const row = (await db.rest('PATCH', 'listings', { query: `id=eq.${id}`, body: o, prefer: 'return=representation' }))[0];
+    // Issue 3: a status change is conditional on the status that was read and on there being no live claim. A field
+    // edit is conditional on the status alone: the terms are already frozen by the check above, and a plain edit of a
+    // claimed listing is allowed on purpose.
+    let row;
+    if (o.status !== undefined) {
+      row = await statusWrite(db, id, String(cur.status), o);
+    } else {
+      row = (await db.rest('PATCH', 'listings', { query: `id=eq.${id}&status=eq.${enc(cur.status)}`, body: o, prefer: 'return=representation' }))[0];
+    }
+    if (!row) throw httpErr(409, CONFLICT);
     const shaped = await F.rows(db, `id=eq.${id}`).then(r => r[0]).catch(() => null);
     return res.json(pub(shaped || row, true));
   }
