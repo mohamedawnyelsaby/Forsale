@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ai = require('../api/ai.js');
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+const html = require('./helpers/page-html.js')();
 
 test('a model answer never carries a field name to the page', () => {
   const out = ai.clean('The villa shows a price_per_m2_pi of 2.1 and a higher price_pi at 650 Pi.');

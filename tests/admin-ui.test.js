@@ -15,7 +15,7 @@ const root = path.join(__dirname, '..');
 const adminJs = fs.readFileSync(path.join(root, 'public/admin.js'), 'utf8');
 // The console is its own file now, fetched by the page only for an admin. The test puts it on the page up front, so
 // these tests still drive the console code the browser runs, just without waiting for a second request.
-const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8')
+const html = require('./helpers/page-html.js')()
   .replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '')
   .replace('</body>', '<script>' + adminJs + '</script></body>');
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -353,7 +353,7 @@ test('hostile text is text in every tab that carries it', async () => {
 });
 
 test('the console fits a 380px phone: the tab bar wraps and nothing is fixed wider than the screen', async () => {
-  const src = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
+  const src = require('./helpers/page-html.js')();
   assert.match(src, /\.chips\{display:flex;gap:8px;flex-wrap:wrap\}/, 'the tab bar wraps rather than scrolling sideways');
   // no rule in the console sets a width wider than a 380px phone
   // a declaration, not a media condition: (min-width:1500px) is a viewport query and not a fixed width
@@ -367,7 +367,7 @@ test('the console fits a 380px phone: the tab bar wraps and nothing is fixed wid
 });
 
 test('the console is not in the page: it is a file of its own, fetched only when an admin opens it', () => {
-  const src = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
+  const src = require('./helpers/page-html.js')();
   // B8: nobody who is not an admin downloads the console. Its code and its endpoints are in public/admin.js, and the
   // page only ever mentions the file it will fetch.
   assert.doesNotMatch(src, /what=admin-users/, 'the console code is still in the page');
@@ -483,7 +483,7 @@ test('H3: nothing promises a notice, because nothing sends one', () => {
   // The acknowledged row read "no repeat notice until <time>". Nothing in this app sends a notice - the beacon's
   // constraints forbid email, push, bots and pagers - so that sentence promised a message that could never arrive,
   // and an owner who trusted it would wait instead of opening the app.
-  const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const html = require('./helpers/page-html.js')();
   assert.doesNotMatch(html, /no repeat notice/i, 'the English label must not promise a message');
   assert.doesNotMatch(html, /لا تنبيه متكرر/, 'and neither must the Arabic one');
   assert.match(html, /incQuietUntil:'acknowledgement ends'/);

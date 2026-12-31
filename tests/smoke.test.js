@@ -9,7 +9,7 @@ const doms = [];
 const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
 const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
 const root = path.join(__dirname, '..');
-const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
+const html = require('./helpers/page-html.js')().replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
 const fresh = m => { const p = path.join(root, m); delete require.cache[require.resolve(p)]; return require(p); };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const res = () => { const r = { c: 200, body: null, status(c) { this.c = c; return this; }, json(j) { this.body = j; }, setHeader() {} }; return r; };

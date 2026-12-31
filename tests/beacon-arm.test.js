@@ -18,7 +18,7 @@ const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d)
 const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
 
 const root = path.join(__dirname, '..');
-const html = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
+const html = require('./helpers/page-html.js')();
 const beacon = fs.readFileSync(path.join(root, 'public', 'beacon.js'), 'utf8');
 
 // The page as deployed: Pi stubbed, the network stubbed, and the owner's answer a complete one. `withBeacon` decides

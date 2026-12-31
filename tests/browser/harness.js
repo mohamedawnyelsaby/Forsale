@@ -83,9 +83,26 @@ function serve() {
           localStorage.setItem('fs-theme2', t);
         }, lang, theme);
         await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'networkidle2', timeout: 30000 });
+        // Fonts and images settle before the shot. Without this two runs of the same page differ by a few dozen
+        // pixels in whichever region happened to be mid-swap, and "identical before and after" becomes unprovable.
+        await page.evaluate(async () => {
+          if (document.fonts && document.fonts.ready) await document.fonts.ready;
+          await Promise.all([...document.images].map(i => (i.complete ? null : new Promise(r => { i.onload = i.onerror = r; }))));
+        });
         await new Promise(r => setTimeout(r, 600));
         const shot = path.join(OUT, `${lang}-${theme}.png`);
-        await page.screenshot({ path: shot });
+        // A screenshot is only comparable if the page has stopped changing. Take one, wait, take another, and keep
+        // the second only when the two agree - a background image or a lazy thumbnail still arriving is what made two
+        // runs of the same page differ by a few dozen pixels.
+        let first = await page.screenshot();
+        await new Promise(r => setTimeout(r, 500));
+        let second = await page.screenshot();
+        for (let tries = 0; tries < 3 && !first.equals(second); tries++) {
+          await new Promise(r => setTimeout(r, 800));
+          first = second;
+          second = await page.screenshot();
+        }
+        fs.writeFileSync(shot, second);
         const facts = await page.evaluate(() => ({
           lang: document.documentElement.lang, dir: document.documentElement.dir, theme: document.documentElement.dataset.theme,
           cards: document.querySelectorAll('#grid > *').length,

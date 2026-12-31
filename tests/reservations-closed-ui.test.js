@@ -7,7 +7,7 @@ const doms = [];
 const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
 
 const root = path.join(__dirname, '..');
-const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
+const html = require('./helpers/page-html.js')().replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 function page({ open = false, reservations = [] } = {}) {

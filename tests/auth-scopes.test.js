@@ -12,7 +12,7 @@ const fs = require('fs'), path = require('path'), { JSDOM: RawJSDOM } = require(
 const doms = [];
 const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d); return d; };
 const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
-const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8').replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
+const html = require('./helpers/page-html.js')().replace(/<script src="https:\/\/sdk[^>]*><\/script>/, '');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 function boot({ stored = {}, authenticate } = {}) {

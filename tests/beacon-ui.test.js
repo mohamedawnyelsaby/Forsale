@@ -13,7 +13,8 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const beacon = require('../public/beacon.js');
 
 test('the page that can check carries the bar, the stylesheet and the script', () => {
-  const html = read('index.html');
+  // The page plus its script: issue 6 moved the script to public/app.js, and ForsaleToken lives in it.
+  const html = require('./helpers/page-html.js')();
   assert.match(html, /<div id="beacon" role="alert"/, 'the bar is markup, present before any script');
   assert.match(html, /id="beacon"[^>]*data-state="red"/, 'and it defaults to red');
   assert.match(html, /id="beacon"[^>]*hidden/, 'and it starts hidden: only the owner ever sees it');
@@ -179,7 +180,7 @@ const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catc
 const wait = ms => new Promise(r => setTimeout(r, ms));
 // The beacon script is inlined the way admin.js is inlined in the console tests: jsdom does not fetch external
 // scripts, so a <script src> would never run and the test would pass by measuring nothing.
-const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
+const indexHtml = require('./helpers/page-html.js')()
   .replace('<script src="/beacon.js"></script>', '<script>' + fs.readFileSync(path.join(root, 'beacon.js'), 'utf8') + '</script>');
 
 function loadPage({ admin = true } = {}) {

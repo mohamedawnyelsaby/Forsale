@@ -22,7 +22,11 @@ const JSDOM = function (...args) { const d = new RawJSDOM(...args); doms.push(d)
 const closeDoms = () => { for (const d of doms) { try { d.window.close(); } catch (e) { /* already closed */ } } };;
 
 const root = path.join(__dirname, '..');
-const pub = f => fs.readFileSync(path.join(root, 'public', f), 'utf8');
+// Issue 6 stage 1 moved the page's script to public/app.js. These checks are about what the interface contains, and
+// the interface is now the page plus that script, so index.html is read with its script inlined - exactly what the
+// browser runs. Every other page is read as it is.
+const pageHtml = require('./helpers/page-html.js');
+const pub = f => (f === 'index.html' ? pageHtml() : fs.readFileSync(path.join(root, 'public', f), 'utf8'));
 const PAGES = ['index.html', 'terms.html', 'privacy.html'];
 
 const dom = (file, { scripts = false } = {}) => {

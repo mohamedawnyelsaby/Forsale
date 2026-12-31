@@ -181,7 +181,7 @@ test('marking seen moves the moment, for one search or for all of them, and only
 /* ---------- the page is wired to the endpoints it needs ---------- */
 test('the page saves, opens and deletes a saved search, and shows the count it was given', () => {
   const fs = require('node:fs'), path = require('node:path');
-  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const html = require('./helpers/page-html.js')();
   assert.match(html, /action:'search-save'/);
   assert.match(html, /action:'search-seen'/);
   assert.match(html, /action:'search-delete'/);
@@ -195,7 +195,7 @@ test('the page saves, opens and deletes a saved search, and shows the count it w
 
 test('the Arabic label of a max-price filter cannot say the opposite of the filter', () => {
   const fs = require('node:fs'), path = require('node:path');
-  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const html = require('./helpers/page-html.js')();
   const at = html.indexOf('function describeFilters');
   assert.notEqual(at, -1);
   const body = html.slice(at, html.indexOf('\n}', at) + 2);
@@ -209,7 +209,7 @@ test('the Arabic label of a max-price filter cannot say the opposite of the filt
 
 test('a city in a legacy saved search reads as a proper noun without modifying the stored value', () => {
   const fs = require('node:fs'), path = require('node:path');
-  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const html = require('./helpers/page-html.js')();
   const m = /const titleCase=(v=>[^\n]+);/.exec(html);
   assert.ok(m, 'titleCase is defined in the page');
   const titleCase = new Function('return (' + m[1] + ')')();

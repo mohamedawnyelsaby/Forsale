@@ -136,7 +136,11 @@ test('GET /api/listings?id=…&format=html serves the page with the listing in t
   assert.match(r.headers['content-type'], /text\/html/);
   assert.match(r.headers['cache-control'], /s-maxage=60/);
   assert.match(r.body, /property="og:title"/);
-  assert.match(r.body, /Nile View Residence/);
+  // 'Nile View Residence' is a sample listing that lives in the page's script, which issue 6 moved to public/app.js,
+  // so it is no longer in the served HTML. What the assertion was checking - "the body is still the app" - is checked
+  // by the app script tag and the grid container instead.
+  assert.match(r.body, /<script src="\/app\.js"><\/script>/);
+  assert.match(r.body, /<div class="grid" id="grid"><\/div>/);
 });
 
 test('an unknown id, a malformed id and a non-public listing all serve the shell', async () => {

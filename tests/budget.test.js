@@ -18,7 +18,7 @@ test('the page every visitor downloads stays inside its gzip budget', () => {
 });
 
 test('the owner console is not part of that first load', () => {
-  const page = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
+  const page = require('./helpers/page-html.js')();
   assert.doesNotMatch(page, /what=admin-users/, 'the console code is back in the page');
   // and the file it fetches is small enough to be worth fetching on its own
   assert.ok(gzipSize('public/admin.js') < 10000, 'public/admin.js grew past ten kilobytes gzipped');
