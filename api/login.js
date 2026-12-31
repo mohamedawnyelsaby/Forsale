@@ -106,7 +106,7 @@ const handler = wrap(async (req, res) => {
   // 20 sign-in attempts per 10 minutes per IP. Before the token is checked, so a flood cannot cost two
   // upstream calls per request. The demo branch above is preview-only and never counts.
   const ip = String((req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim() || 'unknown';
-  if (!(await limit('login:' + ipKey(ip), 20, 600))) throw httpErr(429, 'too many sign-in attempts, try again later');
+  if (!(await limit('login:' + ipKey(ip), 20, 600, { failClosed: true }))) throw httpErr(429, 'too many sign-in attempts, try again later');
 
   const accessToken = req.body && req.body.accessToken;
   if (typeof accessToken !== 'string' || !/^\S{10,4000}$/.test(accessToken)) throw httpErr(400, 'invalid accessToken');

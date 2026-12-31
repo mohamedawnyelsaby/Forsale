@@ -54,7 +54,10 @@ function fake(tables) {
     }
     throw new Error('fake db: unsupported method ' + method);
   };
-  return { configured: () => true, rest, calls, tables, publicUrl: p => 'https://cdn.test/' + p };
+  // Issue 8: the daily cap is the shared atomic counter now, not a count of rows. This fake answers the upsert with a
+  // count of 1, which keeps every test in this file under the cap it is not about.
+  const raw = async () => [{ n: 1 }];
+  return { configured: () => true, rest, raw, calls, tables, publicUrl: p => 'https://cdn.test/' + p };
 }
 
 function routes(db) {

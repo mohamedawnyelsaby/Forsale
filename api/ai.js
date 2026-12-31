@@ -184,7 +184,7 @@ const handler = async (req, res) => {
   if (!order.length) return res.status(503).json({ text: 'AI is not configured yet.' });
   const deadline = Date.now() + BUDGET_MS;
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
-  if (!(await limit('ai:' + ipKey(ip), QUESTIONS_PER_HOUR, 3600))) return res.status(429).json({ text: 'Too many questions for now. Please try again later.' });
+  if (!(await limit('ai:' + ipKey(ip), QUESTIONS_PER_HOUR, 3600, { failClosed: true }))) return res.status(429).json({ text: 'Too many questions for now. Please try again later.' });
   // daily ceilings: one for the platform, one for whoever is asking. A signed-in account is counted by the uid in
   // OUR signed session - never by a uid in the body, which the caller chooses and can change on every request,
   // turning the per-account ceiling into no ceiling at all. Anyone else is counted by address, which is weaker but
@@ -192,8 +192,8 @@ const handler = async (req, res) => {
   const b = req.body || {};
   const signed = bearerUser(req);
   const who = signed ? 'u:' + signed.uid : ipKey(ip);
-  if (!(await limit('ai-day:' + who, USER_DAILY_CAP(), 86400))) return res.status(429).json({ text: 'You have reached today\'s question limit. Please come back tomorrow.' });
-  if (!(await limit('ai-day-all', DAILY_CAP(), 86400))) return res.status(429).json({ text: 'Marwan has answered as many questions as he can today. Please try again tomorrow.' });
+  if (!(await limit('ai-day:' + who, USER_DAILY_CAP(), 86400, { failClosed: true }))) return res.status(429).json({ text: 'You have reached today\'s question limit. Please come back tomorrow.' });
+  if (!(await limit('ai-day-all', DAILY_CAP(), 86400, { failClosed: true }))) return res.status(429).json({ text: 'Marwan has answered as many questions as he can today. Please try again tomorrow.' });
 
   const lang = b.lang === 'ar' ? 'Arabic' : 'English';
   // Only a stateless question is cached: no conversation so far, and nothing about a particular listing.

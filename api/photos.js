@@ -53,7 +53,7 @@ module.exports = wrap(async (req, res) => {
   const user = await requireUser(req);
   requireActive(user);   // a suspended account cannot upload photos
   if (!/^[\w-]{6,80}$/.test(user.uid)) throw httpErr(400, 'invalid user');
-  if (!(await limit('photo:' + user.uid, UPLOADS_PER_HOUR, 3600))) throw httpErr(429, 'too many uploads, try again later');
+  if (!(await limit('photo:' + user.uid, UPLOADS_PER_HOUR, 3600, { failClosed: true }))) throw httpErr(429, 'too many uploads, try again later');
   const buf = await readBody(req);
   if (buf.length > MAX) throw httpErr(413, 'photo is too large');
   if (buf.length < 1000) throw httpErr(400, 'that photo is empty');

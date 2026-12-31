@@ -109,7 +109,7 @@ async function sendMessage(db, user, b) {
   if (isClosed(r)) throw httpErr(400, 'this conversation is closed');
   const body = String(b.body || '').replace(/\s+/g, ' ').trim();
   if (body.length < 1 || body.length > MAX_BODY) throw httpErr(400, `a message must be 1-${MAX_BODY} characters`);
-  if (!(await limit('msg:' + user.uid, SEND_PER_HOUR, 3600))) throw httpErr(429, 'too many messages, try again later');
+  if (!(await limit('msg:' + user.uid, SEND_PER_HOUR, 3600, { failClosed: true }))) throw httpErr(429, 'too many messages, try again later');
   const row = (await db.rest('POST', 'messages', {
     body: { reservation_id: r.id, sender_uid: user.uid, body },
     prefer: 'return=representation'

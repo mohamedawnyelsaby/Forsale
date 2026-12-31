@@ -1,6 +1,7 @@
 const db = require('./_db');
 const { requireUser, requireActive } = require('./_auth');
 const { wrap, httpErr, enc, UUID } = require('./_util');
+const { limit } = require('./_limit');
 
 const REASONS = ['spam', 'scam', 'wrong_info', 'offensive', 'other'];
 const FLAG_AT = 3;   // different established reporters needed before a listing leaves the public list
@@ -24,6 +25,14 @@ module.exports = wrap(async (req, res) => {
   if (!l || l.status !== 'active') throw httpErr(404, 'not found');
   if (l.owner_uid === user.uid) throw httpErr(400, 'you cannot report your own listing');
 
+  /* Issue 8: an atomic daily cap, not a count followed by an insert - concurrent reports all read the same count.
+     It fails closed, so a database that cannot answer stops the report instead of waving an unlimited number
+     through. One report per listing is still the unique constraint's job; a repeat of the same listing therefore
+     costs one of the day's twenty, which is the safe direction for a cap. */
+  if (!(await limit('report-day:' + user.uid, 20, 86400, { failClosed: true }))) throw httpErr(429, 'daily report limit reached');
+  // The rows are still counted as well: the counter is what makes the cap hold under concurrency, and the count is
+  // the backstop for a counter that was reset (a fresh rate_hits table, or reports made before this change). Two
+  // statements, but neither of them can be raced past the cap on its own any more.
   const since = new Date(Date.now() - 864e5).toISOString();
   const mine = await db.rest('GET', 'reports', { query: `reporter_uid=eq.${enc(user.uid)}&created_at=gte.${enc(since)}&select=id` });
   if (mine.length >= 20) throw httpErr(429, 'daily report limit reached');

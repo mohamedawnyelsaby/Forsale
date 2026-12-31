@@ -5,6 +5,7 @@ const { wrap, httpErr, enc, UUID } = require('./_util');
 const { canManage, companyOf, isMember, NOT_DEMO, DEMO_UIDS } = require('./_own');
 const F = require('./_fields');
 const { publicPoint } = require('./_geo');
+const { limit } = require('./_limit');
 
 const TYPES = ['apt', 'villa', 'com', 'land'];
 const AMENITIES = ['elev', 'sec', 'park', 'view', 'smart', 'pool', 'sea', 'garden', 'balc', 'ac', 'road', 'util'];
@@ -225,6 +226,15 @@ module.exports = wrap(async (req, res) => {
 
   if (req.method === 'POST') {
     const o = clean(req.body || {}, user.uid, false);
+    /* Issue 8. The daily cap used to be a count followed by an insert, so twenty-one requests arriving together all
+       read the same count and all inserted. It is now the shared atomic counter (api/_limit.js, one row per key per
+       window bumped by an upsert), and it fails closed: a database that cannot answer refuses the listing rather than
+       letting an unlimited number through. The counter is taken after clean() has validated the body, so a rejected
+       body costs nothing, and it is taken before the insert, so a failed insert costs one of the day's twenty - the
+       safe direction for a cap. */
+    if (!(await limit('listing-day:' + user.uid, 20, 86400, { failClosed: true }))) throw httpErr(429, 'daily listing limit reached');
+    // The count stays as a backstop for a counter that was reset (a fresh rate_hits table, or listings posted before
+    // this change). The counter is what holds under concurrency; the count is what holds after a reset.
     const since = new Date(Date.now() - 864e5).toISOString();
     const recent = await db.rest('GET', 'listings', { query: `owner_uid=eq.${enc(user.uid)}&created_at=gte.${enc(since)}&select=id` });
     if (recent.length >= 20) throw httpErr(429, 'daily listing limit reached');
