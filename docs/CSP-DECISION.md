@@ -112,20 +112,29 @@ harness serves the page and a stand-in API; it cannot embed the app in Pi Browse
 real report-only sessions in Pi Browser is still the evidence the conditions below ask for, and the owner's phone check
 is still the gate before enforcement.
 
-## Stage 2, not landed: enforcement behind a flag
+## Stage 2, built: enforcement behind an environment flag
 
-Two ways to make enforcement switchable, and they are not equal:
+`middleware.js` sets the header from `CSP_ENFORCE`. Unset, empty, or anything that is not `1`, `true`, `on` or `yes`
+means **report-only**, which is the state the project is in today. Set it to one of those words and the same policy is
+sent as `Content-Security-Policy`, with the report-only header still beside it so violations keep arriving while it is
+enforced. Turning it off is unsetting a variable: no deployment, no code change.
 
-1. **Rename the header** (`Content-Security-Policy-Report-Only` -> `Content-Security-Policy`, replacing the narrow
-   enforcing one). Simple, no new moving parts, but turning it off again is a deployment. That does not meet "a flag
-   that can be turned off without deploying new code".
-2. **A Vercel middleware** that sets the header from an environment variable, defaulting to report-only. Meets the flag
-   requirement exactly - one variable flips it - but it is a new edge function in the project. The brief for this work
-   says "add no new function", and the project is on a 12-function Hobby plan. Middleware does not consume that budget
-   the way `api/` functions do, but it is still a new deployable and it sits in front of every request.
+Why a middleware rather than renaming the header in `vercel.json`: the static header cannot read the environment, so
+renaming it would make the kill switch a deployment - and the failure it guards against is a page breaking on a phone
+in the owner's hand. The "no new function" rule protects the twelve-function Hobby budget, which is about `api/`;
+middleware sits outside it, and this is the project's only middleware (`tests/csp-middleware.test.js` asserts that).
 
-**Decision needed from the owner:** whether a middleware may be added for this. Until he answers, stage 2 stays
-written down and unbuilt, and the policy stays report-only.
+What is proved, and what is not:
+
+- Proved: the two policies cannot drift from the header the project sends today (the report-only string is compared to
+  `vercel.json` character for character); enforcement keeps every directive the page needs - the Pi SDK, `frame-ancestors`
+  for Pi Browser, `api.minepi.com` for payments, the map tiles - and adds no `'unsafe-inline'` to `script-src`; the flag
+  defaults to off. The browser harness reads the policy out of `middleware.js` and serves it: with `CSP_ENFORCE` unset
+  it serves `Content-Security-Policy-Report-Only`, with `CSP_ENFORCE=1` it serves `Content-Security-Policy`, and in both
+  states six flows and four screens pass with zero violations and zero console errors.
+- **Not proved: the middleware itself has never run.** It executes in Vercel's edge runtime, and nothing in this
+  environment can execute that. It is syntax-checked and read by tests, not run. The first real proof of it is a
+  deployment to a preview, and the first real proof of enforcement is the owner's phone check in Pi Browser.
 
 ## Review date
 

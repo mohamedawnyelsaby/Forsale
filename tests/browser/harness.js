@@ -43,26 +43,24 @@ const API = {
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
 
-// Issue 6 stage 1: the policy the page must live under when 'unsafe-inline' is gone from script-src. It is served on
-// every response here, so a violation is recorded by the browser instead of being argued about. style-src keeps
-// 'unsafe-inline' on purpose: the finding is about scripts, and the page still carries style attributes.
-const STRICT_CSP = [
-  "default-src 'self'",
-  "script-src 'self' https://sdk.minepi.com",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self'",
-  "img-src 'self' data: blob: https://tile.openstreetmap.org",
-  "connect-src 'self' https://api.minepi.com",
-  "frame-ancestors 'self' https://socialchain.app https://*.minepi.com",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "object-src 'none'"
-].join('; ');
+// Issue 6: the policy the page must live under, read from the middleware that will send it in production - so this
+// harness cannot prove a policy the app does not actually have. CSP_ENFORCE switches which of the two is served, and
+// the run prints which one it used, which is the flag's behavioural proof.
+const middlewareSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'middleware.js'), 'utf8');
+const policyOf = name => {
+  const m = new RegExp(`const ${name} = "([^"]+)";`).exec(middlewareSrc);
+  if (!m) throw new Error(`${name} not found in middleware.js`);
+  return m[1];
+};
+const ENFORCING = /^(1|true|on|yes)$/i.test(String(process.env.CSP_ENFORCE || '').trim());
+const STRICT_CSP = ENFORCING ? policyOf('ENFORCING') : policyOf('REPORT_ONLY');
+const CSP_HEADER = ENFORCING ? 'Content-Security-Policy' : 'Content-Security-Policy-Report-Only';
+console.log(`csp: ${ENFORCING ? 'ENFORCING' : 'report-only'} (CSP_ENFORCE=${JSON.stringify(process.env.CSP_ENFORCE || '')}) header=${CSP_HEADER}`);
 
 function serve() {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
-    res.setHeader('Content-Security-Policy', STRICT_CSP);
+    res.setHeader(CSP_HEADER, STRICT_CSP);
     const canned = API[url.pathname];
     if (canned) {
       const body = JSON.stringify(canned());
