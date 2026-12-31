@@ -96,10 +96,94 @@ function serve() {
       }
     }
   } finally {
-    await browser.close();
-    server.close();
+    // closed after the flows below
   }
+  // ---- the four flows the index.html split has to keep working -------------------------------------------------
+  // Issue 9 is "split the page into modules with no behaviour change". That is only a claim if something measures the
+  // behaviour before and after, so these run against the page as it is today and must keep passing unchanged.
+  const flows = [];
+  const flow = async (name, lang, run) => {
+    const page = await browser.newPage();
+    await page.setViewport(VIEW);
+    const requests = [];
+    page.on('request', r => requests.push(r.url()));
+    const problems = [];
+    page.on('pageerror', e => problems.push('pageerror: ' + e.message));
+    await page.evaluateOnNewDocument(l => { localStorage.setItem('fs-lang', l); localStorage.setItem('fs-theme2', 'light'); }, lang);
+    await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'networkidle2', timeout: 30000 });
+    await new Promise(r => setTimeout(r, 400));
+    let out;
+    try { out = await run(page, requests); } catch (e) { out = { ok: false, why: e.message.slice(0, 200) }; }
+    flows.push({ name, lang, ok: out.ok && problems.length === 0, why: out.why || '', problems });
+    await page.close();
+  };
+
+  await flow('search sends the term and keeps a grid', 'en', async (page, requests) => {
+    // clicked from inside the page: these controls sit below the fold at 390x844, and a click that has to scroll is
+    // a click that tests the harness, not the page
+    await page.evaluate(() => { const el = document.querySelector('#sT'); el.scrollIntoView(); el.focus(); el.value = 'Cairo'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.evaluate(() => document.querySelector('#sGo').click());
+    await new Promise(r => setTimeout(r, 500));
+    const asked = requests.some(u => /\/api\/listings/.test(u));
+    const cards = await page.$$eval('#grid > *', els => els.length);
+    return { ok: asked && cards > 0, why: `asked=${asked} cards=${cards}` };
+  });
+
+  await flow('a card opens the listing', 'en', async page => {
+    const before = page.url();
+    await page.evaluate(() => document.querySelector('#grid > *').click());
+    await new Promise(r => setTimeout(r, 700));
+    const shown = await page.evaluate(() => {
+      const el = document.querySelector('#pg');
+      if (!el) return false;
+      const s = getComputedStyle(el);
+      return el.hasAttribute('open') || (s.display !== 'none' && s.visibility !== 'hidden' && el.offsetParent !== null);
+    });
+    const moved = page.url() !== before;
+    return { ok: shown || moved, why: `listing view visible=${shown} url changed=${moved}` };
+  });
+
+  await flow('the sell path answers a click', 'en', async page => {
+    await page.evaluate(() => document.querySelector('#navSell').click());
+    await new Promise(r => setTimeout(r, 500));
+    // A visitor who is not signed in is routed to the sign-in prompt rather than the form, which is the page's rule
+    // and not a failure: either answer is "the control works".
+    const state = await page.evaluate(() => ({
+      form: Boolean(document.querySelector('#selld[open]')),
+      login: Boolean(document.querySelector('#login[open]')) || Boolean(document.querySelector('#login') && getComputedStyle(document.querySelector('#login')).display !== 'none')
+    }));
+    return { ok: state.form || state.login, why: `form=${state.form} login=${state.login}` };
+  });
+
+  await flow('the language toggle flips the document', 'en', async page => {
+    const before = await page.evaluate(() => document.documentElement.lang);
+    await page.evaluate(() => document.querySelector('#lang').click());
+    await new Promise(r => setTimeout(r, 300));
+    const after = await page.evaluate(() => document.documentElement.lang);
+    return { ok: before === 'en' && after === 'ar', why: `${before} -> ${after}` };
+  });
+
+  await flow('the theme toggle flips the document', 'en', async page => {
+    const before = await page.evaluate(() => document.documentElement.dataset.theme);
+    await page.evaluate(() => document.querySelector('#theme').click());
+    await new Promise(r => setTimeout(r, 300));
+    const after = await page.evaluate(() => document.documentElement.dataset.theme);
+    return { ok: before === 'light' && after === 'dark', why: `${before} -> ${after}` };
+  });
+
+  await flow('the Arabic page renders its cards', 'ar', async page => {
+    const cards = await page.$$eval('#grid > *', els => els.length);
+    const dir = await page.evaluate(() => document.documentElement.dir);
+    return { ok: cards > 0 && dir === 'rtl', why: `cards=${cards} dir=${dir}` };
+  });
+
+  for (const f of flows) console.log(`flow ${f.name} [${f.lang}]: ${f.ok ? 'PASS' : 'FAIL'} (${f.why})${f.problems.length ? ' problems: ' + f.problems.join(' | ') : ''}`);
+  fs.writeFileSync(path.join(OUT, 'flows.json'), JSON.stringify(flows, null, 2));
+  if (flows.some(f => !f.ok)) process.exitCode = 1;
+
   fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(results, null, 2));
+  await browser.close();
+  server.close();
   for (const r of results) {
     console.log(`${r.lang}/${r.theme}: lang=${r.facts.lang} dir=${r.facts.dir} theme=${r.facts.theme} cards=${r.facts.cards} problems=${r.problems.length}`);
     for (const p of r.problems.slice(0, 4)) console.log('   ' + p);
